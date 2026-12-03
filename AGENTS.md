@@ -1,8 +1,10 @@
-# AGENTS.md — Music Nebula
+# AGENTS.md — 天琴 / Lyrae（内部代号 Nebula）
 
 > Codex 会自动加载本文件。用途：任何新会话 / 新 agent / 换模型后，**动手前先恢复项目上下文**。
 
 ## 恢复上下文（按序读，读完再动手）
+
+> `docs/meta/` 只在本机：2026-12-03 起移出公开仓库（见 `.gitignore`），目录内有独立的本地 git 仓库做版本备份。别的机器上没有这三份文件时，从第 4 条读起。
 
 1. `docs/meta/HANDOFF.md` — 协作规则与隐性约定
 2. `docs/meta/USER_PROFILE.md` — 用户画像、审美偏好、反模式
