@@ -1,6 +1,6 @@
 # Music Nebula 后端与播放链路整修报告
 
-日期：2026-11-17。工作分支：`backend/playback-overhaul`。原版基线：`c0e44244381cae2610f79a976f999619889ad445`。交付为 #B1–#B8 共 8 个提交；最终提交号、bundle 校验值见交付目录的 `交付清单.md`。
+日期：2026-11-17。工作分支：`backend/playback-overhaul`。原版基线：`5b36c7e28ea12e0f48f1ad21323127cc30dc41bb`。交付为 #B1–#B8 共 8 个提交；最终提交号、bundle 校验值见交付目录的 `交付清单.md`。
 
 本文面向负责设计与集成的主对话。代码位置以仓库根目录路径和函数名标记。原任务书完整保存在 `docs/project/BACKEND_OVERHAUL_BRIEF.md`，未再修改。没有修改 main、冻结设计文档、CSS 或舞台/听音空间组件。
 
@@ -314,7 +314,7 @@ node scripts/playback-benchmark.mjs --covers-only --baseline-cover --out=../cove
 node scripts/summarize-overhaul.cjs
 ```
 
-Electron 二进制缺失时按任务书执行 `node node_modules/electron/install.js`。原版对照应在仓库外用 `git archive c0e4424` 解出冻结代码，用相同锁文件依赖构建主进程为 `dist-main/baseline.cjs`；当前联网工具加 `--backend=dist-main/baseline.cjs` 读取冻结后端，**不要把当前代码当原版**。UI 对照归档目录单独构建后用 `node scripts/media-regression.cjs --baseline=../baseline-ui`。本次两份冻结产物未提交，bundle 包含可重建的原版历史。
+Electron 二进制缺失时按任务书执行 `node node_modules/electron/install.js`。原版对照应在仓库外用 `git archive 5b36c7e` 解出冻结代码，用相同锁文件依赖构建主进程为 `dist-main/baseline.cjs`；当前联网工具加 `--backend=dist-main/baseline.cjs` 读取冻结后端，**不要把当前代码当原版**。UI 对照归档目录单独构建后用 `node scripts/media-regression.cjs --baseline=../baseline-ui`。本次两份冻结产物未提交，bundle 包含可重建的原版历史。
 
 账号复测只把原 `cookies.json` 复制到仓库外独立目录，使用 `--profile=副本目录`；不要移动或修改原文件。不得把私人样本、凭据、原始错误对象或带签名地址放进 Git/报告。使用用户曲单时自行用 `--samples` 指定仓库外文件；不要覆盖已提交公开样本。
 
@@ -389,13 +389,13 @@ Spotify 导入新增 `items.items[].item` 并兼容旧 `tracks.items[].track`，
 
 | 提交 | 内容 |
 | --- | --- |
-| #B1 `4c5e1da` | 原文任务书、跨机器QA路径、基线工具 |
-| #B2 `702eb60` | 播放代次、取消、失败出口、暂停/恢复与会话 |
-| #B3 `e77e7be` | 解析总预算、缓存/预取、取消、代理和探测 |
-| #B4 `1671139` | 严格录音身份、QQ和多平台取链 |
-| #B5 `dd1123d` | 真实QRC/KRC/YRC、翻译、对齐和v2缓存 |
-| #B6 `90d1733` | 封面像素、日志清理、熔断和匿名启动修正 |
-| #B7 `6a7c94e` | 真实样本反馈、短探测连接、歌词并发、导入和真实媒体工具 |
+| #B1 `0ded1b4` | 原文任务书、跨机器QA路径、基线工具 |
+| #B2 `ae9ec6e` | 播放代次、取消、失败出口、暂停/恢复与会话 |
+| #B3 `031e174` | 解析总预算、缓存/预取、取消、代理和探测 |
+| #B4 `533aea8` | 严格录音身份、QQ和多平台取链 |
+| #B5 `fab90b2` | 真实QRC/KRC/YRC、翻译、对齐和v2缓存 |
+| #B6 `c934423` | 封面像素、日志清理、熔断和匿名启动修正 |
+| #B7 `98ed532` | 真实样本反馈、短探测连接、歌词并发、导入和真实媒体工具 |
 | #B8 最终HEAD | 失败原因接线、补充回归、完整报告与脱敏证据 |
 
 bundle 文件：交付目录 `outputs/music-nebula-backend-overhaul.bundle`（相对本次Codex工作目录），采用包含该分支完整可达历史的自包含bundle，原main基线也在其中，无需联网即可检出。已执行bundle verify并在新临时目录实际clone核对HEAD与工作树。
@@ -412,7 +412,7 @@ git switch review/backend-playback-overhaul
 
 ## 13. 第二轮修正
 
-本轮从 `41c1404` 原分支继续，编号自 #B9 起；按第二轮任务书**不合并 origin/main**。上文 §1–§12 是第一轮报告，保留当时数据与限制；本节记录第二轮变化。反馈提供的国内网络真实账号80首复核结果（点歌到出声0.66–0.98秒、逐字3→69/80等）来自主对话，不冒充本轮本机测量。第二轮任务书存于 `BACKEND_OVERHAUL_ROUND2_BRIEF.md`。
+本轮从 `ce22a1e` 原分支继续，编号自 #B9 起；按第二轮任务书**不合并 origin/main**。上文 §1–§12 是第一轮报告，保留当时数据与限制；本节记录第二轮变化。反馈提供的国内网络真实账号80首复核结果（点歌到出声0.66–0.98秒、逐字3→69/80等）来自主对话，不冒充本轮本机测量。第二轮任务书存于 `BACKEND_OVERHAUL_ROUND2_BRIEF.md`。
 
 ### 13.1 P0：歌词中段切歌导致界面卸载（#B9）
 
@@ -432,7 +432,7 @@ git switch review/backend-playback-overhaul
 
 - **根因**：SongResolver把120秒缓存策略写进对外的expiresAt，QQ也直接标两分钟；即使上游期限更长，播放器仍被迫刷新。播放器另有跨曲目全局loadedAt，上一首时间会污染无期限的新曲目。
 - **修正**：缓存持有cachedUntil，命中同时检查缓存与实际期限，但向播放器返回原期限；网易云读取expi、QQ读取expiration秒数。取源起点用发请求时刻，避免慢请求把有效期推后。缺可靠上游期限时显式使用保守策略：网易云/酷狗15分钟、QQ30分钟、其他10分钟，不称平台保证。播放器按曲目/URL保存resolvedAt/expiresAt，预取和切音质都带各自时间；本地文件不受此限制。
-- **验证**：新增7项期限契约和4项播放器回归，另修复截止时间边界竞态并新增确定性回归，全后端251项通过。真实Chrome、真实240秒WAV与真实后端SongResolver同时运行第一轮和本轮代码，实际等待125010ms：原版在暂停续播/拖至170秒后取源2次、URL变化；修后仍取源1次、URL未变化、播放位置正确。证据round2-valid-source.json；复跑 `pnpm qa:valid-source --baseline=dist-main/round1.cjs`（须先冻结41c1404的后端，脚本从Git读取同版播放器，不冒用当前代码）。
+- **验证**：新增7项期限契约和4项播放器回归，另修复截止时间边界竞态并新增确定性回归，全后端251项通过。真实Chrome、真实240秒WAV与真实后端SongResolver同时运行第一轮和本轮代码，实际等待125010ms：原版在暂停续播/拖至170秒后取源2次、URL变化；修后仍取源1次、URL未变化、播放位置正确。证据round2-valid-source.json；复跑 `pnpm qa:valid-source --baseline=dist-main/round1.cjs`（须先冻结ce22a1e的后端，脚本从Git读取同版播放器，不冒用当前代码）。
 - **限制**：该对照隔离了真实媒体和缓存行为，没有把本地WAV说成平台授权音频。实际CDN仍可能提前撤销地址，此时媒体错误走既有一次强制刷新；上游已过期/即将过期的地址按原值处理，不延长。没有新增每次pause/seek都探测URL的网络开销。
 
 ### 13.4 P2：加载/缓冲期间按钮误显示播放（#B12）
@@ -474,7 +474,7 @@ pnpm qa:playback-live --profile=../qq-copy --samples=../qq-samples.json --out=..
 
 ### 13.7 第二轮交付与合入边界
 
-- 继续原`backend/playback-overhaul`，基于第一轮`41c1404`新增#B9–#B13：`a6dab95`歌词防护，`ebf8163`录音匹配，`c7346ef`有效期，`4b447ee`按钮意图，最后#B13为QQ会话与最终报告。没有合并origin/main，主线集成由主对话完成。
+- 继续原`backend/playback-overhaul`，基于第一轮`ce22a1e`新增#B9–#B13：`5a953cb`歌词防护，`b305c9a`录音匹配，`8f1c7f4`有效期，`d66b4c4`按钮意图，最后#B13为QQ会话与最终报告。没有合并origin/main，主线集成由主对话完成。
 - 第二轮bundle名`music-nebula-backend-round2.bundle`，仅导出该分支引用，包含完整可达历史，可离线克隆。放在本次工作目录`outputs/round2/`，同目录有完整报告副本、第二轮证据及交付清单/校验值；第一轮交付保留。
 - GitHub推送当前认证账号仍为403，无远端写权限；未推到main，也未声称远端已更新。bundle通过verify并在新目录clone核对HEAD及fsck；准确最终SHA和校验值见交付清单。
 - 本轮仍需QQ新凭据和同一私人样本的在线复核；第一轮列出的其他账号验收限制仍保留。无凭据不阻塞其余已授权修正交付。额外接口风险：QQ登录/会员协议可能变化，未知返回保持unknown/null，不根据不认识的字段推断会员。
@@ -484,7 +484,7 @@ pnpm qa:playback-live --profile=../qq-copy --samples=../qq-samples.json --out=..
 ```powershell
 git bundle verify '完整路径\music-nebula-backend-round2.bundle'
 git fetch '完整路径\music-nebula-backend-round2.bundle' backend/playback-overhaul:review/backend-playback-round2
-git diff --stat 41c1404..review/backend-playback-round2
+git diff --stat ce22a1e..review/backend-playback-round2
 ```
 
 界面冲突只需审阅两个获准例外：AccountDock/LyricPreview的数组判空，以及BottomPlayer按钮的两个状态条件；不带CSS、舞台/搜索引擎、听音空间或设计文档的变更。先看这两个最小改动再逐提交合入，并在main的当前上下文重新跑构建和回归。
@@ -502,7 +502,7 @@ git diff --stat 41c1404..review/backend-playback-round2
 
 | 版本 | 条件 | 可播 | QQ 直取 | 兜底 |
 |---|---|---|---|---|
-| 第一轮（41c1404） | 过期的 QQ 登录 | 31 | 16 | 15 |
+| 第一轮（ce22a1e） | 过期的 QQ 登录 | 31 | 16 | 15 |
 | 第二轮原样 | 过期的 QQ 登录 | 0 | 0 | 0 |
 | 第二轮原样 | 去掉 QQ 登录 | 34 | 16 | 18 |
 | 合并修正后 | 去掉 QQ 登录 | 43 | 16 | 27 |

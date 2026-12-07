@@ -6,6 +6,25 @@
 
 ---
 
+## #412 — 2026-12-07 — 洗历史：全部历史去掉私人文档、本机路径与个人邮箱；文档里的提交哈希换成新的
+
+- 目标：落实发布第 0 步定的「按从未公开处理」，在打 0.9.0 标签前一次做完（标签和 Release 都绑在具体提交上，发布后再洗要连发布一起重做）。用户 2026-12-07 拍板：只强推，不删库、不转私有；作者统一成 GitHub noreply 邮箱。
+- 做法（git filter-repo 2.47.0，在新克隆里跑，规则先在临时克隆里试跑核对）：
+  - 全部历史删去 `docs/meta/`、`docs/HANDOFF.md`（`docs/meta` 之前的旧位置）、`.claude/`（入过一次库）；
+  - 文件内容和提交说明里的本机绝对路径，按 #385 的规则换成「本仓库目录」、`../`、`~`，正斜杠、反斜杠、双反斜杠写法都覆盖；旧 GitHub 用户名换成「旧账号」；
+  - 三个作者身份统一为 `violet snow <noreply>`，附注标签的打标签人一并统一；
+  - 剥掉 #401 的旧版 `hero.gif` 与三张截图（#404 已换成用户亲拍版）；
+  - 标签 `v0.1.0-z1-random-checkpoint` 改名为 `archive/z1-random-checkpoint`，以免命中发布工作流的 `v*` 触发。
+- 结果：
+  - 最新版本的文件树与清洗前逐字节一致（#411 先把当前版本洗干净，清洗只动旧提交）；试跑与正式跑的结果哈希完全相同。
+  - 提交 446 → 437。剪掉的 9 个都是只改 `docs/meta` 的快照提交。
+  - 体积（同口径 `gc --aggressive`）36.0 → 23.8 MB。
+  - 全量复扫：用户名、工作区上级目录名、旧账号、个人邮箱在文件内容、提交说明、标签说明里均为零；密钥类命中只剩回归脚本里的测试假值（与第 0 步体检一致）。
+- 本条改动：7 个文档里引用的 36 个旧提交哈希按 filter-repo 的新旧对照换成新哈希，保持原缩写长度；被剪掉的那 1 个取它的父提交。`BACKEND_OVERHAUL_ROUND2_BRIEF.md`（归档任务书）和 `PLAYER_IMPL_PLAN.md`（冻结设计稿）只换了哈希，正文未动。
+- 本地：工作目录从 `../nebula` 换成 `../lyrae`（新克隆，被忽略的本地文件搬过去；旧目录暂留作回退）。同级的 `../nebula-outputs` 不改名（`vite.config.ts` 的 outDir，内部代号保留 Nebula）。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿。
+- 遗留与风险：GitHub 上旧提交按哈希仍可打开，仓库 Activity 页会列出这次强推，用户知情接受。清洗前的完整镜像备份在仓库外。别处还留着的旧克隆（旧目录、镜像备份）不要再往远端推。
+
 ## #411 — 2026-12-07 — 洗历史前的预清理：HEAD 里的本机路径和旧用户名
 
 - 目标：洗历史前先把当前版本洗干净，让历史清洗只动旧提交、不误伤现在的代码；清洗后再核对新旧 HEAD 的文件树完全一致。全量扫描发现 #385 之后又写进去几处本机路径。
@@ -699,7 +718,7 @@
 
 ## #367 — 2026-12-01 — 性能专项最终收口验收（240 Hz 全量复测与 2.5 小时正式挂机）
 
-- 目标：在 `#366`（`c8e3c3ba`、`dist/index.html` `16b8f46616c6`、`dist-main/index.cjs` `a963347b844f`）单一构建上完成全部性能终验（第 1 轮常规全量 + 第 2 轮 2.5 小时正式挂机），核查按曲目增长缓存的容量上限，沉淀终验报告与状态快照并关闭 `#357–#367` 性能专项（本次仅文档更新，不改业务代码）。
+- 目标：在 `#366`（`595687de`、`dist/index.html` `16b8f46616c6`、`dist-main/index.cjs` `a963347b844f`）单一构建上完成全部性能终验（第 1 轮常规全量 + 第 2 轮 2.5 小时正式挂机），核查按曲目增长缓存的容量上限，沉淀终验报告与状态快照并关闭 `#357–#367` 性能专项（本次仅文档更新，不改业务代码）。
 - 第 1 轮常规全量终验（外接屏 2560×1440 @ 240 Hz、窗口 1440×900，`final-signoff\regular\baseline-2026-12-01-Eq7QC4`，34 个会话全部 `wallpaperStub = 2`、`externalDenied = 0`、`rendererErrors = 0`、`invalidWindows = 0`）：
   - **20/22 判定项通过**：`cold-stage` P50 **`1378.8 ms`**（P90 `1399.3 ms`，场景 P50 `1256.3 ms`）、`cold-foyer` P50 **`1105.9 ms`**（P90 `1117.8 ms`）；`stage-*` 5 项全过（`stage-part` P95 **`16.8 ms`**、`>=25 ms` `1.646%`、`0/1` 窗 ≥50；`stage-switch` P95 **`4.3 ms`**、`0/10` 窗；`stage-drag` P95 **`8.4 ms`**、`0.060%`）；`constellation-*` 2 项、`flow-*` 4 项（P95 全 `4.3 ms`、`0` 窗）、`lyrics-*` 3 项（P95 `4.3–8.2 ms`、`lyrics-switch` `0/10` 窗）、`travel-enter`（P95 `8.4 ms`）/ `travel-playing`（P95 `4.3 ms`、`0%`）、`lifecycle-minimized`（`hiddenFrames = 0`）/ `lifecycle-resume`（P95 `4.3 ms`）全部通过。
   - **`lifecycle-cycles`（8 轮往返，`networkRecording = false`）**：合计私有内存 **`644.0 → 929.7 → 905.4 → 899.9 → 886.5 → 882.6 → 911.2 → 939.9 → 937.5 MiB`**（页面进程 `132.3 → 191.1 → 215.6 MiB`，DOM 节点第 1 轮后恒定 `2450`，JS Heap `15.5 → 17.1 MiB`），首轮预热后走平无持续泄漏。
@@ -2117,7 +2136,7 @@
 - `src/components/LyricPage.tsx`：先建好全部页再一次分配版式；版面传 `PAGE_SPLIT`。
 - `scripts/sections-regression.mjs`：新增 3 项（每页句数上限且默认切分不变、副歌尾句、无空档按标点切并与旧行为对照）。
 - 规格：`NEBULA_UI_SYSTEM.md` §7.1b「分页」「轮换」两行改写（能量三档、分配顺序、约束、防平、轮休、长歌复用、无副歌起伏、实测数字），新四套「相邻不连大动作」扩为任意两套高能不相邻，回声滚筒条目注明出场位置；`LYRICS_SYSTEM.md`、`ARCHITECTURE.md` 注明版面专用切分；`NOTES.md` 补 Snappy 压缩的 LevelDB 与「调轮换先用模拟器」两条。
-- 删除临时交接 `docs/project/PAGE_ROTATION_HANDOFF.md` 与 `docs/project/page-rotation-kit/`（要用时 `git show 490d45a:docs/project/page-rotation-kit/<文件>` 取回），`docs/README.md`、`CONTEXT_SNAPSHOT.md` 去掉引用并刷新状态。
+- 删除临时交接 `docs/project/PAGE_ROTATION_HANDOFF.md` 与 `docs/project/page-rotation-kit/`（要用时 `git show a6a991a:docs/project/page-rotation-kit/<文件>` 取回），`docs/README.md`、`CONTEXT_SNAPSHOT.md` 去掉引用并刷新状态。
 
 **验证**：`pnpm build`、`pnpm qa` 全绿（含段落回归 12 项、14 套逐套越界 / 压条 / 压页码全 0、控制台 0 错误）。真实渲染（无头 Chrome 驱动构建产物，1495 首、25880 页、0 报错）与样张用的模拟器逐页 100% 一致；实测副歌大胆占比 45% / 53% / 67%，每次副歌平均大胆页 1.05 → 1.10 → 1.77，连续经典页 p90 3（旧 5）、最长 22（旧 81），断层 / 镂空 / 套印 / 滚筒覆盖 47% / 19% / 52% / 36%，大胆页占比 46.8%（旧 36.6%），一句一页 7.1%（旧 9.8%），页数多 12%（每首中位多 2 页）。
 
@@ -2419,7 +2438,7 @@
 **目标**：按用户批准，将前端并行分支 `fe/next`（32 个提交：段落引擎、漫游歌词随段落起伏、版面模式与样张 N 十套大胆版式、统一双向一镜到底引擎 `flyTransition.ts`、常驻聆听状态机收敛与扩展回归）合回 `main`，正式取号并清理临时工作树，恢复单目录单主线工作流。
 
 **改动点**
-- **合并与冲突消解**：合入 `fe/next`（`a1afe96`）到 `main`（`7ceafb4`），代码文件自动无冲突合并；手工合并 `docs/project/CHANGE_LOG.md`、`docs/meta/CONTEXT_SNAPSHOT.md` 并核验 `docs/project/NOTES.md`。
+- **合并与冲突消解**：合入 `fe/next`（`8b2ba31`）到 `main`（`1ea545f`），代码文件自动无冲突合并；手工合并 `docs/project/CHANGE_LOG.md`、`docs/meta/CONTEXT_SNAPSHOT.md` 并核验 `docs/project/NOTES.md`。
 - **正式取号**：`fe/next-1 ~ fe/next-29` 依次正式取号为 `#235–#263`（保留原编号标注以便追溯），位于 `main` 的 `#234` 之上。
 - **恢复单主线文档**：更新 `AGENTS.md`、`docs/meta/HANDOFF.md`、`docs/meta/CONTEXT_SNAPSHOT.md`、`docs/project/TRAVEL_HANDOFF.md`（去除并行工作树警告，保留已完成例外的历史记录）；同步更新 `docs/design/NEBULA_UI_SYSTEM.md` §7.1b 表格中的实现路径为 `lib/listen/flyTransition.ts`。
 
@@ -3612,7 +3631,7 @@
 - `mergeWordsByLine`：跨平台逐行补，取代「整首八成对上才整份采用」；保留至少 3 行、中位差 ≤0.6 秒两道保险。固定偏移对齐那条路也先校准对方，整份换逐字没更多时再逐行补。
 - `LyricService`：依次合并完后再比「主歌词只配一个来源」的结果，逐字行更多就换（实测有一首被先合并的 AMLL 占住，QQ 补不进去：0.43 → 修后 33/35 行）。
 - 测试：`lyric-regression` 改两处前后不一致的旧样例（只改了对方普通行、没改逐字行），新增 2 项（行时间校准、逐行补），共 17 项。
-- 提交说明：代码与 ARCHITECTURE 先随 51a5fc5 提交（当时文档脚本中途失败，提交命令没串在它后面），NOTES / 完成度表 / 快照 / 本条随下一个提交补上。
+- 提交说明：代码与 ARCHITECTURE 先随 853499b 提交（当时文档脚本中途失败，提交命令没串在它后面），NOTES / 完成度表 / 快照 / 本条随下一个提交补上。
 
 **验证**
 - `pnpm build`、`pnpm qa:backend`（全绿）、`pnpm qa`（控制台错误 0）、`pnpm build:desktop`。
@@ -4484,7 +4503,7 @@
 
 ## #162 — 2026-11-17 — 登录过期时详情页不再同时写「未登录」；三项界面活的真实数据复测
 
-> 编号说明：提交 076bc03 的信息写的是 #160，与另一会话的「完成度表补上全库歌词覆盖率」撞号，日志里改为 #162。
+> 编号说明：提交 cf5f8c8 的信息写的是 #160，与另一会话的「完成度表补上全库歌词覆盖率」撞号，日志里改为 #162。
 
 **改动**：QQ 登录详情在登录已过期时，登录流程底部空闲的「未登录 QQ 音乐」不再显示，免得和上面黄色的「登录已过期」说法打架。登录过程中的状态（等待扫码、Cookie 无效等）照常显示。
 
@@ -4500,7 +4519,7 @@
 
 ## #161 — 2026-11-17 — 听音空间显示罗马音
 
-> 编号说明：提交 b6aecc4 的信息写的是 #159，与另一会话同时提交的「平台 × 功能完成度表」撞号，日志里改为 #161；代码和规范里的引用一并改为 #161。
+> 编号说明：提交 e14a793 的信息写的是 #159，与另一会话同时提交的「平台 × 功能完成度表」撞号，日志里改为 #161；代码和规范里的引用一并改为 #161。
 
 **背景**：
 - 后端（#141–#155）会把网易云 romalrc、QQ roma 的罗马音原样保留成 `romalrc`，前端没有读。
@@ -4699,7 +4718,7 @@
 
 ## #154 — 2026-11-17 — 合入后端重构分支（两轮，#141–#153）
 
-**背景**：后端排期（播放取链、兜底匹配、歌词、QQ 登录）由另一台电脑上的 Codex 按任务书在 `backend/playback-overhaul` 上分两轮完成，以 bundle 交回（第二轮最终提交 45c81a2）。本机复核代码、用用户真实账号的副本实测后合入主线。
+**背景**：后端排期（播放取链、兜底匹配、歌词、QQ 登录）由另一台电脑上的 Codex 按任务书在 `backend/playback-overhaul` 上分两轮完成，以 bundle 交回（第二轮最终提交 5a8af03）。本机复核代码、用用户真实账号的副本实测后合入主线。
 
 **改动**
 - 合并提交；只有本文件冲突（两边都在顶部加条目）。
@@ -4767,11 +4786,11 @@
 
 ## #149 — 2026-11-17 — 防止歌词切换时旧句号使整个界面崩溃（后端分支 #B9）
 
-**目标**：按第二轮反馈，在 41c1404 之后原分支修复 LyricPreview 的空数组竞态，不合并 main。
+**目标**：按第二轮反馈，在 ce22a1e 之后原分支修复 LyricPreview 的空数组竞态，不合并 main。
 
 **改动**：只在 AccountDock 的 LyricPreview 内对当前歌词行加存在性防护；不改样式或预览策略。新增真实 React/Chrome 组件回归并纳入 qa：歌词播放到第4句后清空再换新歌、第6句直接换短数组，均不得卸载预览或抛错。第二轮任务书归档，报告末尾开始追加第二轮说明。
 
-**验证**：同一回归在 41c1404 稳定复现 undefined.translation，修复后两种切换通过；build、qa:backend、qa 全绿，未改 qa.cjs 的 z1Words/idleInPanel。排查 LyricsLayer、currentLyricIndex 等数组访问：本次只发现 LyricPreview 在 render 中使用跨数组保留的无保护下标；其余已在同一数组计算或显式判空。
+**验证**：同一回归在 ce22a1e 稳定复现 undefined.translation，修复后两种切换通过；build、qa:backend、qa 全绿，未改 qa.cjs 的 z1Words/idleInPanel。排查 LyricsLayer、currentLyricIndex 等数组访问：本次只发现 LyricPreview 在 render 中使用跨数组保留的无保护下标；其余已在同一数组计算或显式判空。
 
 **遗留**：匹配归一化、缓存与有效期、播放意图按钮和QQ会员诊断按第二轮后续提交处理。
 
@@ -4785,7 +4804,7 @@
 
 **验证**：build、qa:backend、qa 全绿，后端 210 项，架构检查通过、现有 UI QA 控制台错误 0。最终真实 Chrome 回归及 Electron 43.3 本地文件播放/seek/IPC 取消再次通过。报告公开样本共 209 条、202 个平台 ID；主要前后组 100+108，额外不可用案例另列，避免改变主要分母。最终曲单完整可播 7→6、挑战 3→3，未把失败缩短或模拟测试写成真实可播率提高。主源中位1秒、兜底4秒和真实声卡无缝目标尚未验收。
 
-**遗留与交付**：QQ会员三档、五平台真实账号歌单、国内正常网络和真实CDN/声卡仍需用户本机复测，步骤见 `BACKEND_OVERHAUL.md`。收尾 origin/main 仍为 c0e4424，无冲突；逐步推送均遇GitHub 403，使用自包含bundle交付，不改main。原任务书与冻结界面文件未修改。
+**遗留与交付**：QQ会员三档、五平台真实账号歌单、国内正常网络和真实CDN/声卡仍需用户本机复测，步骤见 `BACKEND_OVERHAUL.md`。收尾 origin/main 仍为 5b36c7e，无冲突；逐步推送均遇GitHub 403，使用自包含bundle交付，不改main。原任务书与冻结界面文件未修改。
 
 ---
 
@@ -5901,7 +5920,7 @@
     - t4：磨砂 G1 按规范保留 6px 折射；`--ly-now` 在样式表里默认就是 `var(--acc)`；
     - t8：旧检查量的是 `.info-modal` 外框，滚动区检查已通过；
     - t10：那条检查本来是用来复现 bug 的。
-  - 为排除回归，把修复前的 f5a7d42 单独构建一份对比：
+  - 为排除回归，把修复前的 0d245da 单独构建一份对比：
     - t6 的「唤回后再次进入」「右键菜单打开时不进入」新旧版本完全一样，不是回归。前者经探针确认是滚轮挪动星云后指针落在了卡片上，按 §7.1 本就不进入；
     - 旧版 t4 多出的 4 条失败，正是本轮修好的问题。
 - 最终 `pnpm qa` 全部通过，空闲帧 3.99ms。
@@ -6027,7 +6046,7 @@
 **目标**：在 #99 的新机制里换上用户已确认的内容：左「歌单 / 导入」，右「账号 / 设置」。左侧第一页按用户要求从「资料库」改名「歌单」。
 
 **分工**
-- 主对话：面板共用基础件 `components/dock/panel-kit.css`（#99 之后单独提交 d5729ab），以及整合、修正、验证。
+- 主对话：面板共用基础件 `components/dock/panel-kit.css`（#99 之后单独提交 386e5d4），以及整合、修正、验证。
 - 左右两侧内容由两个 implementer 子代理并行实现，各自只改一侧的文件。主对话审查后整合。
 
 **改动**
@@ -6730,7 +6749,7 @@
 
 **清理项**
 
-- `wo/prototype/dock-prototype-v3.html`（2026-08-16 的旧 Dock 独立原型）→ 归档到 `ui/nebula-design` 分支的 `prototype/dock-prototype-v3.html`（提交 `59ebd9d`，已推送），本地删除；同提交新增 `prototype/README.md`，说明两份原型的来源与"独立原型路线已被否定"。
+- `wo/prototype/dock-prototype-v3.html`（2026-08-16 的旧 Dock 独立原型）→ 归档到 `ui/nebula-design` 分支的 `prototype/dock-prototype-v3.html`（提交 `76e782b`，已推送），本地删除；同提交新增 `prototype/README.md`，说明两份原型的来源与"独立原型路线已被否定"。
 - `wo/outputs/`（QA / 预览构建产物，628KB）→ 删除（可再生；下次跑 `pnpm qa` 前先 `pnpm build`，本就如此）。
 - `music-nebula/qq-cookie.txt`（2026-08-13 的真实 QQ 账号 Cookie；`.gitignore` 已排除，从未入库）→ 删除；需要实账号链路验证时重新导出。
 - `music-nebula/.opencode/`（另一 harness 留下的空目录）→ 删除。
@@ -6742,7 +6761,7 @@
 
 **结果**
 
-- 预合并完成：合并提交 `dc8d3b2`（实际冲突为 `CHANGE_LOG.md` 与 `CONTEXT_SNAPSHOT.md` 两处，后者按 main 超集版解决）。
+- 预合并完成：合并提交 `115477e`（实际冲突为 `CHANGE_LOG.md` 与 `CONTEXT_SNAPSHOT.md` 两处，后者按 main 超集版解决）。
 - `git merge-tree main ui/nebula-design-deepseek-codex` 预演返回 0 —— **后续 branch → main 合并已无冲突**，只差一次合并动作。
 
 **验证**
@@ -6755,19 +6774,19 @@
 
 **现状核查（与预期不同，需记录）**
 
-- 该工作树（`music-nebula-ui Created by mimo-hermes`，分支 `ui/nebula-design`）**没有任何本地提交**——HEAD 停在 `f60c82c`，相对 main 的独有提交数为 0；工作树里只有未跟踪文件。
+- 该工作树（`music-nebula-ui Created by mimo-hermes`，分支 `ui/nebula-design`）**没有任何本地提交**——HEAD 停在 `0483063`，相对 main 的独有提交数为 0；工作树里只有未跟踪文件。
 - 未跟踪内容为：`prototype/`（独立 HTML 原型：`index.html` + `css/{tokens,base,bottom-player}.css` + `js/{app,state,mock-data}.js`，约 78KB）与两份设计母稿 `docs/NEBULA_PLAYER_DESIGN_SPEC.md`、`docs/PLAYER_AGENT_BRIEF.md`。
 - 两份母稿与 `ui/nebula-design-deepseek-codex` 中已提交的 `docs/design/` 版本**逐字节一致**（SHA256 相同），属重复副本，仅作来源留档。
 
 **改动**
 
-- 在原工作树内提交上述产物（`c6add1c`），推送为远端分支 `origin/ui/nebula-design`（本地已建立跟踪关系）。
+- 在原工作树内提交上述产物（`4f0e602`），推送为远端分支 `origin/ui/nebula-design`（本地已建立跟踪关系）。
 - 远端现有三条分支：`main`（主线）、`ui/nebula-design-deepseek-codex`（活跃 UI 分支）、`ui/nebula-design`（本次归档，不参与迭代）。
 - 本地 `origin` 地址更新为迁移后的 `https://github.com/violetsnowl/nebula.git`。
 
 **验证**
 
-- `git ls-remote --heads origin` 确认三条分支均在远端；归档提交 `c6add1c` 与本地一致。
+- `git ls-remote --heads origin` 确认三条分支均在远端；归档提交 `4f0e602` 与本地一致。
 
 **备注**
 
@@ -6779,12 +6798,12 @@
 
 **改动**
 
-- 推送 `ui/nebula-design-deepseek-codex` → `origin/ui/nebula-design-deepseek-codex`（`fed8735`，包含 Player P1 三个提交 + docs 二级分类 / AGENTS.md / 快照刷新三个文档提交）。本地分支已建立跟踪关系；远端仍只有该分支与 `main`，主分支未受影响。
+- 推送 `ui/nebula-design-deepseek-codex` → `origin/ui/nebula-design-deepseek-codex`（`df08a30`，包含 Player P1 三个提交 + docs 二级分类 / AGENTS.md / 快照刷新三个文档提交）。本地分支已建立跟踪关系；远端仍只有该分支与 `main`，主分支未受影响。
 - 记录仓库迁移：远端由旧账号下的 `nebula` 仓库迁移至 `github.com/violetsnowl/nebula`（旧地址自动重定向）；同步更新 `HANDOFF.md` 中的远端地址引用。
 
 **验证**
 
-- `git ls-remote --heads origin` 确认远端存在 `refs/heads/main`（`c4727ea`）与 `refs/heads/ui/nebula-design-deepseek-codex`（`fed8735`）；推送前工作树干净。
+- `git ls-remote --heads origin` 确认远端存在 `refs/heads/main`（`7f80d71`）与 `refs/heads/ui/nebula-design-deepseek-codex`（`df08a30`）；推送前工作树干净。
 
 **备注**
 
@@ -7156,9 +7175,9 @@ track_v2 空响应经系统性排查（Node/浏览器/签名/acrawler/msToken/�
 2. 汽水音乐登录半成品接入（签名引擎 + 扫码 + 适配器 + 前端入口）。
 3. 修复"登录显示成功但无账号/歌单、重开变未登录"问题。
 
-**补录：酷狗修复系列（b6ddb25..ef63215）**
+**补录：酷狗修复系列（e886813..0a8e49e）**
 
-- 登录检测与 cookie 导入引导、双通道检测、cookie 字段名对齐（`KugooID`/`t`/`UserName`）、`spread` 实例丢失 `getAccount` 回归、扫码登录回归、请求方式对齐 mineradio 酷狗 H5 网关、登录持久化修复；`ef63215` 收尾，酷狗后端完整打通（阶段 0-2）。
+- 登录检测与 cookie 导入引导、双通道检测、cookie 字段名对齐（`KugooID`/`t`/`UserName`）、`spread` 实例丢失 `getAccount` 回归、扫码登录回归、请求方式对齐 mineradio 酷狗 H5 网关、登录持久化修复；`0a8e49e` 收尾，酷狗后端完整打通（阶段 0-2）。
 
 **汽水登录链路（工作区半成品，本次一并提交）**
 
