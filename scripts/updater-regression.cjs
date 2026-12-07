@@ -16,6 +16,11 @@ const {
 } = require('../electron/updater.cjs');
 const { testUserDataDirOf } = require('../electron/userDataLocation.cjs');
 
+// Windows 上临时文件放仓库同级的 lyrae-dist（E 盘），不往 C 盘写；没有这个目录就用系统临时目录。
+const LYRAE_DIST = path.resolve(__dirname, '..', '..', 'lyrae-dist');
+const tmpBaseDir = () =>
+  process.platform === 'win32' && fs.existsSync(LYRAE_DIST) ? path.join(LYRAE_DIST, 'tmp-userdata') : os.tmpdir();
+
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
 const tick = () => new Promise((r) => setImmediate(r));
@@ -424,10 +429,7 @@ test('Mac 分支源码里 process.platform === darwin 时不会 require electron
 
 test('CI 工具：make-latest-json 产出符合附录格式且可被 parseLatestJson 消费，缺包时报错', async () => {
   const { buildLatestJson } = await import('./make-latest-json.mjs');
-  const tmpBase =
-    process.platform === 'win32' && fs.existsSync('../lyrae-dist')
-      ? '../lyrae-dist\\tmp-userdata'
-      : os.tmpdir();
+  const tmpBase = tmpBaseDir();
   fs.mkdirSync(tmpBase, { recursive: true });
   const dir = fs.mkdtempSync(path.join(tmpBase, 'latest-json-'));
   try {
@@ -488,10 +490,7 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
   });
   assert.throws(() => checkTagMatchesPkg({ tag: 'v0.2.0', rootPkg: { version: '0.1.0' } }), /不一致/);
 
-  const tmpBase =
-    process.platform === 'win32' && fs.existsSync('../lyrae-dist')
-      ? '../lyrae-dist\\tmp-userdata'
-      : os.tmpdir();
+  const tmpBase = tmpBaseDir();
   fs.mkdirSync(tmpBase, { recursive: true });
   const staging = fs.mkdtempSync(path.join(tmpBase, 'ci-guard-'));
   try {

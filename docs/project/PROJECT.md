@@ -79,7 +79,7 @@ pnpm qa:playback-live # 默认 108 条公开跨平台挑战样本联网统计
 >
 > 产物路径易踩：`pnpm build` 输出到仓库外的同级目录 `../nebula-outputs/`（本机 `../nebula-outputs`），桌面版则用 `pnpm build:desktop`（输出到 `dist/` + `dist-main/`）。`pnpm qa` 读取的是 outputs 里那份产物，**先 build 再 qa**。
 >
-> 远程仓库：`github.com/violetsnowl/Lyrae`（2026-12-03 随对外品牌改名；之前叫 `violetsnowl/Nebula`（2026-11-14）、`violetsnowl/nebula`，2026-10 由 `旧账号/nebula` 迁移；旧地址都自动重定向）。
+> 远程仓库：`github.com/violetsnowl/Lyrae`（2026-12-03 随对外品牌改名；之前叫 `violetsnowl/Nebula`（2026-11-14）、`violetsnowl/nebula`，2026-10 由旧账号下的仓库迁移；旧地址都自动重定向）。
 
 ## 4. 关键架构决策（改动前必读）
 

@@ -6,6 +6,15 @@
 
 ---
 
+## #411 — 2026-12-07 — 洗历史前的预清理：HEAD 里的本机路径和旧用户名
+
+- 目标：洗历史前先把当前版本洗干净，让历史清洗只动旧提交、不误伤现在的代码；清洗后再核对新旧 HEAD 的文件树完全一致。全量扫描发现 #385 之后又写进去几处本机路径。
+- 改动点：
+  - `scripts/updater-regression.cjs`：两处写死的 `E:\…\lyrae-dist` 改为按仓库位置推算的同级目录 `../lyrae-dist`，收成一个 `tmpBaseDir()`；行为不变（有这个目录就用它，否则用系统临时目录）。
+  - `scripts/package-smoke.cjs`：注释里的本机路径改为 `../lyrae-dist/tmp-userdata/`（代码本来就是相对写法）。
+  - `CHANGE_LOG.md` #396 的测试资料目录、#385 的复查命令改成不含本机目录名的写法；`CHANGE_LOG.md`、`NOTES.md`、`PROJECT.md` 里的旧 GitHub 用户名改成「旧账号」。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿；工作区按本机用户目录、工作区上级目录名、旧用户名复扫无命中。
+
 ## #410 — 2026-12-07 — 文档里的远端地址改为 violetsnowl/Lyrae
 
 - 目标：新窗口接手时发现，`PROJECT.md`、`NOTES.md` 还写着旧远端 `violetsnowl/Nebula`；实际 origin 早在 2026-12-03 随对外品牌改成了 `violetsnowl/Lyrae`。
@@ -178,7 +187,7 @@
     - 修复 `scripts/package-smoke.cjs` / `package-media-check.cjs` 中用 `Get-Process.MainWindowHandle` 在本机误命中 `UAC_InputIndicatorOverlayWnd` 的问题，改为 `EnumWindows` 精确找可见 `Chrome_WidgetWin_1` 主窗口再发 `WM_CLOSE`（`0x0010`）。
 - 验证：
   - `pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm qa:electron`（含 `native-regression`、`media-session-regression`、`electron-regression`）、`node scripts/applemusic-engine-regression.mjs`（30/30）全部通过。
-  - 测试包 0.9.6（`--test-user-data-dir ../lyrae-dist\test-profile-native1-b`）`/S` 安装后 `pnpm qa:package` 全部通过（含 `WM_CLOSE` 588ms 干净退出与安全熔断校验）。
+  - 测试包 0.9.6（`--test-user-data-dir ../lyrae-dist/test-profile-native1-b`）`/S` 安装后 `pnpm qa:package` 全部通过（含 `WM_CLOSE` 588ms 干净退出与安全熔断校验）。
   - 后台切歌实测（`package-media-check.cjs`）：窗口 `SW_HIDE` 隐藏 130 秒期间 `<audio>` 连续 `ended` 自动切歌 6 次；短程 `SW_HIDE` 45 秒 / `SW_MINIMIZE` 25 秒实测 `ended → 换歌` 延迟均为 `-1~0ms`、恢复显示后歌曲名称与进度一致。
 - 遗留与风险：
   - 当前自动执行环境位于隔离桌面 `exebox-...`，桌面外无 `Shell_TrayWnd`（`FindWindow('Shell_TrayWnd')=0`），在此环境中 Windows 任务栏 `setThumbarButtons`（包括空数组 `[]`）均返回 `false`，WinRT SMTC（`smtc-probe.ps1`）也观测不到本隔离桌面的窗口会话（渲染层内部 `navigator.mediaSession` 元数据与状态已核实就位）；这两项及任务栏图标实际观感与点击效果留待用户在真实桌面环境运行 `package-media-check.cjs` 实测并目测。
@@ -6771,7 +6780,7 @@
 **改动**
 
 - 推送 `ui/nebula-design-deepseek-codex` → `origin/ui/nebula-design-deepseek-codex`（`fed8735`，包含 Player P1 三个提交 + docs 二级分类 / AGENTS.md / 快照刷新三个文档提交）。本地分支已建立跟踪关系；远端仍只有该分支与 `main`，主分支未受影响。
-- 记录仓库迁移：远端由 `github.com/旧账号/nebula` 迁移至 `github.com/violetsnowl/nebula`（旧地址自动重定向）；同步更新 `HANDOFF.md` 中的远端地址引用。
+- 记录仓库迁移：远端由旧账号下的 `nebula` 仓库迁移至 `github.com/violetsnowl/nebula`（旧地址自动重定向）；同步更新 `HANDOFF.md` 中的远端地址引用。
 
 **验证**
 

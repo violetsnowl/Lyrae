@@ -7,7 +7,7 @@
 // - 检查都发生在「安装后的 Lyrae.exe 进程」里。Lyrae.exe 打了安全熔断（#396：不能当 Node 用、不认 --inspect / NODE_OPTIONS），
 //   Playwright 的 _electron.launch 连不上了，所以脚本自己 spawn 它，加 --remote-debugging-port=<随机端口>，用 chromium.connectOverCDP
 //   连渲染层；主进程里没法再 evaluate，原来需要主进程的几项换了办法（见各项注释）。不是拿本机 Node 去 require 仓库里的模块。
-// - 脚本自己在 ../lyrae-dist\tmp-userdata\ 下建一次性资料目录，启动时一定带 --user-data-dir；
+// - 脚本自己在仓库同级的 ../lyrae-dist/tmp-userdata/ 下建一次性资料目录，启动时一定带 --user-data-dir；
 //   不带资料目录绝不启动，跑完删掉。绝不碰 %APPDATA%\Lyrae（真实资料）。
 // - 安装只能用 `Lyrae-Setup-x.y.z.exe /S`（一键安装不带 /S 会自动拉起不带资料目录的 Lyrae.exe）。
 // - 卸载（`"Uninstall Lyrae.exe" /S`）是异步自删的：目录约 5 秒、快捷方式约 6 秒才消失，**卸载后要等 8 秒以上再检查**。
