@@ -80,7 +80,7 @@
   - 斜句或错落双行的后句让位与字后封面压暗不可只用单个轴对齐矩形 AABB（会把斜句空旷区背后的远句误压到 10%、并在封面挖出矩形暗洞），须用 `sampleCircles` 沿曲线采 6–10 个屏幕圆（兼容 `ring / star` 招式与飞入预估）；错落双行时 `emitAura` 第一行仅画上方柔雾、第二行仅画下方两股，避免气流丝从两行字之间横穿；
   - 穿行聆听态隐藏 `.bp-haze` 须覆盖 `.app[data-listen-bar='dim'][data-lk]:not([data-listen-pin]) .player-surface > *` 的高权重 `opacity` 与 `backdrop-filter`；给 `.tv-fly-host` 动态写当前色带 `--lc-a` 时，须在 `.tv-fly-host` 上重声明 `--tv-ink / --lc-rest`（原值在父级 `.travel-stage` 求值，否则一镜到底替身拿不到动态色带色）；
   - `pnpm qa` 的 `travelResize` 用固定 `450ms` 等待 `220ms` 防抖重建，若主机短时卡顿导致无头 Chrome 帧数掉到 ~30 帧可能偶现 `rebuilds: 0`（正常跑为 `n=240, rebuilds=1`），遇到时先看 `travelOn.frame.n` 区分环境抖动与真回归。
-- 项目已接入 git；远程为 `github.com/violetsnowl/Nebula`（2026-11-14 改名；旧地址 `violetsnowl/nebula`、`旧账号/nebula` 自动重定向，本地 origin 已更新）；文档随提交维护（docs/）。
+- 项目已接入 git；远程为 `github.com/violetsnowl/Lyrae`（2026-12-03 改名；旧地址 `violetsnowl/Nebula`、`violetsnowl/nebula`、`旧账号/nebula` 自动重定向，本地 origin 已更新）；文档随提交维护（docs/）。
 
 ### 歌词署名行过滤（2026-11-21，#233）
 

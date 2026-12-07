@@ -6,6 +6,13 @@
 
 ---
 
+## #410 — 2026-12-07 — 文档里的远端地址改为 violetsnowl/Lyrae
+
+- 目标：新窗口接手时发现，`PROJECT.md`、`NOTES.md` 还写着旧远端 `violetsnowl/Nebula`；实际 origin 早在 2026-12-03 随对外品牌改成了 `violetsnowl/Lyrae`。
+- 改动点：`docs/project/PROJECT.md` §3、`docs/project/NOTES.md` 的远端地址改为 `github.com/violetsnowl/Lyrae`，旧地址列为自动重定向。`BACKEND_OVERHAUL_BRIEF.md` 是归档的任务书原文，按约定不改；历史日志条目里的旧地址照旧保留。本机 `docs/meta` 里的 HANDOFF、CONTEXT_SNAPSHOT 同步改过，在它自己的本地仓库提交。
+- 用户确认：#401、#404 留下的 GitHub 网页项（Social preview 上传、About 与 topics）已在 2026-12-07 填好。
+- 验证：纯文档改动；`pnpm build`、`pnpm qa` 全绿。
+
 ## #409 — 2026-12-04 — 更新 Worker 部署说明：GitHub Token 改为必需
 
 - 目标：用户首次部署 `update.lyrae.top` 时，`/latest.json` 返回 `GitHub API HTTP 403`。Cloudflare 出口 IP 共用，匿名 API 额度被别人耗尽；配上只读 Token 后恢复正常（返回「没有非草稿 Release」，符合预期）。
