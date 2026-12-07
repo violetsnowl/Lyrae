@@ -81,6 +81,8 @@
   - 穿行聆听态隐藏 `.bp-haze` 须覆盖 `.app[data-listen-bar='dim'][data-lk]:not([data-listen-pin]) .player-surface > *` 的高权重 `opacity` 与 `backdrop-filter`；给 `.tv-fly-host` 动态写当前色带 `--lc-a` 时，须在 `.tv-fly-host` 上重声明 `--tv-ink / --lc-rest`（原值在父级 `.travel-stage` 求值，否则一镜到底替身拿不到动态色带色）；
   - `pnpm qa` 的 `travelResize` 用固定 `450ms` 等待 `220ms` 防抖重建，若主机短时卡顿导致无头 Chrome 帧数掉到 ~30 帧可能偶现 `rebuilds: 0`（正常跑为 `n=240, rebuilds=1`），遇到时先看 `travelOn.frame.n` 区分环境抖动与真回归。
 - 项目已接入 git；远程为 `github.com/violetsnowl/Lyrae`（2026-12-03 改名；旧地址 `violetsnowl/Nebula`、`violetsnowl/nebula` 及旧账号下的地址自动重定向，本地 origin 已更新）；文档随提交维护（docs/）。
+- **2026-12-07 洗过一次历史（#412）**：所有提交号都变了。洗之前的克隆（含旧的 `../nebula` 目录）和远端已经分叉，**不要在里面提交或推送**，也不要 `pull`；要用就重新克隆。#412 之前日志里引用的提交号已换成新的；仓库外的文档里如果还记着旧提交号，都已作废。
+- **新克隆的换行符**（2026-12-07）：仓库里存的都是 LF，但 Windows 全局 `core.autocrlf=true` 时，新克隆会检出成 CRLF。构建和 QA 不受影响；可是官网仓库的 `sync-engine` 按字节比对主仓文件，会把只差换行符的文件报成「变化」。本仓库本地设了 `core.autocrlf=input`，检出保持 LF、提交时把 CRLF 规整成 LF。新克隆后照做：`git config --local core.autocrlf input`，删掉所有跟踪文件后 `git checkout -- .` 重新检出。另外 `core.longpaths=true` 也要本地设一次（删含 `node_modules` 的目录时会报路径太长）。
 
 ### 歌词署名行过滤（2026-11-21，#233）
 
