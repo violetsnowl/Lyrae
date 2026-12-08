@@ -170,6 +170,14 @@ await test('汽水（#212）：本平台先走车机取链（主源）；不给�
   assert.equal(api.audioPlatform(new URL('https://v26.zjcdn.com/a.mp3')),'qishui');
   assert.equal(api.audioPlatform(new URL('https://api.qishui.com/x')),null);
   assert.equal(api.audioPlatform(new URL('https://www.douyin.com/x')),null);
+  assert.equal(api.inferAudioMime(new URL('https://m704.music.126.net/a.mp3'), 'application/octet-stream;charset=UTF-8'), 'audio/mpeg');
+  assert.equal(api.inferAudioMime(new URL('https://m704.music.126.net/a.flac'), undefined), 'audio/flac');
+  assert.equal(api.inferAudioMime(new URL('https://m704.music.126.net/a.mp3'), 'audio/mpeg; charset=UTF-8'), 'audio/mpeg; charset=UTF-8');
+  assert.equal(api.parseNeteaseTrialEndMs({ start: 0, end: 30 }, 30040), 30040);
+  assert.equal(api.parseNeteaseTrialEndMs({ start: 6, end: 26 }, 20040), 20040);
+  assert.equal(api.parseNeteaseTrialEndMs({ start: 0, end: 30 }, 240000), 30000);
+  assert.equal(api.parseNeteaseTrialEndMs({ endTime: 45000 }), 45000);
+  assert.equal(api.parseNeteaseTrialEndMs(null), undefined);
  }
 });
 await test('汽水取音频不带 Referer / Origin（#215：车机 CDN 带 qishui.com 的 Referer 回 403）；其他平台的头不变',async()=>{

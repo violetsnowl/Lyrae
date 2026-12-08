@@ -20,6 +20,27 @@ export function audioPlatform(url: URL): Platform | null {
   return HOSTS.find(([domain]) => h === domain || h.endsWith('.'+domain))?.[1] ?? null;
 }
 
+const MIME_BY_EXT: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.oga': 'audio/ogg',
+  '.opus': 'audio/ogg',
+  '.wav': 'audio/wav',
+  '.aac': 'audio/aac',
+};
+
+/** 上游音频 CDN 常返回 application/octet-stream；按扩展名补标准音频 MIME，确保浏览器解码与拖动稳定。 */
+export function inferAudioMime(url: URL, rawType?: string | string[]): string | undefined {
+  const ct = Array.isArray(rawType) ? rawType[0] : rawType;
+  const clean = typeof ct === 'string' ? ct.split(';')[0]!.trim().toLowerCase() : '';
+  if (clean && clean !== 'application/octet-stream' && clean !== 'binary/octet-stream') return ct;
+  const m = url.pathname.toLowerCase().match(/\.[a-z0-9]{2,5}$/);
+  return (m && MIME_BY_EXT[m[0]]) || ct;
+}
+
 /** 仅代理受信音频域名；每一跳重新校验并生成对应平台的凭证头。 */
 export class AudioProxy {
   private server: http.Server | null = null;
@@ -110,7 +131,10 @@ export class AudioProxy {
             }
             res.statusCode=status;
             for (const key of ['content-type','content-length','content-range','accept-ranges','etag','cache-control']) {
-              const value=upstream.headers[key]; if (value!==undefined) res.setHeader(key,value);
+              const value = key === 'content-type'
+                ? inferAudioMime(current, upstream.headers[key])
+                : upstream.headers[key];
+              if (value!==undefined) res.setHeader(key,value);
             }
             upstream.once('aborted',()=>{ fail(502,'upstream interrupted'); finish(null); });
             upstream.once('error',()=>{ fail(502,'upstream interrupted'); finish(null); });

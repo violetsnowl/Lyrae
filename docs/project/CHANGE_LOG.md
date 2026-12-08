@@ -6,6 +6,26 @@
 
 ---
 
+## #425 — 2026-12-08 — 修复试听流字段与截断流拖动问题，补齐软件内试听透明化与多平台互补引导
+
+- 目标：真实用户测试（干净 Windows 环境仅登录 Spotify Premium）暴露两个问题：① 未登录国内音源平台时，网易云游客试听偶现显示完整歌单时长（约 4 分钟）、拖不动但 30 秒就停；② 单平台（尤其海外单登）用户只看到片段或放不出，却不知道原因，也不知道多连接手上已有的其他平台能互补音源与歌词。
+- 改动点：
+  - **试听字段与代理 MIME 修复**：
+    - `src/main/adapters/neteaseAdapter.ts` 新增并导出 `parseNeteaseTrialEndMs()`，兼容真实 `song_url_v1` 返回的 `freeTrialInfo: { start, end }`（秒，优先算 `end - start`）与旧 `{ startTime, endTime }`（毫秒），统一接入 `song_url_v1` 与 `song_url`；
+    - `src/main/audioProxy.ts` 新增并导出 `inferAudioMime()`，上游缺 `Content-Type` 或返回 `application/octet-stream`（网易云试听 CDN 实测常见）时按音频后缀补回标准 MIME。
+  - **短切片试听兜底识别与拖动保护**：
+    - `src/lib/audio/AudioPlayer.ts` 的 `onMeta` 增加短切片兜底识别：非本地/演示曲目且预期时长 `>= 90s`、实测 `el.duration` 落在 `[8, min(45, expected * 0.45)]` 时仍判 `trial: true` 并用实际可播时长覆盖，避免界面继续拿 4 分钟目录时长误导；
+    - `seek()` 在无 `seekable` 范围或超过当前实际可播/试听终点时不再假跳后弹回，保持位置并给出温和提示。
+  - **软件内试听透明化与体面多平台引导**（不弹窗、不遮挡、沿用原位弱反馈）：
+    - `src/App.tsx` 汇总已登录的可直接出声平台数（`netease / qq / kugou / kuwo / bodian`）并传给 `BottomPlayer`；
+    - `src/components/player/BottomPlayer.tsx` 新增并导出 `playbackGuideOf()`，在试听播放中、试听停下及游客无源时，复用底部原位 `.bp-status` 单行说明原因并支持一键直达右侧账号列表（不覆盖 QQ 过期重登提示与本地/演示曲目）；
+    - `src/components/player/QualityControl.tsx` 在试听态将音质弹层标题标明「`来源 · 试听`」，可播平台不足 2 家时底部提供极淡的「连接更多平台补全音源 ›」入口；
+    - `src/components/AccountDock.tsx` 在账号列表底部按已连接平台数分层展示多平台互补说明，并在 Spotify / YouTube Music / Apple Music 卡片与登录页如实告知当前主要承载歌单同步与元数据/歌词、建议搭配常用国内平台一起使用；
+    - `src/styles.css` 新增 `.bp-status.is-guide` 与 `.quality-more-btn`，悬停仅文字自身提亮，遵循零圆底/零方框/零发光规范。
+  - **回归用例**：`scripts/player-regression.mjs` 补齐短切片试听兜底识别与超范围拖动保护（28/28）；`scripts/router-regression.mjs` 补齐 `inferAudioMime` 与 `parseNeteaseTrialEndMs` 断言（25/25）。
+- 验证：`pnpm build`、`pnpm qa:backend`（含播放/路由回归全部 35+ 套件）、`pnpm qa`（含 14 套版式与穿行/听音空间）全绿，控制台错误 0。
+- 遗留与后续：Spotify 本平台直接出声（`@lox-audioserver/node-librespot`）与 Apple Music 路线评估在后续独立提交中推进。
+
 ## #424 — 2026-12-08 — 仓库外自动生成的目录收进同级 lyrae-build；删掉旧 nebula 目录
 
 - 目标：用户嫌 `E:\CUFE\vibecoding` 根目录文件夹太多，选了「清垃圾 + 合并目录」，并要求删掉旧 `nebula` 目录。

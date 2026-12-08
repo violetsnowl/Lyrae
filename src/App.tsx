@@ -554,6 +554,12 @@ export default function App() {
 
   /** 空状态「登录音乐平台」：打开右侧账号页、停在平台列表（第一次用，不替用户选平台）。 */
   const [accountListNonce, setAccountListNonce] = useState(0);
+  const loggedDirectCount = useMemo(
+    () => (['netease', 'qq', 'kugou', 'kuwo', 'bodian'] as const).filter((p) => accounts[p]?.loggedIn).length,
+    [accounts],
+  );
+
+  /** 空状态「登录音乐平台」/ 播放引导「连接更多平台」：打开右侧「账号」平台列表。 */
   const handleEmptyLogin = useCallback(() => {
     setAccountListNonce((n) => n + 1);
     showPanel('right');
@@ -888,6 +894,8 @@ export default function App() {
           onOpenSongDetail={openSongDetailModal}
           onOpenArtist={openArtistByName}
           onRelogin={handleGoLogin}
+          loggedDirectCount={loggedDirectCount}
+          onOpenAccounts={handleEmptyLogin}
         />
       </PlayerSurface>
 

@@ -34,12 +34,71 @@ interface BottomPlayerProps {
   onOpenArtist: (artistName: string) => void;
   /** 提示「登录已过期」时点它去重新登录（#157） */
   onRelogin: (platform: string) => void;
+  /** 已登录的国内直接可播平台数（netease / qq / kugou / kuwo / bodian）：用于试听 / 无源时给出克制的多平台引导 */
+  loggedDirectCount?: number;
+  /** 点击引导提示时打开右侧「账号」平台列表 */
+  onOpenAccounts?: () => void;
 }
 
 /** 播放失败是因为登录过期：返回要重新登录的平台（后端只对 QQ 报这个错，文案里带「QQ」）。 */
 export function lapsedPlatformOf(error: string | null | undefined, source: string | undefined): string | null {
   if (!error || !/登录已过期/.test(error)) return null;
   return /QQ/.test(error) ? 'qq' : source || null;
+}
+
+/** 试听 / 游客兜底受限时给出的温和引导文案（不改变原有登录过期逻辑，也不打扰本地 / 演示曲目）。 */
+export function playbackGuideOf(
+  error: string | null | undefined,
+  song: { source?: string; trial?: boolean; via?: { platform: string } } | null | undefined,
+  loggedDirectCount: number,
+  canOpenAccounts: boolean,
+): { text: string; tip?: string; clickable: boolean } | null {
+  if (!song || song.source === 'demo' || song.source === 'local') return null;
+  const viaPlat = song.via?.platform || song.source || '';
+  const viaLabel = viaPlat ? platformName(viaPlat) : '';
+  if (error) {
+    if (lapsedPlatformOf(error, song.source)) return null;
+    if (!canOpenAccounts || loggedDirectCount >= 2) return null;
+    if (/试听/.test(error)) {
+      return {
+        text: loggedDirectCount === 0
+          ? '试听已结束 · 登录常用国内平台可听完整曲库 ›'
+          : '试听已结束 · 多连一个常用平台可自动补全版权 ›',
+        tip: '打开账号面板，连接更多平台互补音源与歌词',
+        clickable: true,
+      };
+    }
+    if (/未获取到可播音源|需要登录|权限或版权|暂不可用/.test(error) && !/正在/.test(error)) {
+      return {
+        text: loggedDirectCount === 0
+          ? '暂无可播整曲 · 登录常用国内平台即可接续播放 ›'
+          : '当前平台暂无整曲 · 多连一个平台可自动补全 ›',
+        tip: '打开账号面板，连接更多平台互补音源与歌词',
+        clickable: true,
+      };
+    }
+    return null;
+  }
+  if (!song.trial) return null;
+  const from = viaLabel ? `（${viaLabel}${loggedDirectCount === 0 ? '游客' : ''}）` : '';
+  if (canOpenAccounts && loggedDirectCount === 0) {
+    return {
+      text: `试听片段${from} · 登录常用平台可解锁完整曲库 ›`,
+      tip: '点击打开账号面板',
+      clickable: true,
+    };
+  }
+  if (canOpenAccounts && loggedDirectCount === 1) {
+    return {
+      text: `试听片段${from} · 多连一个平台可自动补全版权 ›`,
+      tip: '点击打开账号面板',
+      clickable: true,
+    };
+  }
+  return {
+    text: `试听片段${from} · 完整版需对应平台会员`,
+    clickable: false,
+  };
 }
 
 const MODE_ICON = {
@@ -66,6 +125,8 @@ export const BottomPlayer = memo(function BottomPlayer({
   onOpenSongDetail,
   onOpenArtist,
   onRelogin,
+  loggedDirectCount = 0,
+  onOpenAccounts,
 }: BottomPlayerProps) {
   const state = useAudioPlayer();
   const hasSong = !!state.song;
@@ -73,6 +134,8 @@ export const BottomPlayer = memo(function BottomPlayer({
     ? { backgroundImage: `url(${state.song.cover})`, backgroundSize: 'cover' as const, backgroundPosition: 'center' as const }
     : { background: placeholderBg(state.song?.hue1, state.song?.hue2) };
   const timeText = `${formatTime(state.currentTime)} / ${formatTime(state.duration)}`;
+  const lapsedPlat = lapsedPlatformOf(state.error, state.song?.source);
+  const guide = lapsedPlat ? null : playbackGuideOf(state.error, state.song, loggedDirectCount, !!onOpenAccounts);
   return (
     <div className={`bp-shell${state.loading ? ' is-loading' : ''}`}>
       <ProgressLine current={state.currentTime} duration={state.duration} disabled={!hasSong} playing={state.playing} />
@@ -99,17 +162,33 @@ export const BottomPlayer = memo(function BottomPlayer({
             <button className="bp-title" disabled={!hasSong} onClick={onOpenSongDetail} data-tip="查看歌曲详情">
               {state.song?.title ?? '未在播放'}
             </button>
-            {state.error && lapsedPlatformOf(state.error, state.song?.source) ? (
+            {lapsedPlat ? (
               // 登录过期（#157）：警告色，整句可点，直接打开该平台的登录
               <button
                 type="button"
                 className="bp-status is-warn is-action"
                 role="status"
                 data-tip="重新登录"
-                onClick={() => onRelogin(lapsedPlatformOf(state.error, state.song?.source)!)}
+                onClick={() => onRelogin(lapsedPlat)}
               >
                 {state.error}
               </button>
+            ) : guide ? (
+              guide.clickable && onOpenAccounts ? (
+                <button
+                  type="button"
+                  className="bp-status is-guide is-action"
+                  role="status"
+                  data-tip={guide.tip}
+                  onClick={onOpenAccounts}
+                >
+                  {guide.text}
+                </button>
+              ) : (
+                <span className="bp-status is-guide" role="status">
+                  {guide.text}
+                </span>
+              )
             ) : state.error ? (
               // 状态提示临时占用歌手这一行，不新增一行、不把播放条顶高（#106）；
               // 进行中的提示用中性灰，只有真的失败才用警示色（审查第 15 条）
@@ -168,10 +247,16 @@ export const BottomPlayer = memo(function BottomPlayer({
             quality={quality}
             songKey={state.song ? `${state.song.source}:${state.song.sourceId || state.song.id}` : ''}
             source={state.song?.via ? platformName(state.song.via.platform) : undefined}
+            trial={!!state.song?.trial}
             activePlatform={state.song?.via?.platform ?? state.song?.source}
             onSelectQuality={onSelectQuality}
             onLoadSources={onLoadSources}
             onSelectSource={onSelectSource}
+            onOpenAccounts={
+              onOpenAccounts && loggedDirectCount < 2 && state.song && state.song.source !== 'demo' && state.song.source !== 'local'
+                ? onOpenAccounts
+                : undefined
+            }
           />
           <button className="bp-ctrl" aria-label="评论" data-tip="查看评论" disabled={!hasSong} onClick={onOpenComments}>
             <IconComments />

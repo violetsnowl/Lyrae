@@ -715,11 +715,33 @@ class AudioPlayer {
     const d = this.state.duration;
     if (!(d > 0)) return;
     if (!Number.isFinite(time)) return;
-    const at = Math.min(d, Math.max(0, time));
+    let at = Math.min(d, Math.max(0, time));
     if (this.state.song && this.expired(this.state.song)) {
       const play = this.wantsPlay;
       this.loadTrack(this.state.song, at, true, play);
     } else if (this.activeSource) {
+      // 保护不支持分片或仅返回前 30s 可播范围的试听流，避免进度条假跳后瞬间弹回
+      const seekable = (this.el as HTMLAudioElement & { seekable?: TimeRanges }).seekable;
+      const ready = Number((this.el as HTMLAudioElement & { readyState?: number }).readyState ?? 0);
+      if (ready >= 1 && seekable && typeof seekable.length === 'number') {
+        if (!Number.isFinite(this.el.duration) && seekable.length === 0) {
+          this.state.error = '当前音源暂不支持拖动进度';
+          this.emit();
+          return;
+        }
+        if (seekable.length > 0) {
+          const maxSeek = seekable.end(seekable.length - 1);
+          const expected = this.state.song?.via?.duration || this.state.song?.duration || d;
+          const looksTruncated = maxSeek > 0 && maxSeek <= 45 && (this.state.song?.trial || expected >= 90);
+          if (at > maxSeek + 2 && looksTruncated) {
+            if (this.state.song && !this.state.song.trial) {
+              this.state.song = { ...this.state.song, trial: true };
+            }
+            at = Math.max(0, Math.min(at, maxSeek));
+            this.state.error = '试听片段仅支持前段播放，暂无法拖动到后续位置';
+          }
+        }
+      }
       this.pendingSeek = at;
       this.el.currentTime = at;
       this.state.currentTime = at;
@@ -996,7 +1018,17 @@ class AudioPlayer {
 
   private onMeta = (): void => {
     if (!this.activeSource) return;
-    if (Number.isFinite(this.el.duration)) this.state.duration = this.el.duration;
+    if (Number.isFinite(this.el.duration)) {
+      this.state.duration = this.el.duration;
+      // 兜底识别未标 trial 的短试听切片（如酷狗等平台匿名返回 20–45s 试听但原曲 ≥90s），避免伪装整曲
+      const song = this.state.song;
+      if (song && !song.trial && song.source !== 'local' && song.source !== 'demo') {
+        const expected = song.via?.duration || song.duration || 0;
+        if (expected >= 90 && this.el.duration >= 8 && this.el.duration <= Math.min(45, expected * 0.45)) {
+          this.state.song = { ...song, trial: true };
+        }
+      }
+    }
     if (this.pendingSeek > 0) {
       try {
         this.el.currentTime = Math.min(this.pendingSeek, this.state.duration || this.pendingSeek);

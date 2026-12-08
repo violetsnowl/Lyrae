@@ -34,6 +34,31 @@ interface NeteasePlaylistResp {
 
 const PLACEHOLDER_URL = /music\.163\.com\/song\/media/;
 
+/**
+ * 网易云 `freeTrialInfo` 实际返回 `{ start, end }`（单位：秒，部分副歌切片如 `{ start: 6, end: 26 }`），
+ * 也兼容旧结构 `{ startTime, endTime }`（毫秒）。结合实际音频时长 `timeMs` 算出试听截止毫秒：
+ * - 若文件本身就是截断切片（`timeMs` 与 `end - start` 接近），取较大值避免最后一瞬间提前截尾；
+ * - 若服务端返回整曲流但限播前 N 秒，按试听片段长度准确截断。
+ */
+export function parseNeteaseTrialEndMs(
+  info?: { start?: number; end?: number; startTime?: number; endTime?: number } | null,
+  timeMs?: number,
+): number | undefined {
+  if (!info || typeof info !== 'object') return undefined;
+  if (typeof info.endTime === 'number' && Number.isFinite(info.endTime) && info.endTime > 0) {
+    return Math.round(info.endTime);
+  }
+  if (typeof info.end === 'number' && Number.isFinite(info.end) && info.end > 0) {
+    const startSec = typeof info.start === 'number' && Number.isFinite(info.start) && info.start >= 0 && info.start < info.end ? info.start : 0;
+    const spanMs = Math.round((info.end - startSec) * 1000);
+    if (typeof timeMs === 'number' && Number.isFinite(timeMs) && timeMs > 0 && Math.abs(timeMs - spanMs) <= 2000) {
+      return Math.round(Math.max(timeMs, spanMs));
+    }
+    return spanMs;
+  }
+  return undefined;
+}
+
 const QUALITY_DEFS: Array<QualityOption & { prefix: string }> = [
   // 名称按网易云官方：jymaster 超清母带、sky 沉浸环绕声（「臻品」是 QQ 音乐的叫法）
   { level: 'jymaster', label: '超清母带', prefix: 'jymaster', needsSvip: true },
@@ -115,7 +140,7 @@ export class NeteaseAdapter implements PlatformAdapter {
       const requestedAt=Date.now();
       const res = await this.apiCall('song_url_v1', { id: songId, level, cookie });
       const item = res?.body?.data?.[0] as
-        | { url?: string; level?: string; expi?: number; freeTrialInfo?: { startTime?: number; endTime?: number } }
+        | { url?: string; level?: string; expi?: number; time?: number; freeTrialInfo?: { start?: number; end?: number; startTime?: number; endTime?: number } }
         | undefined;
       const url = item?.url;
       // 请求的档位这首歌没有时，网易云会就近给一档；落到环绕声效果版（jyeffect 高清环绕声等）不算数，
@@ -128,7 +153,7 @@ export class NeteaseAdapter implements PlatformAdapter {
           level: item.level ?? level,
           playable: true,
           trial: !!item.freeTrialInfo,
-          trialEndTime: item.freeTrialInfo?.endTime,
+          trialEndTime: parseNeteaseTrialEndMs(item.freeTrialInfo, item.time),
           ...sourceTiming('netease',requestedAt,expiresAfterSeconds(item.expi,requestedAt)),
         };
       }
@@ -138,7 +163,7 @@ export class NeteaseAdapter implements PlatformAdapter {
       const requestedAt=Date.now();
       const res = await this.apiCall('song_url', { id: songId, br, cookie });
       const item = res?.body?.data?.[0] as
-        | { url?: string; freeTrialInfo?: { startTime?: number; endTime?: number }; br?: number; expi?: number }
+        | { url?: string; freeTrialInfo?: { start?: number; end?: number; startTime?: number; endTime?: number }; br?: number; expi?: number; time?: number }
         | undefined;
       const url = item?.url;
       if (url && !PLACEHOLDER_URL.test(url)) {
@@ -147,7 +172,7 @@ export class NeteaseAdapter implements PlatformAdapter {
           quality: `${Math.round((item.br ?? Number(br)) / 1000)}k`,
           playable: true,
           trial: !!item.freeTrialInfo,
-          trialEndTime: item.freeTrialInfo?.endTime,
+          trialEndTime: parseNeteaseTrialEndMs(item.freeTrialInfo, item.time),
           ...sourceTiming('netease',requestedAt,expiresAfterSeconds(item.expi,requestedAt)),
         };
       }

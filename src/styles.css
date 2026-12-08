@@ -2091,6 +2091,15 @@ html[data-tray-menu] #root {
   color: color-mix(in srgb, var(--warn) 55%, #fff);
 }
 
+/* 试听 / 游客多平台温和引导：中性次级文字，悬停仅文字自身提亮 */
+.bp-status.is-guide {
+  color: var(--fg-2);
+}
+
+.bp-status.is-guide.is-action:hover {
+  color: var(--fg);
+}
+
 /* 中：Playback Core。上一首 / 下一首 19px、.6；播放 / 暂停无底，图形 28px 白（样张 J 方案 B） */
 .bp-core {
   display: flex;
@@ -2702,6 +2711,27 @@ html[data-tray-menu] #root {
   font-weight: 400;
   color: var(--fg-3s);
   opacity: 0.78;
+}
+
+.quality-pop .quality-more-btn {
+  display: flex;
+  align-items: center;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12px;
+  color: var(--fg-3s);
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.quality-pop .quality-more-btn:hover,
+.quality-pop .quality-more-btn:focus-visible {
+  color: var(--fg);
+  outline: none;
 }
 
 @keyframes popFade {

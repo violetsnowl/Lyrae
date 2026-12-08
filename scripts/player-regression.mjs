@@ -166,6 +166,17 @@ test('试听片段结束明确停止且不伪装完整播放',async p=>{
  const t={...track(1,'https://audio.test/trial.mp3'),trial:true,trialEndTime:30000};p.playSong(t,[t]);p.el.currentTime=31;p.el.dispatchEvent(new Event('timeupdate'));
  assert.equal(p.state.playing,false);assert.equal(p.el.paused,true);assert.match(p.state.error,/试听/);assert.equal(p.state.song.id,1);
 });
+test('原曲时长较长但实际音频仅 30 秒时自动识别为试听，超范围拖动给出提示不假跳',async p=>{
+ const t={...track(1,'https://audio.test/short-clip.mp3'),source:'spotify',duration:240};
+ p.playSong(t,[t]);
+ p.el.duration=30;p.el.dispatchEvent(new Event('loadedmetadata'));
+ assert.equal(p.state.song.trial,true,'实测 30s 远短于 240s 原曲应自动标为试听');
+ p.el.readyState=1;p.el.duration=240;p.el.seekable={length:1,start:()=>0,end:()=>30};
+ p.state.duration=240;
+ p.seek(120);
+ assert.ok(p.el.currentTime<=30,'超出可播试听区间的拖动应钳制在可播末尾内');
+ assert.match(p.state.error,/试听/);
+});
 test('主平台登录原因能到达现有错误栏而不丢失失败出口',async p=>{
  p.emptyResolver=async()=>{throw new Error('当前平台需要登录，其他平台也未找到可用音源')};p.playSong(track(1),[track(1)]);await tick();assert.equal(p.state.failed,true);assert.equal(p.state.loading,false);assert.match(p.state.error,/需要登录/);
 });

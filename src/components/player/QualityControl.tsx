@@ -10,12 +10,16 @@ interface QualityControlProps {
   songKey?: string;
   /** 跨平台兜底供流时的平台名：弹层标题下注明档位来自哪个平台 */
   source?: string;
+  /** 当前播放的是试听片段 */
+  trial?: boolean;
   /** 当前实际出声的平台标识（用于高亮「播放来源」列表里的当前项） */
   activePlatform?: string;
   onSelectQuality: (level: string) => Promise<QualitySwitchResult> | void;
   /** 弹层打开时按需读取可切换的播放平台列表（#323） */
   onLoadSources?: () => Promise<DesktopPlaybackSourceOption[]>;
   onSelectSource?: (platform: string) => Promise<PlaybackSourceSwitchResult> | void;
+  /** 可播平台较少时，在弹层底部提供温和的账号面板入口 */
+  onOpenAccounts?: () => void;
 }
 
 function tierTag(opt: DesktopPlaybackSourceOption): string {
@@ -40,10 +44,12 @@ export const QualityControl = memo(function QualityControl({
   quality,
   songKey,
   source,
+  trial,
   activePlatform,
   onSelectQuality,
   onLoadSources,
   onSelectSource,
+  onOpenAccounts,
 }: QualityControlProps) {
   const [open, setOpen] = useState(false);
   const [sources, setSources] = useState<DesktopPlaybackSourceOption[]>([]);
@@ -176,7 +182,11 @@ export const QualityControl = memo(function QualityControl({
         <div className="quality-pop glass-g3">
           <div className="queue-pop-title">
             音质
-            {source && <span className="quality-src">{source}音源</span>}
+            {source ? (
+              <span className="quality-src">{trial ? `${source} · 试听` : `${source}音源`}</span>
+            ) : trial ? (
+              <span className="quality-src">试听片段</span>
+            ) : null}
           </div>
           {qualities.map((o) => {
             const isCur = o.level === quality;
@@ -214,6 +224,21 @@ export const QualityControl = memo(function QualityControl({
                   </button>
                 );
               })}
+            </>
+          )}
+          {onOpenAccounts && (
+            <>
+              <div className="quality-sep" />
+              <button
+                type="button"
+                className="quality-more-btn"
+                onClick={() => {
+                  setOpen(false);
+                  onOpenAccounts();
+                }}
+              >
+                连接更多平台补全音源 ›
+              </button>
             </>
           )}
         </div>

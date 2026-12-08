@@ -637,6 +637,7 @@ function SpotifyLogin({ onSuccess }: { onSuccess: () => void }) {
       <button type="button" className="btn primary full" onClick={start}>
         在浏览器中授权
       </button>
+      <p className="rp-note">登录后可同步歌单与歌词；搭配登录你常用的国内平台，可在需要时自动按同一录音补全整曲与逐字歌词。</p>
     </div>
   );
 }
@@ -948,7 +949,7 @@ function YtmusicLogin({ onSuccess }: { onSuccess: () => void }) {
           <button type="button" className="btn primary full" disabled={busy} onClick={start}>
             获取登录代码
           </button>
-          <p className="rp-note">使用浏览器里已登录的 Google 账号，不需要在软件里输入密码。</p>
+          <p className="rp-note">使用浏览器里已登录的 Google 账号，不需要在软件里输入密码。同步歌单后，完整播放与逐字歌词会由你已登录的其他平台自动接力。</p>
         </>
       )}
     </div>
@@ -1110,7 +1111,7 @@ function AppleMusicLogin({ onSuccess }: { onSuccess: () => void }) {
       <button type="button" className="btn primary full" disabled={busy} onClick={openWindow}>
         {busy ? '等待登录…' : '打开 Apple Music 登录页'}
       </button>
-      <p className="rp-note">读取「我的歌单」需要有效的 Apple Music 订阅；没有订阅也可以导入公开歌单链接。</p>
+      <p className="rp-note">读取「我的歌单」与本平台逐字歌词需要有效的 Apple Music 订阅；没有订阅也可以导入公开歌单链接。音频受 DRM 保护，完整播放由你已登录的其他平台接力。</p>
     </div>
   );
 }
@@ -1282,6 +1283,13 @@ function AccountDetail({
         {platform === 'applemusic' && account.playlistError && (
           <p className="rp-how" role="status">
             {account.playlistError}
+          </p>
+        )}
+        {(platform === 'spotify' || platform === 'ytmusic' || platform === 'applemusic') && (
+          <p className="rp-note">
+            {platform === 'applemusic'
+              ? '音频受 DRM 保护，当前由你已登录的其他平台按同一录音接力出声；多连一两个常用平台，曲库会更完整。'
+              : '歌单、搜索与推荐已就绪；多连一两个你手头有的音乐平台，遇到版权差异时会自动接上整曲与逐字歌词。'}
           </p>
         )}
         <div className="group">
@@ -1974,6 +1982,15 @@ export const AccountDock = memo(function AccountDock({
   const lsSettings = useListenSpaceSettings();
   const stageLab = useSpaceLab();
   const loggedCount = DOCK_PLATFORM_ORDER.filter((p) => accounts[p]?.loggedIn).length;
+  const loggedDirectCount = (['netease', 'qq', 'kugou', 'kuwo', 'bodian'] as const).filter((p) => accounts[p]?.loggedIn).length;
+  const accountsHint =
+    loggedCount === 0
+      ? '登录后，歌单会自动出现在左侧「歌单」里；多连几个常用平台，版权、音质与逐字歌词会互相补全。'
+      : loggedDirectCount === 0
+        ? '当前已连平台主要用于同步歌单。再连一两个你常用的国内平台，软件会自动按同一录音接上整曲、无损音质与逐字歌词。'
+        : loggedDirectCount === 1
+          ? '再连一两个手头有的平台，遇到单家没版权或仅限试听的歌时，会自动借其他平台接上整曲与逐字歌词。'
+          : '已连接的平台会自动互补音源、高音质与逐字歌词。';
   const avatarUrl =
     DOCK_PLATFORM_ORDER.map((p) => accounts[p]).find((a) => a?.loggedIn && a.avatarUrl)?.avatarUrl ?? null;
 
@@ -2050,7 +2067,7 @@ export const AccountDock = memo(function AccountDock({
             );
           })}
         </div>
-        <p className="hint-line">登录后，歌单会出现在左侧「歌单」里</p>
+        <p className="hint-line">{accountsHint}</p>
       </div>
       {detailPf !== null && (
         <div className={`view${detailIn ? '' : ' hidden-right'}`} aria-hidden={!detailIn}>
