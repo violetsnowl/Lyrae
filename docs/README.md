@@ -12,6 +12,7 @@
 | `docs/project/` | 项目治理：总览、架构、变更日志、踩坑与待办；后端 | `PROJECT.md` · `ARCHITECTURE.md` · `CHANGE_LOG.md` · `NOTES.md` · `PLATFORM_MATRIX.md`（各平台 × 后端功能完成度表，补缺口时同步改）· `RELEASE_NATIVE.md`（原生软件化清单：打包成正式软件后的差异项，逐项决定与状态）· `APPLE_MUSIC_HANDOFF.md`（Apple Music 接入交接：调研结论、令牌路线、落地方案、开工实验）· `BACKEND_OVERHAUL.md`（后端两轮整修报告，含第 14 节合并复核）· `BACKEND_OVERHAUL_BRIEF.md` / `BACKEND_OVERHAUL_ROUND2_BRIEF.md`（交给 Codex 的任务书原文，归档不再改）· `backend-overhaul-evidence/` 与 `backend-overhaul-round2-evidence/`（脱敏证据） |
 | `docs/design/` | 设计规格：全局 UI 系统、歌词系统、播放器重设计 | `NEBULA_UI_SYSTEM.md`（全局 UI 真源）· `LYRICS_SYSTEM.md` · `NEBULA_PLAYER_DESIGN_SPEC.md` · `PLAYER_AGENT_BRIEF.md` · `PLAYER_IMPL_PLAN.md`；历史：`UI_SPEC.md`（已被取代）· `NEBULA_DESIGN_REVIEW.md`（审查记录）· `archive/` |
 | `docs/meta/` | 交接与记忆：接手手册、用户画像、上下文快照 | `HANDOFF.md` · `USER_PROFILE.md` · `CONTEXT_SNAPSHOT.md` |
+| `infra/`（仓库根） | 线上下载源的运维手册 | `infra/r2/README.md`（现役：`update.lyrae.top` 绑定的 R2 桶，含上传顺序、手动重传、回滚、容量与清理规则）· `infra/update-worker/README.md`（已退为备用的 302 转发 Worker，回滚时用） |
 
 > 「穿行（空间歌词）」正式规格已落档 `docs/design/NEBULA_UI_SYSTEM.md` §7.1c，临时交接文件 `TRAVEL_HANDOFF.md` 已于 `#316` 归档删除。
 >
