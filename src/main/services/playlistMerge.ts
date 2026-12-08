@@ -59,7 +59,7 @@ function pickAltExtra(raw?: Record<string, unknown>): Record<string, unknown> | 
 
 /**
  * 计算音源作为主条目时的优先级分值：
- * 直接可播五平台 SVIP/VIP > 已登录直连 > 汽水（车机）> 未登录直连 > 仅元数据来源（spotify/ytmusic/applemusic）。
+ * 直接可播五平台 SVIP/VIP > 已登录直连 > 汽水（车机）/ Spotify（#426 Premium 原生出声）> 未登录直连 > 仅元数据来源（ytmusic/applemusic）。
  */
 export function sourcePriorityScore(platform: Platform, accounts: AccountRightsMap = {}): number {
   const acc = accounts[platform];
@@ -73,7 +73,7 @@ export function sourcePriorityScore(platform: Platform, accounts: AccountRightsM
     } else {
       tier = 100;
     }
-  } else if (platform === 'qishui') {
+  } else if (platform === 'qishui' || platform === 'spotify') {
     tier = acc?.loggedIn ? 150 : 80;
   } else if (acc?.loggedIn) {
     tier = 50;

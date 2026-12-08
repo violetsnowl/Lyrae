@@ -78,6 +78,10 @@ importers:
       vite-plugin-singlefile:
         specifier: ^2.0.3
         version: 2.3.3(rollup@4.62.4)(vite@5.4.21(@types/node@22.20.1))
+    optionalDependencies:
+      '@lox-audioserver/node-librespot':
+        specifier: 0.5.1
+        version: 0.5.1
 
 packages:
 
@@ -399,6 +403,11 @@ packages:
 
   '@jridgewell/trace-mapping@0.3.31':
     resolution: {integrity: sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw==}
+
+  '@lox-audioserver/node-librespot@0.5.1':
+    resolution: {integrity: sha512-VXUPcBfJVlSvciyhEO2k4UvRbJIhjZ3cuA5+xVwtRulmrcKd42Nk//yxeJQYdF3CmPRjt12hkHBRhwwrfkARtw==}
+    engines: {node: '>=18'}
+    deprecated: Package no longer supported. Contact Support at https://www.npmjs.com/support for more info.
 
   '@malept/cross-spawn-promise@2.0.0':
     resolution: {integrity: sha512-1DpKU0Z5ThltBwjNySMC14g0CkbyhCaz9FkhxqNsZI6uAPJXFS8cMXlBKo26FJ8ZuW6S9GCMcR9IO5k2X5/9Fg==}
@@ -1799,6 +1808,10 @@ packages:
     resolution: {integrity: sha512-sey5XPoGJ2VBCcwtHhvwSbMMkYvXyvZkn+FjHsoFij3bcWjJRN4+3Zt7GsZOkgZ8J0maJFCWsYtralZDJVQncg==}
     engines: {node: '>=22.12.0'}
 
+  node-addon-api@8.9.2:
+    resolution: {integrity: sha512-VijLXbi3UACN69I0JVXJsX4tjACjNoQDgv2gTF6sx2wWEi8tkSg2eX8p5gSIFi8z2+DL3oHmY6OyKce38SDolg==}
+    engines: {node: ^18 || ^20 || >= 21}
+
   node-api-version@0.2.1:
     resolution: {integrity: sha512-2xP/IGGMmmSQpI1+O/k72jF/ykvZ89JeuKX3TLJAYPDVLUalrshrLHkeVcCCZqG/eEa635cr8IBYzgnDvM2O8Q==}
 
@@ -2983,6 +2996,11 @@ snapshots:
     dependencies:
       '@jridgewell/resolve-uri': 3.1.2
       '@jridgewell/sourcemap-codec': 1.5.5
+
+  '@lox-audioserver/node-librespot@0.5.1':
+    dependencies:
+      node-addon-api: 8.9.2
+    optional: true
 
   '@malept/cross-spawn-promise@2.0.0':
     dependencies:
@@ -4532,6 +4550,9 @@ snapshots:
   node-abi@4.43.0:
     dependencies:
       semver: 7.7.4
+
+  node-addon-api@8.9.2:
+    optional: true
 
   node-api-version@0.2.1:
     dependencies:

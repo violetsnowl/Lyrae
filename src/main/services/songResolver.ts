@@ -9,13 +9,14 @@ import { sourceTiming } from '../../lib/audio/sourceLifetime';
 import { QQ_AUTH_EXPIRED } from './qqSession';
 
 const PLAYABLE: Platform[] = ['netease', 'qq', 'kugou', 'kuwo', 'bodian'];
-/** 能当本平台主源的：可兜底的五家 + 汽水（#212 车机协议；抖音扫码授权后才有地址，不参与给别的平台兜底）。 */
-const PRIMARY: Platform[] = [...PLAYABLE, 'qishui'];
+/** 能当本平台主源的：可兜底的五家 + 汽水（#212 车机协议）+ Spotify（node-librespot Premium 直出，均不参与给别的平台自动兜底）。 */
+const PRIMARY: Platform[] = [...PLAYABLE, 'qishui', 'spotify'];
 const LEVELS: Record<string, string[]> = {
   netease: ['jymaster','hires','lossless','exhigh','standard'], qq: ['flac','320k','128k'], kugou: ['hires','flac','320','128'],
   kuwo: ['flac','320','128'], // #229 起适配器支持逐档降级（无权限自动落回 128k）
   bodian: ['flac','320','128'],
   qishui: ['standard'], // 车机协议只给未加密的标准音质 // 对应 flac/2000kflac、mp3/320kmp3、mp3/128kmp3；取不到时适配器自己依次降档
+  spotify: ['high','standard'], // node-librespot Ogg Vorbis 320k / 160k
 };
 export type UrlProbe = (url: string, platform: Platform, signal?: AbortSignal) => Promise<boolean>;
 export interface ResolveOptions { signal?: AbortSignal; forceRefresh?: boolean; preferPlatform?: Platform }
@@ -95,7 +96,12 @@ export class SongResolver {
       const epoch = this.epoch;
       const traceId=`play-${++sequence}`,timings:Timings=[],start=Date.now();
       const created: Job = { control: new AbortController(), users: 0, done: false, promise: Promise.resolve(failure(track)) };
-      created.promise = withRequestScope(this.policy.totalMs, () => this.run(track, quality, primaryExpired, traceId, timings), {
+      // Spotify 首次建立 librespot AP 会话约需 1.5–4s，冷启动给足主源预算，避免在握手完成前被 6s 总预算误杀（单测小预算不受影响）。
+      const totalBudget =
+        track.platform === 'spotify' && this.policy.totalMs >= 1000
+          ? Math.max(this.policy.totalMs, 11000)
+          : this.policy.totalMs;
+      created.promise = withRequestScope(totalBudget, () => this.run(track, quality, primaryExpired, traceId, timings), {
         signal: created.control.signal, forceRefresh: options.forceRefresh, detached: true,
       }).catch(e => ({...failure(track,codeOf(e)),traceId,timings:[...timings,{stage:'budget',platform:track.platform,ms:Date.now()-start,outcome:codeOf(e)}]})).then(result => {
         this.report(result,start);
@@ -144,7 +150,8 @@ export class SongResolver {
       timings.push({ stage: 'circuit', platform, ms: 0, outcome: 'open' });
       return null;
     }
-    const candidateMs = opts?.candidateMs ?? this.policy.candidateMs;
+    const spotifyPrimary = !fallback && platform === 'spotify' && this.policy.totalMs >= 1000;
+    const candidateMs = opts?.candidateMs ?? (spotifyPrimary ? Math.max(this.policy.candidateMs, 7000) : this.policy.candidateMs);
     const probeMs = opts?.probeMs ?? this.policy.probeMs;
     try {
       const direct = await this.stage(timings, 'fetch', platform, candidateMs, () => this.adapters[platform].fetchSongUrl(
@@ -174,7 +181,11 @@ export class SongResolver {
     let direct: ResolveResult | null = null, result: ResolveResult;
     try {
       if (!fallbackOnly && PRIMARY.includes(track.platform)) {
-        try { direct=await this.stage(timings,'primary',track.platform,this.policy.primaryMs,()=>this.source(track,track.platform,quality,false,timings)); } catch { throwIfCancelled(); }
+        const primaryBudget =
+          track.platform === 'spotify' && this.policy.totalMs >= 1000
+            ? Math.max(this.policy.primaryMs, 8000)
+            : this.policy.primaryMs;
+        try { direct=await this.stage(timings,'primary',track.platform,primaryBudget,()=>this.source(track,track.platform,quality,false,timings)); } catch { throwIfCancelled(); }
       }
       result = (direct?.code==='AUTH_EXPIRED' && !this.hasLiveAltSource(track)) || (direct?.url && !direct.trial) ? direct : await this.fallback(track,quality,timings) || direct || failure(track);
     } catch(e) { result=direct?.url ? direct : failure(track,codeOf(e)); }
@@ -351,6 +362,14 @@ export class SongResolver {
         if (!tierBy.has('qishui')) {
           const carVip = (adapter as { car?: { loadCredential?: () => { user?: { isVip?: boolean } } | null } }).car?.loadCredential?.()?.user?.isVip;
           tierBy.set('qishui', carVip ? 'vip' : 'free');
+        }
+      }
+      // Spotify 仅在已登录且原生解密模块可用（未被判免费版）时加入手动切换候选
+      if (p === 'spotify') {
+        if (!adapter.canPlayDirect?.()) continue;
+        if (!tierBy.has('spotify')) {
+          const spVip = (adapter as { isConfirmedPremium?: () => boolean }).isConfirmedPremium?.();
+          tierBy.set('spotify', spVip ? 'vip' : 'free');
         }
       }
       candidates.push(p);

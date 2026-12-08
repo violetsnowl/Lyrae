@@ -637,7 +637,7 @@ function SpotifyLogin({ onSuccess }: { onSuccess: () => void }) {
       <button type="button" className="btn primary full" onClick={start}>
         在浏览器中授权
       </button>
-      <p className="rp-note">登录后可同步歌单与歌词；搭配登录你常用的国内平台，可在需要时自动按同一录音补全整曲与逐字歌词。</p>
+      <p className="rp-note">Spotify Premium 账号支持本平台直接播放（最高 320k）；免费账号仍可同步歌单与歌词，并由你已登录的其他平台自动接力。</p>
     </div>
   );
 }
@@ -1289,7 +1289,9 @@ function AccountDetail({
           <p className="rp-note">
             {platform === 'applemusic'
               ? '音频受 DRM 保护，当前由你已登录的其他平台按同一录音接力出声；多连一两个常用平台，曲库会更完整。'
-              : '歌单、搜索与推荐已就绪；多连一两个你手头有的音乐平台，遇到版权差异时会自动接上整曲与逐字歌词。'}
+              : platform === 'spotify'
+                ? 'Premium 账号会优先直接播放本平台音源（最高 320k）；若较早版本登录过且未直接出声，退出后重新授权一次即可。免费账号或区域受限曲目会自动借其他已登录平台接力。'
+                : '歌单、搜索与推荐已就绪；多连一两个你手头有的音乐平台，遇到版权差异时会自动接上整曲与逐字歌词。'}
           </p>
         )}
         <div className="group">
@@ -1982,7 +1984,7 @@ export const AccountDock = memo(function AccountDock({
   const lsSettings = useListenSpaceSettings();
   const stageLab = useSpaceLab();
   const loggedCount = DOCK_PLATFORM_ORDER.filter((p) => accounts[p]?.loggedIn).length;
-  const loggedDirectCount = (['netease', 'qq', 'kugou', 'kuwo', 'bodian'] as const).filter((p) => accounts[p]?.loggedIn).length;
+  const loggedDirectCount = (['netease', 'qq', 'kugou', 'kuwo', 'bodian', 'spotify'] as const).filter((p) => accounts[p]?.loggedIn).length;
   const accountsHint =
     loggedCount === 0
       ? '登录后，歌单会自动出现在左侧「歌单」里；多连几个常用平台，版权、音质与逐字歌词会互相补全。'

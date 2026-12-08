@@ -60,12 +60,24 @@ export function buildStagedPackage({ rootPkg, stagedPkg, version, testUserDataDi
     author: rootPkg.author ?? 'Lyrae',
     license: rootPkg.license,
     dependencies: stagedPkg.dependencies,
+    ...(stagedPkg.optionalDependencies ? { optionalDependencies: stagedPkg.optionalDependencies } : {}),
     // 只在测试包里出现
     ...(testUserDataDir ? { lyraeTestUserDataDir: testUserDataDir } : {}),
     ...(testNativeShell ? { lyraeTestNativeShell: true } : {}),
   };
   for (const k of Object.keys(pkg)) if (pkg[k] === undefined) delete pkg[k];
   return pkg;
+}
+
+/**
+ * 允许打进安装包的原生模块白名单（只放行 Spotify 音频用的 @lox-audioserver/node-librespot 预编译 .node）。
+ * 其他任何 .exe / .dll / .node（如解灰拖进来的 node-windows 提权 exe）一律仍被打包护栏与 CI 护栏拒绝。
+ */
+const ALLOWED_NATIVE_RE =
+  /^node_modules\/@lox-audioserver\/node-librespot\/prebuilds\/(?:win32-x64-msvc|darwin-arm64|linux-x64-gnu|linux-arm64-gnu)\/librespot_addon\.node$/;
+
+export function isAllowedNativeAddon(relPath) {
+  return ALLOWED_NATIVE_RE.test(String(relPath || '').replace(/\\/g, '/'));
 }
 
 /**

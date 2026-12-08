@@ -19,6 +19,7 @@ export * from './adapters/qishuiCar';
 export * from './adapters/kuwoAdapter';
 export * from './adapters/bodianAdapter';
 export * from './adapters/spotifyAdapter';
+export * from './services/spotifyAudio';
 export * from './adapters/ytmusicAdapter';
 export * from './adapters/applemusicAdapter';
 export * from './quality';

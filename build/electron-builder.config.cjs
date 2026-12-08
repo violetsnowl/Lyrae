@@ -37,8 +37,12 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
       'package.json',
     ],
     // 日语罗马音词典：kuromoji 用 path 读 dict 目录，放在 asar 外最稳。
+    // Spotify 原生音频模块（@lox-audioserver/node-librespot）：.node 插件必须解包出 asar 才能加载。
     // 网易云接口库是否需要 unpack 以实测为准（它运行时 require 自己的 module/*.js，asar 支持）。
-    asarUnpack: ['node_modules/kuromoji/dict/**'],
+    asarUnpack: [
+      'node_modules/kuromoji/dict/**',
+      'node_modules/@lox-audioserver/node-librespot/**',
+    ],
 
     // Electron 安全熔断（E9，打包时写进 Lyrae.exe 本体，之后改不了）：
     // - 不能把 Lyrae.exe 当成 Node 解释器用（ELECTRON_RUN_AS_NODE）——不然它就是一个带签名外观的任意脚本执行器；

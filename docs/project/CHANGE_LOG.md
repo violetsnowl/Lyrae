@@ -6,6 +6,32 @@
 
 ---
 
+## #426 — 2026-12-08 — 接入 Spotify 本平台原生解密出声（@lox-audioserver/node-librespot）与打包白名单
+
+- 目标：解决纯 Spotify Premium 单登用户只能回落国内平台试听的体验短板，在保持单 `<audio>` 引擎架构不变、不落盘明文、不破解免费权益的前提下，让 Spotify Premium 账号直接在本平台播放整曲（最高 Ogg Vorbis 320k）。
+- 改动点：
+  - **主进程解密流服务（`src/main/services/spotifyAudio.ts`）**：
+    - 懒加载 `@lox-audioserver/node-librespot@0.5.1`（Apache-2.0，放入 `optionalDependencies`；无预编译架构如 macOS x64 自动优雅回落跨平台兜底）；
+    - 用 OAuth accessToken 单飞建立 librespot 会话，调 `resolveAudioFileAsync` 获取签名 CDN URL 与 AES-128 密钥，仅存入主进程内存票据表（10 分钟 TTL），对外返回 `spotify-stream://<ticket>`，绝不把 CDN URL 或密钥暴露给渲染进程；
+    - 首次解析即以 `Range: bytes=0-511` 探读并原地解密校验音频头（精确定位首个 `OggS` 页偏移，通常为 167 字节，得出精确明文长度）；
+    - 实现标准 AES-128-CTR 任意偏移流式解密（支持非 16 字节对齐的 HTTP Range 拖动、CDN 错位 `Content-Range` 防白噪拒收、401/403/410 过期自动原地续签、长度变更回 503 触发播放器无损重取）；
+    - 免费账号（`PremiumAccountRequired`）记 30 分钟冷却直接交由跨平台兜底；旧登录缺 `streaming` scope 先自动续期重试一次，仍拒则标需重授权并回落兜底；登出/换号/应用退出立即关闭会话并作废全部票据。
+  - **代理、适配器与路由接线**：
+    - `src/main/audioProxy.ts` 接管 `/api/spotify-audio/<ticket>` 路由并透传至 `SpotifyAudioService.handleHttp`；
+    - `src/main/adapters/spotifyAdapter.ts` 补齐 OAuth `streaming` scope，新增 `ensureAccessToken()`、`canPlayDirect()`、`listQualities()`（`high` 极高 320k / `standard` 标准 160k）与 `fetchSongUrl()`，`fetchMe()` 同步已核实 Premium 标；
+    - `src/main/quality.ts` 补齐 `high: 2` 跨平台阶梯；`src/lib/audio/sourceLifetime.ts` 登记 `spotify` 默认生命周期；
+    - `src/main/services/songResolver.ts` 将 `spotify` 接入 `PRIMARY`（含冷启动 AP 握手宽预算）、`LEVELS.spotify = ['high', 'standard']` 与手动切换播放来源列表（不进后台自动兜底 `PLAYABLE`）；`src/main/services/playlistMerge.ts` 提升已登录 Spotify 合并优先级；
+    - `electron/main.cjs` 挂载 `SpotifyAudioService` 至 `SpotifyAdapter` 与 `AudioProxy`，`probe` 校验内部票据，登出、重授权与 `before-quit` 均释放会话；OAuth 55 分钟常规续期不断播。
+  - **界面说明与打包护栏**：
+    - `src/App.tsx`、`src/components/AccountDock.tsx` 将 Spotify 计入可直接出声平台，并更新登录页与详情页说明（含旧登录退出重授权提示）；
+    - `package.json`（`optionalDependencies` + `--external:@lox-audioserver/node-librespot`）、`pnpm-workspace.yaml`（`allowBuilds: false` 跳过 postinstall 源码编译）、`build/app-deps/package.json` & `package-lock.json`、`build/electron-builder.config.cjs`（`asarUnpack` 解包原生插件）；
+    - `scripts/package-args.mjs`、`scripts/package-app.mjs`、`scripts/ci-guard.mjs` 统一新增 `isAllowedNativeAddon()` 精确白名单（仅放行 `@lox-audioserver/node-librespot/prebuilds/*/librespot_addon.node`，其余 `.exe/.dll/.node` 仍严格拦截）；打包脚本按目标平台裁剪无关架构 prebuild 与 Rust 源码，并在 `npm ci` 传 `LOX_LIBRESPOT_SKIP_BUILD=1`。
+  - **测试与文档**：
+    - 新增 `scripts/spotify-audio-regression.mjs`（5 大组端到端测试：scope/音质映射、AES-128-CTR 任意偏移与碎块流解密、AudioProxy 全量/Range/416/403 续签/登出 404、错位 Content-Range 502 防白噪、免费/旧授权/无原生模块降级与 `SongResolver` 联动）接入 `qa:backend` 与 `.github/workflows/release.yml`；
+    - 更新 `scripts/updater-regression.cjs`（白名单放行与非白名单 `.node` 拦截断言）、`scripts/playlist-merge-regression.mjs`；同步 `docs/project/PLATFORM_MATRIX.md`、`docs/project/ARCHITECTURE.md`、`docs/project/NOTES.md`。
+- 验证：`pnpm build`、`pnpm qa:backend`（含新增 Spotify 解密流回归 5/5、Spotify 令牌回归 8/8、打包护栏回归 25/25 全部 36+ 套件）、实测 `dist-main/index.cjs` 默认懒加载原生 `.node` 模块通过、`pnpm qa` 全绿（控制台错误 0）。
+- 遗留与风险：尚需在真实 Spotify Premium 账号（首次需退出后重新授权一次拿到 `streaming` scope）下做桌面真机听感与拖动验收；`librespot` 连 Access Point 不走系统 HTTP 代理（TUN 模式正常）。
+
 ## #425 — 2026-12-08 — 修复试听流字段与截断流拖动问题，补齐软件内试听透明化与多平台互补引导
 
 - 目标：真实用户测试（干净 Windows 环境仅登录 Spotify Premium）暴露两个问题：① 未登录国内音源平台时，网易云游客试听偶现显示完整歌单时长（约 4 分钟）、拖不动但 30 秒就停；② 单平台（尤其海外单登）用户只看到片段或放不出，却不知道原因，也不知道多连接手上已有的其他平台能互补音源与歌词。

@@ -631,6 +631,19 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
     const cfgWithBg = createBuilderConfig({ electronVersion: '43.3.0', outputDir: staging, stagingDir: staging });
     assert.equal(cfgWithBg.dmg.background, 'build/dmg-background.png');
 
+    // 白名单内的 Spotify 原生插件放行；其他任意 .node / .exe / .dll 仍拦截
+    const spPrebuild = path.join(staging, 'node_modules', '@lox-audioserver', 'node-librespot', 'prebuilds', 'win32-x64-msvc');
+    fs.mkdirSync(spPrebuild, { recursive: true });
+    fs.writeFileSync(path.join(spPrebuild, 'librespot_addon.node'), 'fake-node');
+    assert.equal(checkStagedApp(staging, '0.1.0').version, '0.1.0');
+    assert.ok(cfgWithBg.asarUnpack.includes('node_modules/@lox-audioserver/node-librespot/**'));
+
+    const badNative = path.join(staging, 'node_modules', 'rogue-pkg');
+    fs.mkdirSync(badNative, { recursive: true });
+    fs.writeFileSync(path.join(badNative, 'evil.node'), 'bad');
+    assert.throws(() => checkStagedApp(staging, '0.1.0'), /发现原生/);
+    fs.rmSync(badNative, { recursive: true, force: true });
+
     // 含测试字段或原生文件时拦截
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'lyrae', version: '0.1.0', lyraeTestNativeShell: true }));
     assert.throws(() => checkStagedApp(staging, '0.1.0'), /lyraeTestNativeShell/);

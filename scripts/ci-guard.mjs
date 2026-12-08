@@ -10,7 +10,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { assertTestFieldPolicy } from './package-args.mjs';
+import { assertTestFieldPolicy, isAllowedNativeAddon } from './package-args.mjs';
 
 const VERSION_RE = /^\d+\.\d+\.\d+$/;
 
@@ -54,7 +54,8 @@ export function checkStagedApp(stagingDir, expectVersion) {
         if (e.name === '@unblockneteasemusic') problems.push(`发现禁止目录：${path.relative(stagingDir, full)}`);
         walk(full);
       } else if (/\.(exe|dll|node)$/i.test(e.name)) {
-        problems.push(`发现原生 / 可执行文件：${path.relative(stagingDir, full)}`);
+        const rel = path.relative(stagingDir, full);
+        if (!isAllowedNativeAddon(rel)) problems.push(`发现原生 / 可执行文件：${rel}`);
       }
     }
   };

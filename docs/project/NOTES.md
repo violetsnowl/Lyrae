@@ -4,6 +4,7 @@
 
 - **后端清算踩坑沉淀（2026-11-28，#321–#325）**：
   - **Spotify 公开 Web API（`/v1/search`、`/v1/albums`）对桌面客户端令牌恒 429**：不止 `/v1/me`，搜歌和搜专辑同样 429；所有搜索、专辑与歌手总览现已迁至 `api-partner.spotify.com/pathfinder/v2/query`（`QUERY_HASH` 在 `spotifyAdapter.ts`）。若未来 Spotify 轮换某个 hash，从 `open.spotify.com` 首页和 `xpui-routes-search.*.js` 提取新 hash 更新即可。
+  - **Spotify 原生出声（`#426`，`@lox-audioserver/node-librespot` 0.5.1）**：① 0.5.1 含 `win32-x64-msvc`、`darwin-arm64`、`linux-x64-gnu`、`linux-arm64-gnu` 预编译，**无 `darwin-x64`**（Intel Mac 自动回落兜底）；② 安装/打包必须设 `LOX_LIBRESPOT_SKIP_BUILD=1`（`pnpm-workspace.yaml` 已置 `allowBuilds: false`），避免无预编译架构触发 Rust 编译；③ `package-app.mjs` 只保留目标平台 prebuild 并放行 `isAllowedNativeAddon()` 白名单，`asarUnpack` 必须包含 `node_modules/@lox-audioserver/node-librespot/**`；④ 旧登录用户缺 `streaming` scope 时需退出 Spotify 重授权一次；⑤ `librespot` 连 Access Point 走直连 TCP（不走 HTTP 系统代理，但 TUN 正常），音频 CDN 走标准 fetch。
   - **酷狗 `singer/album` 封面必须用 `a.imgurl` 替换 `{size}`**：不要硬拼 `imge.kugou.com/msoft/480/{id}.jpg`（全 404）；真实字段是 `imgurl`（`stdmusic/{size}/...`），用 `kugouCoverUrl(a.imgurl, 400)` 稳定 200。
   - **适配器加高音质别忘了同步 `SongResolver.LEVELS`**：`#229` 改了 `kuwoAdapter` 支持 `flac/320/128`，但 `SongResolver.LEVELS.kuwo` 仍写死 `['128']`，导致高档请求在进适配器前就被 `mapQualityTo` 截断；以后调音质档位两处必须一起改。
   - **Apple Music 页面引擎白名单不可对 `library-songs` 放行 `editorialNotes`**：`applemusic-engine-regression` 明确校验资料库曲目剥离 `editorialNotes`；扩展目录歌手/专辑字段时必须限定 `out.type === 'artists' || out.type === 'albums'`。

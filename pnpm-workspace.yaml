@@ -5,6 +5,8 @@ allowBuilds:
   # electron-builder 带进来的 Squirrel 安装器依赖，我们用 NSIS，用不到它的安装脚本；
   # 明确写 false，pnpm 11 在 CI 上才不会把它当成「未批准的构建脚本」报错退出（#407）
   electron-winstaller: false
+  # Spotify 原生音频模块已自带各平台 prebuilds/*.node；跳过 postinstall 避免无预编译架构（如 macOS x64）触发 Rust 编译
+  '@lox-audioserver/node-librespot': false
 onlyBuiltDependencies:
   - electron
   - esbuild

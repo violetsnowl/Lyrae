@@ -9,5 +9,8 @@
     "kuromoji": "0.1.2",
     "music-metadata": "11.16.1",
     "qrcode": "^1.5.4"
+  },
+  "optionalDependencies": {
+    "@lox-audioserver/node-librespot": "0.5.1"
   }
 }

@@ -59,6 +59,8 @@ jobs:
           node scripts/lyric-regression.mjs
           node scripts/romanize-regression.mjs
           node scripts/playlist-merge-regression.mjs
+          node scripts/spotify-auth-regression.mjs
+          node scripts/spotify-audio-regression.mjs
           node scripts/userdata-location-regression.cjs
           node scripts/updater-regression.cjs
           node scripts/native-regression.cjs

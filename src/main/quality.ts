@@ -12,6 +12,7 @@ const RANK: Record<string, number> = {
   '128k': 1,
   '128': 1,
   sq: 1, // 酷狗按码率回报：< 320k
+  high: 2, // Spotify 320k Ogg
   exhigh: 2,
   '320k': 2,
   '320': 2,

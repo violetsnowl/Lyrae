@@ -1,6 +1,7 @@
 import type { CookieStore } from '../cookieStore';
 import type { HttpClient } from '../http';
-import type { AlbumDetail, AlbumSummary, ArtistInfo, ArtistSearchHit, Lyric, Playlist, PlaylistSummary, PlatformAdapter, SongUrl, Track } from '../types';
+import type { AlbumDetail, AlbumSummary, ArtistInfo, ArtistSearchHit, Lyric, Playlist, PlaylistSummary, PlatformAdapter, QualityOption, SongUrl, Track } from '../types';
+import type { SpotifyAudioService } from '../services/spotifyAudio';
 import { withRequestScope } from '../requestScope';
 import { mergeLyric } from '../parsers/lyricParser';
 import { lrcAt } from '../parsers/timedLyrics';
@@ -15,7 +16,7 @@ export const SPOTIFY_CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || '65b708073fc04
 export const SPOTIFY_REDIRECT_PORT = 5588;
 /** 访问令牌有效期 1 小时；写入超过 55 分钟就在请求前先续，少走一次 401。 */
 export const SPOTIFY_RENEW_AFTER_MS = 55 * 60_000;
-export const SPOTIFY_SCOPES = 'playlist-read-private playlist-read-collaborative user-library-read user-read-private user-read-email';
+export const SPOTIFY_SCOPES = 'streaming playlist-read-private playlist-read-collaborative user-library-read user-read-private user-read-email';
 type PlaylistPage={items?:Array<{track?:Record<string,any>;item?:Record<string,any>}>;next?:string|null;total?:number};
 
 /** color-lyrics 的返回 → Lyric（只要逐行同步的；「♪」这类空行去掉）。导出给回归用。 */
@@ -151,15 +152,49 @@ export function mapPathfinderTrack(d: Record<string, any> | undefined | null, ur
 
 /**
  * Spotify 适配器：账号、我的歌单、歌单曲目走 pathfinder；公开 Web API 只作后备（多半 429）。
- * 注意：Spotify 不提供 MP3 直链，播放由 SongResolver 兜底到网易云/酷狗完成。
+ * 音频直出经主进程 SpotifyAudioService（@lox-audioserver/node-librespot，仅 Premium 账号）解密流式播放；
+ * 免费账号、旧授权未更新或无预编译平台时返回不可播，由 SongResolver 自动兜底到其他平台。
  */
 export class SpotifyAdapter implements PlatformAdapter {
   readonly platform = 'spotify' as const;
+  private audioService: SpotifyAudioService | null = null;
 
   constructor(
     private http: HttpClient,
     private cookies: CookieStore,
   ) {}
+
+  setAudioService(service: SpotifyAudioService | null): void {
+    this.audioService = service;
+  }
+
+  /** 是否具备直接尝试播放 Spotify 音源的条件（已登录且本机原生模块可用、未被判免费版）。 */
+  canPlayDirect(): boolean {
+    return !!this.audioService?.canPlayDirect();
+  }
+
+  /** 已确认为 Spotify Premium 时返回 true（供来源列表与账号信息展示）。 */
+  isConfirmedPremium(): boolean {
+    return !!this.audioService?.isConfirmedPremium();
+  }
+
+  /** 供 SpotifyAudioService 获取可用的 OAuth 访问令牌（临近过期或 forceRefresh 时走单飞续期）。 */
+  async ensureAccessToken(forceRefresh = false): Promise<string | null> {
+    const rec = this.cookies.get('spotify');
+    if (!rec?.cookies) return null;
+    if (rec.token && (forceRefresh || Date.now() - rec.updatedAt > SPOTIFY_RENEW_AFTER_MS)) {
+      await this.refreshToken();
+    }
+    return this.cookies.get('spotify')?.cookies || null;
+  }
+
+  async listQualities(): Promise<QualityOption[]> {
+    if (!this.canPlayDirect()) return [];
+    return [
+      { level: 'high', label: '极高 320k' },
+      { level: 'standard', label: '标准 160k' },
+    ];
+  }
 
   async fetchPlaylist(playlistId: string): Promise<Playlist> {
     return withRequestScope(60000, async () => {
@@ -305,9 +340,27 @@ export class SpotifyAdapter implements PlatformAdapter {
     };
   }
 
-  /** 无直链：返回 null，由 SongResolver 走跨平台兜底。 */
-  async fetchSongUrl(_songId?: string, _albumId?: string, _quality?: string, _extra?: Record<string, unknown>): Promise<SongUrl | null> {
-    return null;
+  /**
+   * 本平台音频直出：经 SpotifyAudioService（node-librespot）拿签名 CDN + AES 密钥并签发主进程内存票据；
+   * 免费账号、旧登录缺 streaming scope、区域不可播或无预编译架构时自然回落 SongResolver 跨平台兜底。
+   */
+  async fetchSongUrl(songId?: string, _albumId?: string, quality?: string, _extra?: Record<string, unknown>): Promise<SongUrl | null> {
+    const id = String(songId ?? '').trim();
+    if (!id || !this.audioService) return null;
+    const res = await this.audioService.resolveTrack(id, quality);
+    if (!res.ok) {
+      if (res.kind === 'premium-required' || res.kind === 'reauth-required') {
+        return { url: '', playable: false, code: 'RIGHTS_OR_UNAVAILABLE', error: res.message };
+      }
+      return null;
+    }
+    return {
+      url: res.stream.url,
+      quality: res.stream.quality,
+      level: res.stream.level,
+      playable: true,
+      expiresAt: res.stream.expiresAt,
+    };
   }
 
   /**
@@ -628,7 +681,7 @@ export class SpotifyAdapter implements PlatformAdapter {
         id: String(p.username || String(p.uri).split(':').pop()),
         nickname: String(p.name || p.username || 'Spotify 用户'),
         avatarUrl: largest(p.avatar?.sources)?.url,
-        premium: false,
+        premium: this.audioService?.isConfirmedPremium() ?? false,
       };
     } catch (err) {
       return err instanceof Error && /HTTP 401/.test(err.message) ? 'expired' : null;

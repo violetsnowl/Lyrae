@@ -2,6 +2,7 @@ import http from 'node:http';
 import https from 'node:https';
 import type { CookieStore } from './cookieStore';
 import { mediaHeaders } from './http';
+import { SPOTIFY_STREAM_PATH, ticketIdFromSpotifyUrl, type SpotifyAudioService } from './services/spotifyAudio';
 import type { Platform } from './types';
 
 const HOSTS: Array<[string, Platform]> = [
@@ -49,8 +50,12 @@ export class AudioProxy {
   private active = 0;
   private httpAgent = new http.Agent({keepAlive:true,maxSockets:8,maxTotalSockets:16,maxFreeSockets:4});
   private httpsAgent = new https.Agent({keepAlive:true,maxSockets:8,maxTotalSockets:16,maxFreeSockets:4});
+  private spotifyAudio: Pick<SpotifyAudioService, 'handleHttp' | 'hasValidTicket'> | null = null;
   // 注入点只供 Node 离线测试使用；IPC 不能传入。
   constructor(private cookies: CookieStore, private classify: (url: URL) => Platform | null = audioPlatform) {}
+  setSpotifyAudio(svc: Pick<SpotifyAudioService, 'handleHttp' | 'hasValidTicket'> | null): void {
+    this.spotifyAudio = svc;
+  }
   start(): Promise<void> {
     if (this.starting) return this.starting;
     this.server = http.createServer((req,res) => { void this.handle(req,res); });
@@ -68,6 +73,10 @@ export class AudioProxy {
   }
   urlFor(raw: string): string {
     if (!raw || !this.port) return '';
+    const spotifyTicket = ticketIdFromSpotifyUrl(raw);
+    if (spotifyTicket) {
+      return this.spotifyAudio ? `http://127.0.0.1:${this.port}${SPOTIFY_STREAM_PATH}${spotifyTicket}` : '';
+    }
     try {
       let url = new URL(raw);
       if (url.hostname === '127.0.0.1' && url.pathname === '/api/audio') url = new URL(url.searchParams.get('url') || '');
@@ -90,9 +99,21 @@ export class AudioProxy {
     };
     if (req.method==='OPTIONS') { res.writeHead(204); res.end(); return; }
     if (!['GET','HEAD'].includes(req.method || '')) { fail(405,'method not allowed'); return; }
+    let local: URL;
+    try {
+      local = new URL(req.url || '/', 'http://127.0.0.1');
+    } catch { fail(400,'invalid url'); return; }
+    if (local.pathname.startsWith(SPOTIFY_STREAM_PATH)) {
+      const ticketId = local.pathname.slice(SPOTIFY_STREAM_PATH.length);
+      if (!this.spotifyAudio || !/^[a-f0-9]{24,64}$/i.test(ticketId)) { fail(404,'not found'); return; }
+      if (this.active>=16) { fail(503,'audio connections busy'); return; }
+      this.active++;
+      try { await this.spotifyAudio.handleHttp(ticketId, req, res); }
+      finally { this.active--; }
+      return;
+    }
     let current: URL;
     try {
-      const local = new URL(req.url || '/', 'http://127.0.0.1');
       if (local.pathname !== '/api/audio') { fail(404,'not found'); return; }
       current = new URL(local.searchParams.get('url') || '');
     } catch { fail(400,'invalid url'); return; }

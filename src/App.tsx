@@ -555,7 +555,7 @@ export default function App() {
   /** 空状态「登录音乐平台」：打开右侧账号页、停在平台列表（第一次用，不替用户选平台）。 */
   const [accountListNonce, setAccountListNonce] = useState(0);
   const loggedDirectCount = useMemo(
-    () => (['netease', 'qq', 'kugou', 'kuwo', 'bodian'] as const).filter((p) => accounts[p]?.loggedIn).length,
+    () => (['netease', 'qq', 'kugou', 'kuwo', 'bodian', 'spotify'] as const).filter((p) => accounts[p]?.loggedIn).length,
     [accounts],
   );
 

@@ -120,6 +120,8 @@ const {
   SPOTIFY_CLIENT_ID,
   SPOTIFY_REDIRECT_PORT,
   SPOTIFY_SCOPES,
+  SpotifyAudioService,
+  SPOTIFY_STREAM_PREFIX,
 } = require('../dist-main/index.cjs');
 
 // wallpaper:// 自定义协议（壁纸预览/媒体服务，支持 Range）
@@ -185,7 +187,7 @@ const SPOTIFY_AUTH_TIMEOUT_MS = 10 * 60 * 1000;
  * 授权页在用户的默认系统浏览器里打开（Google 等第三方登录拒绝在 Electron 窗口 / 视图里登录，
  * 而且系统浏览器通常已经登录过 Spotify）；回调页在浏览器里显示结果，超时 10 分钟自动放弃。
  */
-function createSpotifyOAuth(cookies) {
+function createSpotifyOAuth(cookies, onAuthorized) {
   let busy = false;
   return {
     status: () => !!cookies.get('spotify')?.cookies,
@@ -246,6 +248,7 @@ function createSpotifyOAuth(cookies) {
             const tok = await tokenRes.json();
             if (tok.access_token) {
               cookies.set('spotify', tok.access_token, tok.refresh_token ?? '', 'Spotify');
+              onAuthorized?.();
               res.end(page('Spotify 已授权，可以回到 Lyrae 了。'));
               finish(true);
             } else {
@@ -865,13 +868,27 @@ app.whenReady().then(async () => {
   const http = new HttpClient(cookies);
   const audioProxy = new AudioProxy(cookies);
   await audioProxy.start();
-  app.once('before-quit', () => audioProxy.dispose());
   const adapters = createAdapters(http, cookies);
+  const spotifyAudio = new SpotifyAudioService({
+    cookies,
+    clientId: SPOTIFY_CLIENT_ID,
+    ensureAccessToken: (forceRefresh) => adapters.spotify.ensureAccessToken(forceRefresh),
+  });
+  adapters.spotify.setAudioService(spotifyAudio);
+  audioProxy.setSpotifyAudio(spotifyAudio);
+  app.once('before-quit', () => {
+    spotifyAudio.dispose();
+    audioProxy.dispose();
+  });
   const resolver = new SongResolver(
     adapters,
     (m) => console.warn("[SongResolver]"),
-    (url, platform, signal) =>
-      probeAudioUrl(url, { platform, cookie: platform === 'qishui' ? '' : cookies.getHeader(platform), signal }).then((r) => r.ok),
+    (url, platform, signal) => {
+      if (platform === 'spotify' && url.startsWith(SPOTIFY_STREAM_PREFIX)) {
+        return Promise.resolve(spotifyAudio.hasValidTicket(url));
+      }
+      return probeAudioUrl(url, { platform, cookie: platform === 'qishui' ? '' : cookies.getHeader(platform), signal }).then((r) => r.ok);
+    },
   );
   // 歌词磁盘缓存 + 自定义覆盖（存 userData，跨重启保留）
   const lyricCache = new LyricCache(app.getPath('userData'));
@@ -1052,7 +1069,7 @@ app.whenReady().then(async () => {
     login,
     loginAdapters,
     audioProxy,
-    spotifyOAuth: createSpotifyOAuth(cookies),
+    spotifyOAuth: createSpotifyOAuth(cookies, () => spotifyAudio.reset()),
     qqLoginWindow: () => createQqLoginWindow(cookies),
     kugouLoginWindow: () => createKugouLoginWindow(cookies, kugouLogin),
     kuwoLoginWindow: () => createKuwoLoginWindow(cookies),
@@ -1069,6 +1086,11 @@ app.whenReady().then(async () => {
     // 退出登录时同步清空 QQ / 酷我官方登录窗口独立分区的 Cookie，
     // 确保 CookieStore 与浏览器会话一并干净退出。
     onCookieClear: async (platform, previous) => {
+      // Spotify：退出时立刻关闭 librespot 会话并作废所有已签发的本地解密流地址
+      if (platform === 'spotify') {
+        spotifyAudio.reset();
+        return;
+      }
       // YouTube Music：尽力撤销续期令牌（失败忽略、不记日志——令牌在请求地址里）
       if (platform === 'ytmusic' && previous?.token) void revokeYtmusicToken(previous.token);
       // Apple Music：退出时页面里取消授权并清空分区存储（登录态不在 CookieStore 里）

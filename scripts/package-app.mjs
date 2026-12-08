@@ -18,7 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { assertTestFieldPolicy, buildStagedPackage, parsePackageArgs } from './package-args.mjs';
+import { assertTestFieldPolicy, buildStagedPackage, isAllowedNativeAddon, parsePackageArgs } from './package-args.mjs';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -123,7 +123,29 @@ function pruneUnreachable(appDir) {
   return removed;
 }
 
-/** 硬检查：任何一条命中就让打包失败。别放宽——真有本来就该有的原生文件，停下来问。 */
+/** 裁剪 node-librespot：只留当前目标平台需要的预编译二进制，并删掉打包不需要的 Rust/TS 源码，避免每个包平白多带 40+ MB。 */
+function trimLibrespotForPlatform(appDir, targetPlatform) {
+  const pkgDir = path.join(appDir, 'node_modules', '@lox-audioserver', 'node-librespot');
+  if (!fs.existsSync(pkgDir)) return;
+  const keepAbi = {
+    win: new Set(['win32-x64-msvc']),
+    mac: new Set(['darwin-arm64']), // darwin-x64 无预编译，Intel Mac 运行时优雅回落兜底
+    linux: new Set(['linux-x64-gnu', 'linux-arm64-gnu']),
+  }[targetPlatform];
+  const prebuilds = path.join(pkgDir, 'prebuilds');
+  if (keepAbi && fs.existsSync(prebuilds)) {
+    for (const entry of fs.readdirSync(prebuilds, { withFileTypes: true })) {
+      if (!keepAbi.has(entry.name)) {
+        fs.rmSync(path.join(prebuilds, entry.name), { recursive: true, force: true });
+      }
+    }
+  }
+  for (const extra of ['src', 'native', 'scripts', 'Cargo.toml', 'Cargo.lock', 'tsconfig.build.json']) {
+    fs.rmSync(path.join(pkgDir, extra), { recursive: true, force: true });
+  }
+}
+
+/** 硬检查：任何一条命中就让打包失败。别放宽——只放行白名单里登记的原生文件。 */
 function assertCleanDeps(appDir) {
   const nm = path.join(appDir, 'node_modules');
   const problems = [];
@@ -133,7 +155,10 @@ function assertCleanDeps(appDir) {
       if (e.isDirectory()) {
         if (e.name === '@unblockneteasemusic') problems.push(`出现 @unblockneteasemusic 目录：${path.relative(appDir, full)}`);
         walkFiles(full);
-      } else if (/\.(exe|dll|node)$/i.test(e.name)) problems.push(`出现原生 / 可执行文件：${path.relative(appDir, full)}`);
+      } else if (/\.(exe|dll|node)$/i.test(e.name)) {
+        const rel = path.relative(appDir, full);
+        if (!isAllowedNativeAddon(rel)) problems.push(`出现原生 / 可执行文件：${rel}`);
+      }
     }
   };
   walkFiles(nm);
@@ -154,9 +179,9 @@ function assertCleanDeps(appDir) {
 function step(msg) {
   console.log(`\n[打包] ${msg}`);
 }
-function run(cmd, args, cwd) {
+function run(cmd, args, cwd, envExtra = {}) {
   // Windows 上 npm 是 npm.cmd，需要经 shell；参数全是脚本里写死的，没有外部输入
-  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', shell: process.platform === 'win32', env: { ...process.env, ...envExtra } });
   if (r.status !== 0) throw new Error(`${cmd} ${args.join(' ')} 失败（退出码 ${r.status}）`);
 }
 function copyInto(rel, filter) {
@@ -180,10 +205,10 @@ if (path.basename(staging) !== 'staging' || path.dirname(staging) !== distRoot) 
 fs.rmSync(staging, { recursive: true, force: true });
 fs.mkdirSync(staging, { recursive: true });
 
-// 2) 依赖清单 → npm ci（锁文件平时只读，打包不改写）
+// 2) 依赖清单 → npm ci（锁文件平时只读，打包不改写；跳过无预编译架构的源码编译以免卡死）
 step('拷依赖清单并 npm ci --omit=dev');
 for (const f of ['package.json', 'package-lock.json']) fs.copyFileSync(path.join(root, 'build', 'app-deps', f), path.join(staging, f));
-run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], staging);
+run('npm', ['ci', '--omit=dev', '--no-audit', '--no-fund'], staging, { LOX_LIBRESPOT_SKIP_BUILD: '1' });
 
 // 3) 装完以后再改写 package.json：名字 / 版本 / 入口等取自根 package.json，保留装好的 dependencies
 step('改写暂存目录 package.json');
@@ -203,6 +228,7 @@ fs.writeFileSync(path.join(staging, UNBLOCK_UTILS, 'index.js'), UNBLOCK_STUB_IND
 for (const p of ['@unblockneteasemusic', 'node-windows']) fs.rmSync(path.join(staging, 'node_modules', p), { recursive: true, force: true });
 const pruned = pruneUnreachable(staging);
 console.log(`[打包] 清掉 ${pruned.length} 个无人依赖的包：${pruned.join(', ')}`);
+trimLibrespotForPlatform(staging, platform);
 assertCleanDeps(staging);
 
 // 4) 拷运行时文件，保持与仓库相同的相对位置

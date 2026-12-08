@@ -3,6 +3,7 @@ export const UNKNOWN_SOURCE_TTL_MS: Readonly<Record<string, number>> = {
   netease: 15 * 60_000,
   qq: 30 * 60_000,
   kugou: 15 * 60_000,
+  spotify: 10 * 60_000,
 };
 
 export interface SourceTiming { resolvedAt: number; expiresAt: number }

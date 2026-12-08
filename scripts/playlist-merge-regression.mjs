@@ -401,13 +401,10 @@ try {
   assert.equal(runtimeRescued.platform, 'netease');
   assert.equal(runtimeRescued.url, 'https://cdn.example.com/ne-runtime.mp3');
 
-  // 9. 场景 B/C：全不可出声平台合并后跳过主源和不可播 altSources（0 次音频取链调用），直接走全网 searchSongs
-  const unplayableCalls = { spotify: 0, ytmusic: 0, applemusic: 0 };
+  // 9. 场景 B/C：全不可出声平台（YT Music + Apple Music）合并后跳过主源和不可播 altSources（0 次音频取链调用），直接走全网 searchSongs
+  // （#426 起 Spotify 已进入 PRIMARY 支持 Premium 本平台直出，不再属于不可出声平台）
+  const unplayableCalls = { ytmusic: 0, applemusic: 0 };
   const scenarioC = api.mergeTrackLists([
-    {
-      source: { platform: 'spotify', id: 'sp', name: 'SP' },
-      tracks: [makeTrack({ platform: 'spotify', sourceId: 'sp-1', title: 'Midnight Star', artist: 'Nova', duration: 210 })],
-    },
     {
       source: { platform: 'ytmusic', id: 'yt', name: 'YT' },
       tracks: [makeTrack({ platform: 'ytmusic', sourceId: 'yt-1', title: 'Midnight Star', artist: 'Nova', duration: 210 })],
@@ -420,7 +417,6 @@ try {
   const unplayableResolver = new api.SongResolver(
     {
       ...fakeAdapters,
-      spotify: { platform: 'spotify', fetchSongUrl: async () => { unplayableCalls.spotify++; return null; } },
       ytmusic: { platform: 'ytmusic', fetchSongUrl: async () => { unplayableCalls.ytmusic++; return null; } },
       applemusic: { platform: 'applemusic', fetchSongUrl: async () => { unplayableCalls.applemusic++; return null; } },
       kuwo: {
@@ -435,7 +431,7 @@ try {
   const scRes = await unplayableResolver.resolve(scenarioC.tracks[0]);
   assert.equal(scRes.platform, 'kuwo');
   assert.equal(scRes.url, 'https://cdn.example.com/kw-c.mp3');
-  assert.deepEqual(unplayableCalls, { spotify: 0, ytmusic: 0, applemusic: 0 }, '不可出声平台不得发生多余 fetchSongUrl 调用');
+  assert.deepEqual(unplayableCalls, { ytmusic: 0, applemusic: 0 }, '不可出声平台不得发生多余 fetchSongUrl 调用');
 
   // 10. 并发 altSources 竞速：慢源挂起 2000ms 时快源 <500ms 即刻返回
   const raceResolver = new api.SongResolver(
