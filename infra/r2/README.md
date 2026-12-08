@@ -40,7 +40,7 @@ GitHub Release 照常每版都建，它是存档和发布说明页；R2 桶是�
 
 ## 第一次切换（按顺序做）
 
-1. **先补货**：Actions → Sync release to R2 → 填 `v0.9.1` → 跑完变绿。到 R2 桶的 Objects 页，应该看到 14 个文件：`latest.yml`、`latest-mac.yml`、`latest-linux.yml`、`latest.json`、`Lyrae-Setup-0.9.1.exe` 及其 `.blockmap`、两个 dmg、两个 zip 及各自的 `.blockmap`、一个 AppImage。
+1. **先补货**：Actions → Sync release to R2 → 填 `v0.9.1` → 跑完变绿。到 R2 桶的 Objects 页，应该看到 15 个文件，合计约 953 MB：4 个清单（`latest.yml`、`latest-mac.yml`、`latest-linux.yml`、`latest.json`），`Lyrae-Setup-0.9.1.exe` 和它的 `.blockmap`，两个 dmg、两个 zip 和它们各自的 `.blockmap`，再加一个 AppImage。（这一步已在 2026-12-08 完成，见 #422。）
    - 不建议在网页上手动拖文件：拖上去的文件不带上面那些缓存头，`latest.json` 的类型也不一定对。
 2. **配 CORS**（官网要在浏览器里跨域读 `latest.json`，不配的话官网下载区会一直显示「即将发布」）：桶 → Settings → CORS Policy → Add CORS policy，粘贴下面这段后保存。效果和原来的 Worker 一样（`Access-Control-Allow-Origin: *`）。只想放行官网的话，把 `"*"` 换成 `"https://lyrae.top", "https://www.lyrae.top"`。
    ```json

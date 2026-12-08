@@ -6,6 +6,16 @@
 
 ---
 
+## #422 — 2026-12-08 — v0.9.1 已补货进 R2 桶；手册里的文件数改正（纯文档）
+
+- 目标：切域名前先把当前最新版 0.9.1 放进 R2 桶（`infra/r2/README.md`「第一次切换」第 1 步）。
+- 经过：在 Actions 手动跑 Sync release to R2，标签 `v0.9.1`。
+  - 第 1 次（运行 48004701961，提交 1228a31）：`aws` 报 `Invalid endpoint`，第一个文件就停了，桶里没有任何文件。原因是 `R2_ENDPOINT` 这个 Secret 末尾带了换行，#421 已修。
+  - 第 2 次（运行 48005981683，提交 e94e7e1）：成功。判定为最新发布，传了全套 15 个文件，合计 952.7 MB。顺序是：11 个安装包和 `.blockmap`（都是 `immutable`）→ `latest-linux.yml` → `latest-mac.yml` → `latest.yml` → `latest.json`（都是 `max-age=300`）。日志里有一条黄色警告「R2_ENDPOINT 前后有空格或换行，已自动去掉」，印证了第 1 次失败的原因。
+- 改动点：`infra/r2/README.md` 把「应该看到 14 个文件」改成 15 个（4 个清单 + exe 和它的 blockmap + 两个 dmg、两个 zip 和它们各自的 blockmap + AppImage），注明这一步已完成。
+- 验证：纯文档；`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿。
+- 遗留：还没在 R2 网页上逐个核对文件（日志显示全部成功）。剩下的网页操作是配 CORS → 删 Worker 的域名 → 桶绑 `update.lyrae.top` → 用 `curl.exe` 验证。`R2_ENDPOINT` 最好重新粘贴一次，去掉末尾的换行（不改也能用，只是每次都会有一条警告）。
+
 ## #421 — 2026-12-08 — R2 上传脚本容忍 Secrets 首尾的换行，端点多带的桶名自动去掉
 
 - 目标：第一次手动跑 Sync release to R2（标签 v0.9.1，运行 48004701961）在 37 秒时失败：`aws: [ERROR]: Invalid endpoint`。日志里打码后的 `R2_ENDPOINT: ***` 下面多出一个空行，说明这个 Secret 粘贴时末尾带了换行（多行 Secret 会逐行打码）。第一个文件就失败了，按设计立即停下，桶里什么都没传。
