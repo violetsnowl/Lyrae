@@ -2,7 +2,7 @@
 
 写给使用者的版本说明。[English](#english)
 
-## 0.9.0 — 即将发布（预发布）
+## 0.9.0 — 2026-12-07（预发布）
 
 第一个公开版本。
 
@@ -46,7 +46,7 @@
 
 Release notes for people who use Lyrae.
 
-### 0.9.0 — coming soon (pre-release)
+### 0.9.0 — 2026-12-07 (pre-release)
 
 The first public version.
 

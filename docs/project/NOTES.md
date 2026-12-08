@@ -103,6 +103,7 @@
 - **要验证「前端实际拿到什么」就绕过 UI 直接问 IPC**：在真实 Electron 里 `page.evaluate(() => window.nebulaAPI.searchArtists(...))`，能直接看到平台分布，比截图判断可靠；Node 里单独跑适配器不一定会复现并发 / 超时下的行为。
 - **隐藏窗口截图时 `locator.click()` 会报「element is outside of the viewport」**：`show: false` 的窗口用 `page.setViewportSize({width,height})` 设尺寸，点击改用 `page.evaluate(() => el.click())`；要滚动下拉列表用容器的 `scrollTop`，不要用 `scrollIntoView`（它会滚整个页面，元素截图会截错东西）。
 - **`progressSmooth` / `z1Words` 偶发失败不代表有回归**：进度条那项要求「40 帧里至少 60% 在动」，实测抖动时会掉到 36/39 刚好卡在阈值边缘；连续跑 3 次全通过即可排除。判据：改了纯函数（如 `filterCreditLines`）却出现这两个红，先看报出的实际数值，别急着改代码。
+- **`stageFlyExtra` 的「底部字幕飞回」偶发上百像素误差**（2026-12-07，#414 抓到；很可能就是 #287 合入后那次没抓到名字的红）：`caption.outErr` 一次报 923（判定线 ≤1.5），其余子项都是 0。这一项是点「退出」后固定等 260ms 取一次替身落点，期间歌词若刚好跨到下一句、目标位置跳走，误差就会成百上千。#414 只改了版本号、脚本和文档，前端产物与 20 分钟前全绿那次是同一份。判据：只有 `caption.outErr` 大、其余子项正常，且 `src/` 没动，就单独重跑 `pnpm qa` 确认；`src/` 动过转场或字幕相关代码时要当真问题查。以后有空可把取样改成「等飞行结束再量」或把 seek 点挪离句子边界。
 
 ### 在线搜索补平台（2026-11-21，#224）
 

@@ -43,6 +43,8 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" = "push" ]; then
             node scripts/ci-guard.mjs --check-tag "${{ github.ref_name }}" --github-output
+            # CHANGELOG.md 里必须已写好这个版本的中英文说明，否则不打包（Release 正文从这里摘）
+            node scripts/release-notes.mjs --version "${{ github.ref_name }}"
           else
             node scripts/ci-guard.mjs --resolve-version --input-version "${{ inputs.version }}" --github-output
           fi
@@ -162,8 +164,17 @@ jobs:
             --page "https://github.com/${{ github.repository }}/releases/tag/${{ github.ref_name }}" \
             --dir "${{ runner.temp }}/all-assets" \
             --out "${{ runner.temp }}/all-assets/latest.json" \
-            --notes "Lyrae ${{ github.ref_name }} 预览版（占位更新说明，发布前人工补充）"
+            --notes "Lyrae ${{ github.ref_name }}，完整更新说明见发布页。"
           node scripts/ci-guard.mjs --check-release-assets --version "${{ needs.preflight.outputs.version }}" --dir "${{ runner.temp }}/all-assets"
+
+      - name: 从 CHANGELOG.md 摘出本版发布说明
+        shell: bash
+        run: |
+          node scripts/release-notes.mjs \
+            --version "${{ needs.preflight.outputs.version }}" \
+            --repo "${{ github.repository }}" \
+            --ref "${{ github.ref_name }}" \
+            --out "${{ runner.temp }}/release-notes.md"
 
       - name: 创建 GitHub Release 并上传全部资产
         env:
@@ -177,5 +188,5 @@ jobs:
           gh release create "${{ github.ref_name }}" "${{ runner.temp }}/all-assets/"* \
             --repo "${{ github.repository }}" \
             --title "Lyrae ${{ needs.preflight.outputs.version }}" \
-            --notes "Lyrae v${{ needs.preflight.outputs.version }} 更新说明（占位文案）。" \
+            --notes-file "${{ runner.temp }}/release-notes.md" \
             "${EXTRA_ARGS[@]}"

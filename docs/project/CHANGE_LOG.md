@@ -6,6 +6,20 @@
 
 ---
 
+## #414 — 2026-12-07 — 发布 0.9.0 准备：版本号、对外文字，Release 正文改从 CHANGELOG 摘取
+
+- 目标：用户 2026-12-07 批准发布 0.9.0。打标签前把版本号和对外文字理顺，并补上发布流水线里的占位说明：原来 GitHub Release 正文写的是「更新说明（占位文案）」，设计上要发布后人工补，可本机没有 `gh`，发出去就改不了，第一个公开版本不能挂占位。
+- 改动点：
+  - `package.json` 版本 0.1.0 → 0.9.0。
+  - 面向用户的 `CHANGELOG.md`：0.9.0 中英文标题从「即将发布 / coming soon」改成 2026-12-07；README 中英文「下载」一节改成不随版本变的说法（到 Releases 下载，1.0 前都标预发布）。
+  - 新增 `scripts/release-notes.mjs`：从 `CHANGELOG.md` 摘出该版本的中文一节和 English 一节，拼成 Release 正文；正文里指向仓库文件的相对链接（如 `README.md#下载`）改成该标签下的绝对地址。
+  - `release.yml`：preflight 在 tag 校验后检查 CHANGELOG 里有这一版说明，没有就不打包；release 任务用 `--notes-file` 取摘出的正文；`latest.json` 的 `notes` 改成一句「完整更新说明见发布页」（客户端不读它）。
+  - `scripts/updater-regression.cjs` 加一项：只摘本版、新版本在上、CRLF、缺节报错、链接改写；并要求仓库里的 `CHANGELOG.md` 写好当前 `package.json` 版本的中英文说明——以后改版本号忘了写说明，`qa:backend` 会红。
+  - ARCHITECTURE「发布与更新链路」第 1–3 环同步。
+  - NOTES 补一条：`stageFlyExtra` 的「底部字幕飞回」是按固定时间取样，会偶发上百像素误差，怎么判断（这次抓到的，见验证）。
+- 验证：在新目录先跑一遍体检（改动前 `pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿）。改动后 `pnpm build`、`pnpm qa:backend` 全绿；`pnpm qa` 第一次红在 `stageFlyExtra` 一项（只有 `caption.outErr = 923`，其余子项为 0），本次没动 `src/`、前端产物与体检时相同，单独重跑两次全绿、该值为 0，按偶发处理并记进 NOTES；`node scripts/ci-guard.mjs --check-tag v0.9.0` 通过；用真实 CHANGELOG 试跑摘取脚本，中英文两节齐全、链接已改写；工作流文件用 js-yaml 解析无误。
+- 遗留与风险：release 任务里新加的两步只有推真标签才会跑到（手动触发时 release 任务按设计跳过），推 `v0.9.0` 后盯 CI 确认。
+
 ## #413 — 2026-12-07 — 洗历史收尾：踩坑记录补「旧克隆别推」和新克隆换行符
 
 - 目标：本窗口结项，把洗历史和换目录时新发现的坑写进 NOTES。

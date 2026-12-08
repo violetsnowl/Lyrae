@@ -472,6 +472,42 @@ test('CI 工具：make-latest-json 产出符合附录格式且可被 parseLatest
   }
 });
 
+test('CI 工具：release-notes 从 CHANGELOG 只摘本版中英文两节，相对链接改成该标签的绝对地址，缺节报错', async () => {
+  const { extractReleaseNotes } = await import('./release-notes.mjs');
+  const sample = [
+    '# 更新记录', '', '写给使用者的版本说明。', '',
+    '## 0.9.1 — 2026-12-20', '', '- 修了更新。', '',
+    '## 0.9.0 — 2026-12-07（预发布）', '', '第一个公开版本。', '', '### 曲库', '', '- 九个平台，见[下载](README.md#下载)。', '',
+    '---', '', '## English', '', 'Release notes for people who use Lyrae.', '',
+    '### 0.9.1 — 2026-12-20', '', '- Fixed updates.', '',
+    '### 0.9.0 — 2026-12-07 (pre-release)', '', 'The first public version.', '', '**Library**', '',
+    '- See [Download](./README.en.md#download), the [site](https://lyrae.top) or [top](#top).', '',
+  ].join('\r\n');
+
+  const notes = extractReleaseNotes(sample, '0.9.0', { repo: 'violetsnowl/Lyrae', ref: 'v0.9.0' });
+  assert.match(notes, /^第一个公开版本。\n\n### 曲库/);
+  assert.equal(notes.includes('修了更新') || notes.includes('Fixed updates') || notes.includes('Release notes for'), false);
+  assert.match(notes, /\n---\n\n\*\*English\*\*\n\nThe first public version\./);
+  assert.ok(notes.includes('[下载](https://github.com/violetsnowl/Lyrae/blob/v0.9.0/README.md#下载)'));
+  assert.ok(notes.includes('[Download](https://github.com/violetsnowl/Lyrae/blob/v0.9.0/README.en.md#download)'));
+  assert.ok(notes.includes('[site](https://lyrae.top)') && notes.includes('[top](#top)'));
+  assert.equal(notes.includes('\r'), false);
+
+  const newest = extractReleaseNotes(sample, '0.9.1');
+  assert.equal(newest, '- 修了更新。\n\n---\n\n**English**\n\n- Fixed updates.\n');
+
+  assert.throws(() => extractReleaseNotes(sample, '0.8.0'), /没有中文的「## 0\.8\.0」/);
+  assert.throws(() => extractReleaseNotes(sample.replace('### 0.9.0 — 2026-12-07 (pre-release)', '### 0.9.0b'), '0.9.0'), /English 部分没有/);
+  assert.throws(() => extractReleaseNotes(sample, 'v0.9.0'), /x\.y\.z/);
+  assert.throws(() => extractReleaseNotes(sample, '0.9.0', { repo: 'a b', ref: 'v0.9.0' }), /owner\/name/);
+
+  // 仓库里真实的 CHANGELOG.md 必须写好当前 package.json 版本的中英文说明：改了版本号忘写说明，这里就红
+  const root = path.join(__dirname, '..');
+  const { version } = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+  const real = extractReleaseNotes(fs.readFileSync(path.join(root, 'CHANGELOG.md'), 'utf8'), version);
+  assert.ok(real.includes('\n**English**\n'), `CHANGELOG.md 里 ${version} 缺英文一节`);
+});
+
 test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂存目录无测试字段及 DMG 背景按存在启用', async () => {
   const { checkTagMatchesPkg, resolveDispatchVersion, checkStagedApp, isPrereleaseVersion } = await import('./ci-guard.mjs');
   const createBuilderConfig = require('../build/electron-builder.config.cjs');

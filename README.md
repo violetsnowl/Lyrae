@@ -54,7 +54,7 @@
 
 ## 下载
 
-第一个公开版本 0.9.0 即将在 [Releases](https://github.com/violetsnowl/Lyrae/releases) 发布，目前处于预发布阶段。
+到 [Releases](https://github.com/violetsnowl/Lyrae/releases) 下载。1.0 之前的版本都标为预发布，第一个公开版本是 0.9.0。
 
 - **Windows**：下载 `Lyrae-Setup-<版本>.exe`，双击安装。安装包暂未签名，Windows 可能提示「已保护你的电脑」，点「更多信息」→「仍要运行」。之后的新版本会在应用内自动下载，退出时安装。
 - **macOS**：按芯片下载 `arm64`（Apple 芯片）或 `x64`（Intel）的 `.dmg`，把 Lyrae 拖进「应用程序」。应用未经苹果公证，第一次打开如果被系统拦下，请到「系统设置 → 隐私与安全性」里点「仍要打开」；如果提示「已损坏」，在终端执行 `xattr -cr /Applications/Lyrae.app` 后再打开。有新版本时，应用会提示你去下载。
