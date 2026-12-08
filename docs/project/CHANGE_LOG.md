@@ -6,6 +6,36 @@
 
 ---
 
+## #416 — 2026-12-07 — 首次缩到托盘的通知说清怎么找回
+
+- 目标：用户真机装 0.9.0 后点 ×，以为软件关了又「找不到」——其实缩在托盘里继续放歌。首次关窗本来就会弹一次系统通知（#398），但原文案「Lyrae 还在后台播放，可以从托盘图标退出」只说了怎么退出，没说怎么找回来；Windows 11 又默认把新托盘图标收在「^」里，新用户看不见。用户这次没看到通知，是因为开发版和安装版共用资料，12-04 测试时已记下「提示过了」。
+- 改动点：
+  - 文案挪到 `electron/tray.cjs` 的 `CLOSE_TO_TRAY_NOTICE`：标题「Lyrae 还在后台播放」，正文「再打开一次 Lyrae（或点托盘图标）就能回到窗口。想点关闭直接退出，可以在设置 › 外观里关掉「关闭窗口时缩到托盘」。」（再打开一次靠单实例锁唤回已在后台的窗口）。`main.cjs` 引用它。
+  - `scripts/native-regression.cjs` 加一项：文案要讲找回方式，引号里的设置项名必须和 `AccountDock` 里的开关一字不差。
+  - `NEBULA_UI_SYSTEM.md` §9（关窗一行）、`RELEASE_NATIVE.md` U2 同步。
+- 验证：见 #415（同一轮三件套）。
+- 遗留：通知只在第一次缩托盘时弹；用户自己的资料里早已记过，要在真机上看新文案，得把 `%APPDATA%\Lyrae\shell-settings.json` 的 `closeNotified` 改回 `false`（不动用户资料，留给用户决定）。
+
+## #415 — 2026-12-07 — Windows 安装器改向导式中文安装；查清开发机上的 Electron 图标与开始菜单问题
+
+- 目标：用户真机装 0.9.0：没有任何安装页面、不知道装到哪，关掉后在开始菜单搜不到，任务栏还是 Electron 图标。用户定 0.9.1 改向导式中文安装（可选目录，国内用户习惯不装 C 盘），作为 1.0 前自绘安装外壳（RELEASE_NATIVE U6）的过渡。
+- 查明（只读核对用户机器）：
+  - Electron 图标 + 开始菜单搜不到：12-03 为让系统媒体浮窗认出开发版，手动建过 `开始菜单\Programs\Electron.lnk`（指向旧 `nebula` 目录里开发版的 electron.exe），带着和安装版 `Lyrae.lnk` 同一个应用身份 `top.lyrae.app`。Windows 按身份认任务栏图标、开始菜单按身份去重，挑中了 Electron 那个。代码里没有任何建快捷方式的地方，普通用户不会遇到。已挪到 `E:\lyrae-backup\machine-leftovers-20261207\`，之后开始菜单里只剩 `Lyrae`。
+  - 没有桌面快捷方式：这台机器 12-04 装过 0.9.6 测试包（验收窗口栏和托盘），安装器记了 `KeepShortcuts=true`，之后重装不再建回用户删掉的桌面快捷方式；「卸载程序」里显示 0.9.6 也是那次留下的登记。新用户第一次安装两个快捷方式都会有。
+  - 12-03 本机模拟更新留下的旧下载缓存 `%LOCALAPPDATA%\lyrae-updater` 原地改名为 `lyrae-updater.bak-20261207`（文件被 EFS 加密，跨盘挪不动），免得干扰 0.9.0 → 0.9.1 实测。
+- 改动点：
+  - `build/electron-builder.config.cjs`：`oneClick: false`、`allowToChangeInstallationDirectory: true`、`perMachine: false`、`installerLanguages: ['en_US', 'zh_CN']`（中文系统显示中文，其余英文）、`installerSidebar`。
+  - 新增 `build/installer.nsh`：`customInstallMode` 里把「仅为我」定死，跳过「为所有用户 / 仅为我」那页——装给所有用户会让每次自动更新都要管理员确认。模板检查时写的是 `customInstallmode`，用 makensis 实测 NSIS 宏名不分大小写，一份定义就能被认出。
+  - 新增 `build/installerSidebar.bmp`（164×314，24 位）：完成页 / 卸载欢迎页左侧图，深色底、图标、衬线字「Lyrae」和小字「天琴」，与社交预览图同源；源文件在被忽略的 `outputs/installer/sidebar.html`。
+  - `scripts/package-app.mjs`：往暂存目录复制 `build/` 时带上这两个文件。
+  - `scripts/native-regression.cjs` 加一项：向导式、可改目录、只装当前用户、不删用户资料、语言、「仅为我」钩子、侧图尺寸位深、打包会复制。
+  - `electron/main.cjs` 应用身份注释补一句：别给开发版手动建带同一身份的快捷方式。
+  - `RELEASE_NATIVE.md` U6 与第四节现状、NOTES 三条（开始菜单撞身份、`KeepShortcuts`、PrintWindow 截安装器）。
+- 验证：
+  - 本机 `pnpm package:win` 打出向导式安装包（日志 `oneClick=false perMachine=false`）；打开后直接进「选定安装位置」（安装方式页已跳过），中文界面，默认目录读到现有安装位置，所需空间 423 MB；在点「安装」前结束进程，用户的 0.9.0 安装和登记都没动。完成页侧图要真装才看得到，为不改写用户现有安装没在这台机器上装。
+  - `pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿；`native-regression` 21 项全过。
+- 遗留与风险：0.9.0 → 0.9.1 的自动更新是静默安装，不会弹向导；向导只在新装或手动运行安装包时出现。向导里的说明文字是 NSIS 自带的中文（如「Setup 将安装 Lyrae 在下列文件夹」），略生硬，1.0 前换自绘外壳时一并解决。
+
 ## #414 — 2026-12-07 — 发布 0.9.0 准备：版本号、对外文字，Release 正文改从 CHANGELOG 摘取
 
 - 目标：用户 2026-12-07 批准发布 0.9.0。打标签前把版本号和对外文字理顺，并补上发布流水线里的占位说明：原来 GitHub Release 正文写的是「更新说明（占位文案）」，设计上要发布后人工补，可本机没有 `gh`，发出去就改不了，第一个公开版本不能挂占位。

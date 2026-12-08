@@ -137,6 +137,47 @@ test('应用身份：主进程设的 AppUserModelId 和 electron-builder 的 app
   assert.ok(main.includes("process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID)"));
 });
 
+// ---------- U2 首次缩到托盘的通知（#416） ----------
+test('首次缩托盘通知：说清怎么找回、怎么改成直接退出，设置项名字与设置面板一字不差', () => {
+  const { CLOSE_TO_TRAY_NOTICE } = require('../electron/tray.cjs');
+  assert.ok(Object.isFrozen(CLOSE_TO_TRAY_NOTICE));
+  assert.match(CLOSE_TO_TRAY_NOTICE.title, /后台播放/);
+  assert.match(CLOSE_TO_TRAY_NOTICE.body, /再打开一次 Lyrae/);
+  const label = (CLOSE_TO_TRAY_NOTICE.body.match(/「([^」]+)」/) || [])[1];
+  const dock = fs.readFileSync(path.join(__dirname, '../src/components/AccountDock.tsx'), 'utf8');
+  assert.ok(label && dock.includes(`label="${label}"`), `设置面板里找不到开关「${label}」`);
+  const main = fs.readFileSync(path.join(__dirname, '../electron/main.cjs'), 'utf8');
+  assert.ok(main.includes('title: CLOSE_TO_TRAY_NOTICE.title') && main.includes('body: CLOSE_TO_TRAY_NOTICE.body'));
+});
+
+// ---------- Windows 安装器（#415 向导式安装） ----------
+test('Windows 安装器：向导式、可改目录、只装当前用户、不删用户资料；跳过「为所有用户」页；侧图与安装脚本会进暂存目录', () => {
+  const cfg = require('../build/electron-builder.config.cjs')({ electronVersion: '0.0.0', outputDir: 'x' });
+  const n = cfg.nsis;
+  assert.equal(n.oneClick, false);
+  assert.equal(n.allowToChangeInstallationDirectory, true);
+  assert.equal(n.perMachine, false); // 装到所有用户会让每次自动更新都要管理员确认
+  assert.equal(n.deleteAppDataOnUninstall, false); // 卸载不能删 %APPDATA%\Lyrae
+  assert.deepEqual(n.installerLanguages, ['en_US', 'zh_CN']);
+  assert.equal(n.createDesktopShortcut, true);
+  assert.equal(n.createStartMenuShortcut, true);
+
+  // 「仅为我」定死：模板在 PAGE_INSTALL_MODE 的 Pre 里看到它就跳过那一页
+  const nsh = fs.readFileSync(path.join(__dirname, '../build/installer.nsh'), 'utf8');
+  assert.match(nsh, /!macro customInstallMode\s+StrCpy \$isForceCurrentInstall "1"\s+!macroend/);
+
+  // 侧图：NSIS 只认 164×314 的 BMP，24 位
+  const bmp = fs.readFileSync(path.join(__dirname, '..', n.installerSidebar));
+  assert.equal(bmp.toString('ascii', 0, 2), 'BM');
+  assert.equal(bmp.readInt32LE(18), 164);
+  assert.equal(bmp.readInt32LE(22), 314);
+  assert.equal(bmp.readInt16LE(28), 24);
+
+  // 打包脚本往暂存目录复制 build/ 时要带上这两个文件，否则 electron-builder 找不到
+  const pkg = fs.readFileSync(path.join(__dirname, 'package-app.mjs'), 'utf8');
+  assert.ok(pkg.includes("'installerSidebar.bmp'") && pkg.includes("'installer.nsh'"));
+});
+
 // ---------- U4 任务栏缩略图按钮 ----------
 const { createThumbar } = require('../electron/thumbar.cjs');
 const fakeWin = (ok = true) => ({ calls: [], destroyed: false, isDestroyed() { return this.destroyed; }, setThumbarButtons(b) { this.calls.push(b); return ok; } });

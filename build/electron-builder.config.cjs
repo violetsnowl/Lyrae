@@ -66,8 +66,17 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
     },
     nsis: {
       artifactName: 'Lyrae-Setup-${version}.${ext}',
-      oneClick: true,
-      perMachine: false, // 装进 %LOCALAPPDATA%\Programs\Lyrae
+      // 向导式安装（#415，用户 2026-12-07 定）：可以改安装目录（国内用户习惯不装 C 盘），装完可勾选「运行 Lyrae」。
+      // 0.9.0 是一键安装；从 0.9.0 自动更新上来时安装器静默运行（/S --updated），不弹向导，仍装回原目录。
+      oneClick: false,
+      allowToChangeInstallationDirectory: true,
+      // 只装给当前用户（默认 %LOCALAPPDATA%\Programs\Lyrae）。向导式默认还有一页「为所有用户 / 仅为我」，
+      // 由 build/installer.nsh 的 customInstallMode 定死「仅为我」跳过：不提权，自动更新也不用每次提权。
+      perMachine: false,
+      // 安装器界面跟系统语言：中文系统中文，其他系统英文（en_US 在前，系统语言不在列表里时用它）
+      installerLanguages: ['en_US', 'zh_CN'],
+      // 完成页 / 卸载欢迎页左侧图（164×314，24 位 BMP）。源文件 outputs/installer/sidebar.html（被忽略），与社交预览图同源
+      installerSidebar: 'build/installerSidebar.bmp',
       // 必须显式写出：设成 true 会在卸载时删掉用户的真实资料（%APPDATA%\Lyrae）
       deleteAppDataOnUninstall: false,
       shortcutName: 'Lyrae',

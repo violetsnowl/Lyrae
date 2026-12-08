@@ -10,7 +10,7 @@ const { resolveUserDataDir, testUserDataDirOf, testNativeShellOf } = require('./
 const { createUpdater } = require('./updater.cjs');
 const { createFileLogger, mirrorConsole } = require('./logger.cjs');
 const { createThumbar } = require('./thumbar.cjs');
-const { createTrayShell, loadShellSettings, saveShellSettings, defaultShellSettings } = require('./tray.cjs');
+const { createTrayShell, loadShellSettings, saveShellSettings, defaultShellSettings, CLOSE_TO_TRAY_NOTICE } = require('./tray.cjs');
 const {
   isAllowedExternalUrl,
   describeUrl,
@@ -24,6 +24,8 @@ const {
 // 安装包建的开始菜单快捷方式带的就是这个 ID，通知、系统媒体浮窗、任务栏分组显示的才是 Lyrae 和我们的图标。
 // 开发版也设同一个：开发版没有快捷方式，系统媒体浮窗里应用名会直接显示这个 ID，任务栏仍按窗口图标分组；
 // 开发版和安装版同时开着时任务栏会并成一组，不影响功能。
+// 别给开发版的 electron.exe 手动建带这个 ID 的开始菜单快捷方式：12-03 建过一个 Electron.lnk，和安装版的
+// Lyrae.lnk 撞了身份，任务栏显示成 Electron 图标、开始菜单里搜不到 Lyrae（#415 查出并挪走，见 NOTES）。
 const APP_USER_MODEL_ID = 'top.lyrae.app';
 if (process.platform === 'win32') app.setAppUserModelId(APP_USER_MODEL_ID);
 
@@ -546,8 +548,8 @@ function notifyCloseToTray() {
   try {
     if (Notification.isSupported()) {
       new Notification({
-        title: 'Lyrae',
-        body: 'Lyrae 还在后台播放，可以从托盘图标退出',
+        title: CLOSE_TO_TRAY_NOTICE.title,
+        body: CLOSE_TO_TRAY_NOTICE.body,
         ...(fs.existsSync(APP_ICON) ? { icon: APP_ICON } : {}),
       }).show();
     }

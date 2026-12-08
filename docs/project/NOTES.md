@@ -83,6 +83,9 @@
 - 项目已接入 git；远程为 `github.com/violetsnowl/Lyrae`（2026-12-03 改名；旧地址 `violetsnowl/Nebula`、`violetsnowl/nebula` 及旧账号下的地址自动重定向，本地 origin 已更新）；文档随提交维护（docs/）。
 - **2026-12-07 洗过一次历史（#412）**：所有提交号都变了。洗之前的克隆（含旧的 `../nebula` 目录）和远端已经分叉，**不要在里面提交或推送**，也不要 `pull`；要用就重新克隆。#412 之前日志里引用的提交号已换成新的；仓库外的文档里如果还记着旧提交号，都已作废。
 - **新克隆的换行符**（2026-12-07）：仓库里存的都是 LF，但 Windows 全局 `core.autocrlf=true` 时，新克隆会检出成 CRLF。构建和 QA 不受影响；可是官网仓库的 `sync-engine` 按字节比对主仓文件，会把只差换行符的文件报成「变化」。本仓库本地设了 `core.autocrlf=input`，检出保持 LF、提交时把 CRLF 规整成 LF。新克隆后照做：`git config --local core.autocrlf input`，删掉所有跟踪文件后 `git checkout -- .` 重新检出。另外 `core.longpaths=true` 也要本地设一次（删含 `node_modules` 的目录时会报路径太长）。
+- **开发机上装正式版前先看开始菜单**（2026-12-07，#415）：用户在开发机上装 0.9.0 后，任务栏显示 Electron 图标、开始菜单搜不到 Lyrae。原因是 12-03 为了让系统媒体浮窗认出开发版，手动建过一个 `开始菜单\Programs\Electron.lnk`，指向开发版的 electron.exe，带着和安装版一样的应用身份 `top.lyrae.app`。Windows 按应用身份认任务栏图标、在开始菜单里去重，挑中了 Electron 那个。普通用户不会有这个快捷方式。已挪到 `E:\lyrae-backup\machine-leftovers-20261207\`。查法：`Get-StartApps | ? AppID -match lyrae` 只能有一行 `Lyrae`；读 `.lnk` 的 `System.AppUserModel.ID` 用 `Shell.Application` 的 `ExtendedProperty`。
+- **NSIS 记得「快捷方式按用户上次的状态保留」**（2026-12-07）：第一次安装后，安装器在 `HKCU\Software\be6a27ed-…` 写 `KeepShortcuts=true`；之后重装或更新时，用户删掉的桌面快捷方式不会被建回来。开发机上测过安装包、又删过桌面快捷方式的，再装正式版就看不到桌面图标，这是安装器的设计，不是缺陷。同一台机器上「卸载程序」里显示的版本若是测试包的号（如 0.9.6），也是测试安装留下的登记；要看新用户第一次安装的样子，得先卸载干净再装。
+- **安装器窗口截不到时用 PrintWindow**（2026-12-07）：computer-use 的授权要按进程名给（如 `lyrae-setup-0.9.0.exe`），而且 Windows 不让后台进程把窗口抢到前台。只想看页面的话，用 PowerShell 调 `user32!PrintWindow` 直接把安装器窗口画进位图，被挡住也能拍；看完在点「安装」前 `Stop-Process` 结束，不会写注册表和快捷方式。
 
 ### 歌词署名行过滤（2026-11-21，#233）
 

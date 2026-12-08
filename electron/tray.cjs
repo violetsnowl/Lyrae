@@ -40,6 +40,17 @@ function saveShellSettings(filePath, patch, current = defaultShellSettings()) {
   return next;
 }
 
+/**
+ * 第一次点 × 缩到托盘时弹的那条系统通知（只弹一次，见 main.cjs 的 notifyCloseToTray）。
+ * 要说清两件事：怎么找回来、怎么改成直接退出。Windows 11 默认把新的托盘图标收在「^」里，
+ * 新用户往往看不见它，所以先说「再打开一次 Lyrae」：单实例锁会把已在后台的窗口唤回来。
+ * 设置项名字必须与 AccountDock「关闭窗口时缩到托盘」一字不差（native-regression 会核对）。
+ */
+const CLOSE_TO_TRAY_NOTICE = Object.freeze({
+  title: 'Lyrae 还在后台播放',
+  body: '再打开一次 Lyrae（或点托盘图标）就能回到窗口。想点关闭直接退出，可以在设置 › 外观里关掉「关闭窗口时缩到托盘」。',
+});
+
 /** 托盘悬停提示文字：无歌为 Lyrae，有歌为「歌名 — 歌手」。 */
 function trayTooltipOf(state) {
   const title = typeof state?.title === 'string' ? state.title.trim() : '';
@@ -416,6 +427,7 @@ module.exports = {
   normalizeShellSettings,
   loadShellSettings,
   saveShellSettings,
+  CLOSE_TO_TRAY_NOTICE,
   trayTooltipOf,
   detectTaskbarEdge,
   computeTrayMenuBounds,

@@ -217,7 +217,12 @@ copyInto('build', (src) => {
   // 任务栏缩略图按钮的图标 build/thumbar/*.png（electron/thumbar.cjs 运行时读）
   if (src === path.join(root, 'build', 'thumbar')) return true;
   if (path.dirname(src) === path.join(root, 'build', 'thumbar')) return /\.png$/.test(src);
-  return path.basename(path.dirname(src)) === 'build' && (/^icon\.[^.]+$/.test(path.basename(src)) || path.basename(src) === 'dmg-background.png');
+  // Windows 安装器资源（#415）：向导完成页侧图、自定义安装脚本（跳过「为所有用户 / 仅为我」那页）
+  const name = path.basename(src);
+  return (
+    path.basename(path.dirname(src)) === 'build' &&
+    (/^icon\.[^.]+$/.test(name) || ['dmg-background.png', 'installerSidebar.bmp', 'installer.nsh'].includes(name))
+  );
 });
 
 function localElectronDist() {
