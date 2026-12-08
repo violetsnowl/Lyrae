@@ -50,7 +50,7 @@ music-nebula/
 ├─ README.md                   # GitHub 展示版（开发期，随进度更新）
 ├─ dist/                       # 桌面版前端构建产物
 ├─ dist-main/                  # 主进程打包产物
-└─ ../nebula-outputs/          # QA/预览产物（在仓库外的同级目录，pnpm build 每次重建）
+└─ ../lyrae-build/web/          # QA/预览产物（在仓库外的同级目录，pnpm build 每次重建）
 ```
 
 ## 3. 常用命令（Windows PowerShell）
@@ -58,7 +58,7 @@ music-nebula/
 ```powershell
 $env:pnpm_config_verify_deps_before_run='false'   # pnpm 环境必带
 
-pnpm build            # tsc 类型检查 + vite 构建 -> ../nebula-outputs/index.html
+pnpm build            # tsc 类型检查 + vite 构建 -> ../lyrae-build/web/index.html
 pnpm build:main       # 仅打包主进程 -> dist-main/index.cjs
 pnpm build:desktop    # 完整桌面构建（dist + dist-main）
 pnpm desktop          # 环境自检后启动 Electron 桌面版
@@ -77,7 +77,7 @@ pnpm qa:playback-live # 默认 108 条公开跨平台挑战样本联网统计
 
 > Node 运行时：`~\.cache\codex-runtimes\codex-primary-runtime\dependencies\node\bin\node.exe`
 >
-> 产物路径易踩：`pnpm build` 输出到仓库外的同级目录 `../nebula-outputs/`（本机 `../nebula-outputs`），桌面版则用 `pnpm build:desktop`（输出到 `dist/` + `dist-main/`）。`pnpm qa` 读取的是 outputs 里那份产物，**先 build 再 qa**。
+> 产物路径易踩：`pnpm build` 输出到仓库外的同级目录 `../lyrae-build/web/`（本机 `../lyrae-build/web`），桌面版则用 `pnpm build:desktop`（输出到 `dist/` + `dist-main/`）。`pnpm qa` 读取的是 outputs 里那份产物，**先 build 再 qa**。
 >
 > 远程仓库：`github.com/violetsnowl/Lyrae`（2026-12-03 随对外品牌改名；之前叫 `violetsnowl/Nebula`（2026-11-14）、`violetsnowl/nebula`，2026-10 由旧账号下的仓库迁移；旧地址都自动重定向）。
 

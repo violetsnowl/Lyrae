@@ -16,8 +16,8 @@ const {
 } = require('../electron/updater.cjs');
 const { testUserDataDirOf } = require('../electron/userDataLocation.cjs');
 
-// Windows 上临时文件放仓库同级的 lyrae-dist（E 盘），不往 C 盘写；没有这个目录就用系统临时目录。
-const LYRAE_DIST = path.resolve(__dirname, '..', '..', 'lyrae-dist');
+// Windows 上临时文件放仓库同级的 lyrae-build/dist（E 盘），不往 C 盘写；没有这个目录就用系统临时目录。
+const LYRAE_DIST = path.resolve(__dirname, '..', '..', 'lyrae-build', 'dist');
 const tmpBaseDir = () =>
   process.platform === 'win32' && fs.existsSync(LYRAE_DIST) ? path.join(LYRAE_DIST, 'tmp-userdata') : os.tmpdir();
 

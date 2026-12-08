@@ -44,15 +44,15 @@
 
 - Windows PowerShell 下 pnpm 必须带 `$env:pnpm_config_verify_deps_before_run='false'`。
 - 后端统一入口是 `dist-main/index.cjs`（由 `src/main/index.ts` 经 esbuild 打包）；改 `src/main` 后必须 `pnpm build:main` 才能让 Electron 和冒烟测试生效。
-- `pnpm build` 会清空并重建 `../nebula-outputs/`（README 等内容需在构建后重写，见构建脚本说明）。
-- **构建产物在仓库外**：`pnpm build` 输出到同级目录 `../nebula-outputs/index.html`（本机 `../nebula-outputs`）；而 `pnpm qa` 正是读取这个文件，所以**必须先 build 再 qa**。
-- **新开工作树时 Electron 本体不会自动装上**（2026-11-26，`travel-opus5.5`）：本机 pnpm 11 在工作树里 `pnpm install` 不跑 electron 的安装脚本，`node_modules/.pnpm/electron@*/node_modules/electron/` 下缺 `dist/` 和 `path.txt`，`pnpm desktop` 起不来。从主目录同一路径把这两样复制过去即可（本地复制，不用联网下载）。工作树要放在多一层的目录里（如 `<工作区>/travel-opus5.5\nebula`），否则 `../nebula-outputs` 和主目录是同一个，两边的 build / qa 会互相覆盖。
+- `pnpm build` 会清空并重建 `../lyrae-build/web/`（README 等内容需在构建后重写，见构建脚本说明）。
+- **构建产物在仓库外**：`pnpm build` 输出到同级目录 `../lyrae-build/web/index.html`（本机 `../lyrae-build/web`）；而 `pnpm qa` 正是读取这个文件，所以**必须先 build 再 qa**。
+- **新开工作树时 Electron 本体不会自动装上**（2026-11-26，`travel-opus5.5`）：本机 pnpm 11 在工作树里 `pnpm install` 不跑 electron 的安装脚本，`node_modules/.pnpm/electron@*/node_modules/electron/` 下缺 `dist/` 和 `path.txt`，`pnpm desktop` 起不来。从主目录同一路径把这两样复制过去即可（本地复制，不用联网下载）。工作树要放在多一层的目录里（如 `<工作区>/travel-opus5.5\nebula`），否则 `../lyrae-build/web` 和主目录是同一个，两边的 build / qa 会互相覆盖。
 - **穿行的镜头别用「停—推」或「目标 + 指数追赶」**（2026-11-26，#287，两份初版录屏比较）：停—推（唱句时静止、换句正弦缓入缓出）速度每句归零再起步，看着像「一脚油门一脚刹车」，问题不在最快速度高低而在速度反复归零；目标瞬跳 + 指数追赶起步最猛（首尾相接的句子换句瞬间每秒 4500 单位），像快速穿梭。现行做法：折线目标轨迹 + 整条轨迹高斯平滑（`travel/route.ts`）。再调参先在真实时间轴上量顿挫（最大加加速度）、一句周期内最低速 / 最高速、最快速度、开唱 / 唱完时句子大小，三者此消彼长：句间距越大越深，但换句越快、或唱句时靠近越多。
 - **穿行第二版（WebGL2）的真实数据自检**（2026-11-27，#291）：不用起 Electron。无头 Chrome `launchPersistentContext` 指向一个草稿目录，把 `%APPDATA%\music-nebula\Local Storage` 复制到它的 `Default\Local Storage`（软件和 Chrome 打开 `file://` 产物是同一个源，曲库、实验室设置都跟着恢复）；`addInitScript` 注入一个假的 `window.nebulaAPI`（`fetchLyric` 从 `lyric-cache.json` 按 `平台:sourceId` 取 `.lyric`，`resolveSong` 返回页面里生成的静音 WAV 的 blob 地址；其余方法返回失败、`on*` 返回空退订）。两个坑：① 封面跨域——Electron 主进程给所有响应加了 `Access-Control-Allow-Origin`，无头 Chrome 没有，要用 `ctx.route` 给图片响应补上，否则 WebGL 贴图全是占位色；② 音频要能跳转——用路由一次性返回整个 WAV 时浏览器认为不能 seek，`player.seek` 不生效，改用 blob 地址。参数 `--use-angle=d3d11` 时走本机 RTX 4070 硬件渲染，和用户看到的一致。脚本在当次会话的草稿目录，思路照此重写即可。
 - **WebGL 里画字和上传封面别卡帧**（2026-11-27，#292）：① 字形贴图不要 CPU 画字再 getImageData 读回（每句 3–10ms，新句子出现那一帧掉帧），用显卡 2D 画布黑底白字直接 texSubImage2D 进 R8 贴图的红通道；② 封面不要把 HTMLImageElement / 画布直接传给 texSubImage3D（同步解码），先 createImageBitmap 异步裁缩再传；③ 纹理数组别每次 generateMipmap（整组重算），只给新写的那一层用 blitFramebuffer 逐级缩一半；④ getError 会让 CPU 等显卡，只在第一次检查。
 - **查 Electron 本机 `Local Storage` 的方法**（2026-11-27）：Local Storage 的 `.ldb` 是压缩的，直接 grep 文件找不到键；如需核对用户本机持久化状态，可复制 `%APPDATA%\music-nebula` 的 `Local Storage` 到草稿目录，用 Playwright `_electron.launch` 起一个 `app.setPath('userData', 副本)` 的引导脚本读 `localStorage`。
 - **改源码用 Python 脚本按原换行符替换，脚本写成文件再跑**（2026-11-27）：本仓库多数文件是 CRLF，Edit 工具直接用没问题；要成批替换时，Python `io.open(..., newline='')` 读进来、按文件自己的换行符替换并断言命中 1 次。Bash 里用 `python - <<'EOF'` 内联很长的补丁（含反引号、`**`、正则）偶发报 `unexpected EOF while looking for matching`，把补丁写成 `.py` 文件再跑就稳了。
-- **自检用的构建别清空仓库外目录**：`vite build --outDir <草稿目录>` 输出到草稿目录（新目录，不要加 `--emptyOutDir`）；对 `../nebula-outputs` 加 `--emptyOutDir` 会被权限拦下（删仓库外文件）。`pnpm build` 本来就输出到 `../nebula-outputs`。
+- **自检用的构建别清空仓库外目录**：`vite build --outDir <草稿目录>` 输出到草稿目录（新目录，不要加 `--emptyOutDir`）；对 `../lyrae-build/web` 加 `--emptyOutDir` 会被权限拦下（删仓库外文件）。`pnpm build` 本来就输出到 `../lyrae-build/web`。
 - **两个目录不要同时跑 `pnpm qa`**（2026-11-22，前端工作树 `fe\nebula` 与主目录并行时踩到）：两个无头浏览器同时播放，播放时间会卡住，「空域歌词逐字层」「进度填充逐帧推进」两项报红（表现是 `flights:0`、`moved:0`）。产物没变却突然红这两项，先用任务管理器 / `Get-CimInstance Win32_Process` 看有没有另一个 `node scripts/qa.cjs`，等它跑完再跑。
 - **用 node 脚本改源码时，模板字符串里的反斜杠会被吃掉**（2026-11-22，fe/next 踩了两次）：在 `node -e` / heredoc 里用反引号模板把 `/\s+/g` 写进 TS 文件，落盘变成 `/s+/g`（这一条第一次写进本文件时也被吃掉了）——不再去空白，反而把字母 s 删了（稿纸按格计数、一镜到底按文字对齐都因此全错）。改含正则的源码用编辑工具；用脚本时写完 grep 一下实际落盘的内容。
 - **替身 / 克隆每帧同步原元素的行内样式时，别用行内样式藏原元素**（2026-11-22，版面 ↔ 听音空间一镜到底）：原元素设了 `visibility:hidden`，同步过去替身也全程不可见，用户看到的只是两幕之间一段黑。藏原元素用属性（`data-flyhide` + 样式表规则），同步只拷行内样式和类名。
@@ -96,6 +96,7 @@
     - 火绒数据目录里搜不到 Lyrae 安装器字样（它的日志可能加密）。
   - 还没试：真正的安装器从资源管理器双击、或由 Lyrae 自动更新拉起时的写入情况（可用 Process Monitor 抓）；换一台干净的机器或新建一个 Windows 账户，从 0.9.0 装起再更新，看是不是只有这台开发机这样。
   - 影响：只是开发机的系统「应用」列表里版本号不对，卸载入口仍指向正确的卸载程序。
+- **Edge 下载时提示「可能有危险」**（2026-12-08，朋友在干净的 Windows 上反馈）：只在 Edge 下载这一步报，点「…」→「仍要保留」就能留下；之后双击安装包，安装一路顺畅，没被 SmartScreen 或杀毒软件拦。原因是安装包没有代码签名、下载量又少，SmartScreen 对「没见过的文件」默认起疑。缓解办法是每个版本把安装包提交给微软复查误报（免费，几天出结果）；根治靠代码签名证书（要花钱，正式推广前再定）。
 - **安装器窗口截不到时用 PrintWindow**（2026-12-07）：computer-use 的授权要按进程名给（如 `lyrae-setup-0.9.0.exe`），而且 Windows 不让后台进程把窗口抢到前台。只想看页面的话，用 PowerShell 调 `user32!PrintWindow` 直接把安装器窗口画进位图，被挡住也能拍；看完在点「安装」前 `Stop-Process` 结束，不会写注册表和快捷方式。
 
 ### 歌词署名行过滤（2026-11-21，#233）
@@ -206,7 +207,7 @@
 
 ### QA 脚本的本机依赖（换机器必改）
 
-- `scripts/qa.cjs` 已改为经 `scripts/qa-env.cjs` 找依赖（后端整修 #B1）：可用环境变量 `NEBULA_QA_MODULES`（playwright-core / pngjs 所在的 node_modules）和 `NEBULA_CHROME`（Chrome 路径）覆盖，默认仍指向本机。**2026-11-29 发现默认路径（Codex 运行时的 `dependencies/node/node_modules`）已被清掉**，不设环境变量时 `pnpm qa` 直接报「QA 缺少 playwright-core」。#331 起按用户要求把两者装成了项目 devDependencies，`pnpm install` 后直接可跑，默认路径已从 `qa-env.cjs` 删除；`NEBULA_QA_MODULES` 仍可覆盖。`scripts/desktop-play-smoke.mjs` 是否同步未核对。outputs 目录已于 2026-11 改为相对路径 `../nebula-outputs`（与 `vite.config.ts` 的 `outDir` 保持一致，改一处须同步另两处）。
+- `scripts/qa.cjs` 已改为经 `scripts/qa-env.cjs` 找依赖（后端整修 #B1）：可用环境变量 `NEBULA_QA_MODULES`（playwright-core / pngjs 所在的 node_modules）和 `NEBULA_CHROME`（Chrome 路径）覆盖，默认仍指向本机。**2026-11-29 发现默认路径（Codex 运行时的 `dependencies/node/node_modules`）已被清掉**，不设环境变量时 `pnpm qa` 直接报「QA 缺少 playwright-core」。#331 起按用户要求把两者装成了项目 devDependencies，`pnpm install` 后直接可跑，默认路径已从 `qa-env.cjs` 删除；`NEBULA_QA_MODULES` 仍可覆盖。`scripts/desktop-play-smoke.mjs` 是否同步未核对。outputs 目录已于 2026-11 改为相对路径 `../lyrae-build/web`（与 `vite.config.ts` 的 `outDir` 保持一致，改一处须同步另两处）。
 
 ### 平台登录
 

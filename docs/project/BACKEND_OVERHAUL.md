@@ -299,7 +299,7 @@ pnpm install --frozen-lockfile
 $env:NEBULA_QA_MODULES='本机包含 playwright-core 和 pngjs 的 node_modules 目录'
 $env:NEBULA_CHROME='C:\Program Files\Google\Chrome\Application\chrome.exe'
 
-pnpm build                 # ../nebula-outputs/index.html
+pnpm build                 # ../lyrae-build/web/index.html
 pnpm qa:backend            # 自动重新 build:main
 pnpm qa
 pnpm qa:media

@@ -10,7 +10,7 @@ const { PNG } = qaRequire('pngjs');
 const { chromium } = qaRequire('playwright-core');
 
 const CHROME = chrome;
-const OUT_DIR = path.join(__dirname, '..', '..', 'nebula-outputs');
+const OUT_DIR = path.join(__dirname, '..', '..', 'lyrae-build', 'web');
 const HTML_PATH = path.join(OUT_DIR, 'index.html');
 
 function log(label, value) {

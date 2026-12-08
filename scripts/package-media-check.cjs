@@ -6,7 +6,7 @@
 //   E3  藏到后台继续播放：窗口隐藏（Win32 ShowWindow SW_HIDE，等价于 win.hide()）2 分钟以上，自动切歌由 <audio> 的 ended 事件驱动，
 //       切歌时刻和音频实际结束时刻相差 ≤ 2 秒；再显示回来，界面上的歌曲、进度、歌词对得上。最小化同样验一次。
 // 规矩：只用测试包（--test-user-data-dir 写进包里的目录）+ 启动再加 --user-data-dir 双保险；绝不碰 %APPDATA%\Lyrae；
-//       播放全用本地音频（lyrae-dist/test-audio，三段约 20 秒，ffmpeg 生成，缺了会自动生成）；不调任何平台的取播放地址接口
+//       播放全用本地音频（lyrae-build/dist/test-audio，三段约 20 秒，ffmpeg 生成，缺了会自动生成）；不调任何平台的取播放地址接口
 //       （歌词检查只查歌词，用 3 次搜索拿歌曲 id）。
 //   选项：--hide-seconds N（默认 130）、--min-seconds N（最小化时长，默认 70）、--no-hide（跳过 E3）
 const { spawn, execFileSync } = require('node:child_process');
@@ -19,7 +19,7 @@ const { qaRequire } = require('./qa-env.cjs');
 const { chromium } = qaRequire('playwright-core');
 
 const root = path.resolve(__dirname, '..');
-const distRoot = path.resolve(root, '..', 'lyrae-dist');
+const distRoot = path.resolve(root, '..', 'lyrae-build', 'dist');
 const audioDir = path.join(distRoot, 'test-audio');
 const argv = process.argv.slice(2).filter((a) => a !== '--');
 const optValue = (name, dflt) => {

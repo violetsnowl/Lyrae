@@ -7,7 +7,7 @@ const { buildSync } = require('esbuild');
 const { qaRequire, chrome } = require('./qa-env.cjs');
 const { chromium } = qaRequire('playwright-core');
 const root = path.resolve(__dirname, '..');
-const work = path.resolve(root, '../ui-playback-test');
+const work = path.resolve(root, '../lyrae-build/ui-playback-test');
 fs.mkdirSync(work, { recursive: true });
 // 只在测试副本暴露私有组件，生产源码没有新增导出或测试接口。
 const dock = path.join(root, 'src/components/AccountDock.tsx');

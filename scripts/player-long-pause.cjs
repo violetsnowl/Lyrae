@@ -3,7 +3,7 @@ const path = require('node:path');
 const http = require('node:http');
 const {qaRequire,chrome}=require('./qa-env.cjs');
 const {chromium}=qaRequire('playwright-core');
-const buildDir=path.resolve(__dirname,'../../nebula-outputs');
+const buildDir=path.resolve(__dirname,'../../lyrae-build/web');
 const output=path.resolve(__dirname,'../../long-pause-result.json');
 const rate=8000, duration=180, wav=Buffer.alloc(44+rate*duration*2);
 wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);

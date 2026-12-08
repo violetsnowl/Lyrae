@@ -51,7 +51,7 @@ git switch -c backend/playback-overhaul
 - 如果 `pnpm desktop` 报 Electron 没装好，执行 `node node_modules/electron/install.js`。
 
 **构建顺序（容易踩）**
-- `pnpm build` 的产物在仓库外的同级目录 `../nebula-outputs/`。`pnpm qa` 读的就是它，所以必须先 build 再 qa。
+- `pnpm build` 的产物在仓库外的同级目录 `../lyrae-build/web/`。`pnpm qa` 读的就是它，所以必须先 build 再 qa。
 - 改了 `src/main` 之后，必须先 `pnpm build:main`，Electron 和冒烟测试才会用上新代码（`pnpm build:desktop` 已经包含这一步）。
 
 **QA 脚本里写死了原机器的路径**

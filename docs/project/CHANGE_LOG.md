@@ -6,6 +6,19 @@
 
 ---
 
+## #424 — 2026-12-08 — 仓库外自动生成的目录收进同级 lyrae-build；删掉旧 nebula 目录
+
+- 目标：用户嫌 `E:\CUFE\vibecoding` 根目录文件夹太多，选了「清垃圾 + 合并目录」，并要求删掉旧 `nebula` 目录。
+- 改动点：
+  - 仓库外的四个自动生成目录收进同级的 `lyrae-build/`：`nebula-outputs` → `lyrae-build/web`（`pnpm build` 的产物，`pnpm qa` 读它），`lyrae-dist` → `lyrae-build/dist`（打包产物、暂存、测试包、测试音频），`electron-test` → `lyrae-build/electron-test`（`pnpm qa:electron` 的草稿区，结果文件也从根目录的 `electron-result.json` 挪成 `electron-test/result.json`），`ui-playback-test` → `lyrae-build/ui-playback-test`。
+  - 改了写死这些路径的地方：`vite.config.ts`，以及 `scripts/` 下的 `qa.cjs`、`desktop-play-smoke.mjs`、`media-regression.cjs`、`player-long-pause.cjs`、`electron-regression.cjs`、`ui-playback-regression.cjs`、`package-app.mjs`、`package-media-check.cjs`、`package-smoke.cjs`、`updater-regression.cjs`；文档 `PROJECT.md`、`NOTES.md`、`BACKEND_OVERHAUL.md`、`BACKEND_OVERHAUL_BRIEF.md`。`package-app.mjs` 仍可用 `LYRAE_DIST_DIR` 覆盖，CI 用的是 runner 临时目录，不受影响。
+  - 本机清理（不进仓库）：
+    - 旧 `nebula` 目录：依赖、构建产物和 `.git` 永久删除，其余移进回收站。删前核对过：没有 lyrae 缺的文件，8 个分支和标签都在 `E:\lyrae-backup\nebula-mirror-20261207.git`。还剩一个空文件夹，被别的进程当工作目录占着，释放后再删。
+    - `lyrae-dist` 里的旧东西：本地测更新用的三个测试版本（1.7 GB）、0.1.0 和 0.9.0 的旧安装包与解包目录、暂存目录、一份可能含登录副本的测试资料目录，都永久删除；手写的截图脚本、标题栏评审截图和旧官网草稿评审移进回收站。只留下 `test-audio`。
+  - `NOTES.md` 记下朋友反馈：Edge 下载时提示「可能有危险」，安装本身没被拦。
+- 验证：`pnpm build`（产物写到 `../lyrae-build/web/index.html`）、`pnpm qa`、`pnpm qa:backend` 全绿。`ui-playback-test` 在新位置重新生成。打包脚本只改了路径，没有在本机重新打包。
+- 遗留：根目录里还有一个被占用的空 `nebula` 文件夹。
+
 ## #423 — 2026-12-08 — update.lyrae.top 已从 Worker 换绑到 R2 桶，验证通过（纯文档）
 
 - 目标：完成 `infra/r2/README.md`「第一次切换」剩下的几步。用户让我在内置浏览器里代做；Cloudflare 由用户自己登录，我没碰账号密码。

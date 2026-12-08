@@ -6,7 +6,7 @@ export default defineConfig({
   plugins: [react(), viteSingleFile()],
   build: {
     target: 'esnext',
-    outDir: '../nebula-outputs',
+    outDir: '../lyrae-build/web',
     emptyOutDir: true,
   },
 });

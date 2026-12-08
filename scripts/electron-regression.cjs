@@ -1,7 +1,7 @@
 // 使用隔离 userData 和合成 WAV；不访问用户原账号或打开登录窗口。
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict');
 const {qaRequire}=require('./qa-env.cjs'),{_electron}=qaRequire('playwright-core');
-const root=path.resolve(__dirname,'..'),work=path.resolve(root,'../electron-test'),profile=path.join(work,'profile'),music=path.join(work,'music');
+const root=path.resolve(__dirname,'..'),work=path.resolve(root,'../lyrae-build/electron-test'),profile=path.join(work,'profile'),music=path.join(work,'music');
 fs.mkdirSync(profile,{recursive:true});fs.mkdirSync(music,{recursive:true});
 const rate=8000,wav=Buffer.alloc(44+rate*12*2);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(rate,24);wav.writeUInt32LE(rate*2,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
 fs.writeFileSync(path.join(music,'原生本地音频.wav'),wav);
@@ -22,6 +22,6 @@ fs.writeFileSync(launcher,`const e=require('electron');e.app.setPath('userData',
   assert.equal(cancelled.ok,true);assert.equal(cancelled.data.code,'CANCELLED');
   const isolated=await app.evaluate(({app,BrowserWindow})=>({userData:app.getPath('userData'),visible:BrowserWindow.getAllWindows().some(w=>w.isVisible()),version:process.versions.electron}));assert.equal(isolated.userData,profile);assert.equal(isolated.visible,false);
   const result={pass:true,electron:isolated.version,hidden:true,isolatedProfile:true,localImport:1,localDuration:12,realFilePlayback:true,seekPast8:true,ipcCancelled:true};
-  fs.writeFileSync(path.resolve(root,'../electron-result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
+  fs.writeFileSync(path.join(work,'result.json'),JSON.stringify(result,null,2));console.log(JSON.stringify(result));
  }finally{await app.close()}
 })().catch(e=>{console.error(e.message);process.exitCode=1});

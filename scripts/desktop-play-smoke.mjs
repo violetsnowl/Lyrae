@@ -1,7 +1,7 @@
 /* 桌面播放链路端到端模拟：
  * 用真实网易云适配器 + 真实 CDN 直链，注入 window.nebulaAPI，
  * 在无头 Chrome 中验证「导入 → 点击卡片 → <audio> 真实推进」。
- * 前置：pnpm build:main && pnpm build（浏览器产物到仓库同级 ../nebula-outputs/）
+ * 前置：pnpm build:main && pnpm build（浏览器产物到仓库同级 ../lyrae-build/web/）
  */
 import { createRequire } from 'node:module';
 import path from 'node:path';
@@ -15,7 +15,7 @@ const { qaRequire, chrome } = require('./qa-env.cjs');
 const { chromium } = qaRequire('playwright-core');
 
 const CHROME = chrome;
-const HTML = pathToFileURL(path.join(__dirname, '..', '..', 'nebula-outputs', 'index.html')).href;
+const HTML = pathToFileURL(path.join(__dirname, '..', '..', 'lyrae-build', 'web', 'index.html')).href;
 
 async function main() {
   const cookies = new CookieStore();

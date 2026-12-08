@@ -1,7 +1,7 @@
 /**
  * 打包脚本（Lyrae）：`node scripts/package-app.mjs --win | --mac | --linux`
  * 一般经 `pnpm package:win` 调用（先 build:desktop 出 dist/ 和 dist-main/）。
- * 测试包（本机验收整包更新用）：加 `--version <x.y.z> --test-user-data-dir <绝对路径>`，产物在 lyrae-dist/test-builds/<版本>/，
+ * 测试包（本机验收整包更新用）：加 `--version <x.y.z> --test-user-data-dir <绝对路径>`，产物在 lyrae-build/dist/test-builds/<版本>/，
  * 细节见 scripts/package-args.mjs。
  *
  * 为什么要暂存目录：仓库用 pnpm（符号链接式 node_modules），electron-builder 直接打会漏依赖、带进一堆开发依赖。
@@ -11,7 +11,7 @@
  *   3) 装完以后再改写暂存目录的 package.json（名字 / 版本 / main 等，保留 dependencies）；
  *   4) 拷运行时文件，位置与仓库相同（主进程按相对路径读）；
  *   5) 调 electron-builder。
- * 产物、暂存目录都在仓库外的同级目录 lyrae-dist/；下载缓存指到 E 盘（只在本脚本的进程里设，不改系统环境变量）。
+ * 产物、暂存目录都在仓库外的同级目录 lyrae-build/dist/；下载缓存指到 E 盘（只在本脚本的进程里设，不改系统环境变量）。
  */
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -22,7 +22,7 @@ import { assertTestFieldPolicy, buildStagedPackage, parsePackageArgs } from './p
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const distRoot = path.resolve(process.env.LYRAE_DIST_DIR || path.join(root, '..', 'lyrae-dist'));
+const distRoot = path.resolve(process.env.LYRAE_DIST_DIR || path.join(root, '..', 'lyrae-build', 'dist'));
 const staging = path.join(distRoot, 'staging');
 
 let args;
@@ -33,7 +33,7 @@ try {
   process.exit(2);
 }
 const { platform, version: versionOverride, testUserDataDir, testNativeShell } = args;
-// 测试包输出到 lyrae-dist/test-builds/<版本>/，不和正式产物混在一起
+// 测试包输出到 lyrae-build/dist/test-builds/<版本>/，不和正式产物混在一起
 const outputDir = testUserDataDir || testNativeShell ? path.join(distRoot, 'test-builds', versionOverride) : distRoot;
 
 // ---- 下载缓存放 E 盘（C 盘只出不进）。只在本进程里设，子进程（npm、electron-builder）继承 ----
@@ -174,7 +174,7 @@ if (testUserDataDir) {
   console.warn('='.repeat(72));
 }
 
-// 1) 清空并新建暂存目录（只动 lyrae-dist/staging，别处一概不碰）
+// 1) 清空并新建暂存目录（只动 lyrae-build/dist/staging，别处一概不碰）
 step(`清空暂存目录 ${staging}`);
 if (path.basename(staging) !== 'staging' || path.dirname(staging) !== distRoot) throw new Error('暂存目录路径异常');
 fs.rmSync(staging, { recursive: true, force: true });
