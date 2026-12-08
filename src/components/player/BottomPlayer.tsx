@@ -34,8 +34,10 @@ interface BottomPlayerProps {
   onOpenArtist: (artistName: string) => void;
   /** 提示「登录已过期」时点它去重新登录（#157） */
   onRelogin: (platform: string) => void;
-  /** 已登录的国内直接可播平台数（netease / qq / kugou / kuwo / bodian）：用于试听 / 无源时给出克制的多平台引导 */
+  /** 已登录、能直接出整曲的平台数（国内五家 + 自检通过的 Spotify）：用于试听 / 无源时给出克制的多平台引导 */
   loggedDirectCount?: number;
+  /** Spotify 已登录但自检确认不能直接播放：Spotify 歌单的歌转试听时，引导里说清原因 */
+  spotifyBlocked?: boolean;
   /** 点击引导提示时打开右侧「账号」平台列表 */
   onOpenAccounts?: () => void;
 }
@@ -52,10 +54,20 @@ export function playbackGuideOf(
   song: { source?: string; trial?: boolean; via?: { platform: string } } | null | undefined,
   loggedDirectCount: number,
   canOpenAccounts: boolean,
+  spotifyBlocked = false,
 ): { text: string; tip?: string; clickable: boolean } | null {
   if (!song || song.source === 'demo' || song.source === 'local') return null;
   const viaPlat = song.via?.platform || song.source || '';
   const viaLabel = viaPlat ? platformName(viaPlat) : '';
+  // Spotify 歌单里的歌、而这个 Spotify 账号不能直接播放（自检确认）：说清原因，并告诉用户连一个平台就能听完整的同一首
+  if (spotifyBlocked && song.source === 'spotify' && canOpenAccounts && loggedDirectCount === 0 && (song.trial || error)) {
+    if (error && lapsedPlatformOf(error, song.source)) return null;
+    return {
+      text: song.trial ? '试听片段 · Spotify 未开放此账号播放，连一个平台听完整版 ›' : '暂无整曲 · 连一个常用平台，Spotify 歌单就能完整播放 ›',
+      tip: '连接一个常用平台后，你 Spotify 歌单里的歌会按同一首从那里完整播放',
+      clickable: true,
+    };
+  }
   if (error) {
     if (lapsedPlatformOf(error, song.source)) return null;
     if (!canOpenAccounts || loggedDirectCount >= 2) return null;
@@ -126,6 +138,7 @@ export const BottomPlayer = memo(function BottomPlayer({
   onOpenArtist,
   onRelogin,
   loggedDirectCount = 0,
+  spotifyBlocked = false,
   onOpenAccounts,
 }: BottomPlayerProps) {
   const state = useAudioPlayer();
@@ -135,7 +148,7 @@ export const BottomPlayer = memo(function BottomPlayer({
     : { background: placeholderBg(state.song?.hue1, state.song?.hue2) };
   const timeText = `${formatTime(state.currentTime)} / ${formatTime(state.duration)}`;
   const lapsedPlat = lapsedPlatformOf(state.error, state.song?.source);
-  const guide = lapsedPlat ? null : playbackGuideOf(state.error, state.song, loggedDirectCount, !!onOpenAccounts);
+  const guide = lapsedPlat ? null : playbackGuideOf(state.error, state.song, loggedDirectCount, !!onOpenAccounts, spotifyBlocked);
   return (
     <div className={`bp-shell${state.loading ? ' is-loading' : ''}`}>
       <ProgressLine current={state.currentTime} duration={state.duration} disabled={!hasSong} playing={state.playing} />

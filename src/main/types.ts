@@ -216,6 +216,8 @@ export interface AccountInfo {
   vipType?: number;
   isVip?: boolean;
   isSvip?: boolean;
+  /** 目前只有 Spotify 给：能否在 Lyrae 里直接播放本平台音源（见 SpotifyDirectPlayStatus）。 */
+  directPlay?: 'ok' | 'refused' | 'free' | 'reauth' | 'unsupported' | 'unknown';
 }
 
 export interface ArtistRef {

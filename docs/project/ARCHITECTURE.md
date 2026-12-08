@@ -154,7 +154,7 @@ flowchart TD
 ```
 
 - **播放**（`SongResolver`，整条 ≤6 秒；Spotify 冷启动主源总预算放宽至 11 秒）：
-  - 本平台取链（`PRIMARY`）：网易云、QQ、酷狗、酷我、波点，加汽水（#212 车机协议，抖音扫码授权后出标准音质）与 Spotify（#426 `SpotifyAudioService`，懒加载 `@lox-audioserver/node-librespot` 0.5.1 取签名 CDN URL 与 AES-128 密钥，仅存主进程内存票据表，经 `AudioProxy` `/api/spotify-audio/<ticket>` 按 HTTP Range 边读边 AES-128-CTR 解密并跳过 167 字节 Ogg 头，零明文落盘，仅 Premium 账号有效；免费账号、旧授权缺 `streaming` scope 或无预编译平台自动回落兜底）。YouTube Music、Apple Music 永远直接走兜底。
+  - 本平台取链（`PRIMARY`）：网易云、QQ、酷狗、酷我、波点，加汽水（#212 车机协议，抖音扫码授权后出标准音质）与 Spotify（#426 `SpotifyAudioService`，懒加载 `@lox-audioserver/node-librespot` 0.5.1 取签名 CDN URL 与 AES-128 密钥，仅存主进程内存票据表，经 `AudioProxy` `/api/spotify-audio/<ticket>` 按 HTTP Range 边读边 AES-128-CTR 解密并跳过 167 字节 Ogg 头，零明文落盘，仅 Premium 账号有效；免费账号、旧授权缺 `streaming` scope 或无预编译平台自动回落兜底）。#428 起 Spotify 登录后自检：渲染进程 `useAccounts` 刷新到 `directPlay: 'unknown'` 时调 `nebula:login:direct-play`（`LoginAdapter.checkDirectPlay` → `SpotifyAudioService.checkDirectPlay`，单飞、结论存服务内、换号清空），结果 `ok / refused / free / reauth / unsupported / unknown` 回填 `AccountState.directPlay`；`lib/accounts.ts` 的 `directPlayableCount` / `spotifyDirectBlocked` 供账号面板与播放条引导共用（Spotify 只有 `ok` 才算能出声的平台）。YouTube Music、Apple Music 永远直接走兜底。
   - 兜底（`PLAYABLE` ∩ `createFallbackPriorityProvider` 的顺序）：网易云、QQ、酷狗、酷我（#207 匿名搜歌；#387 起取链要登录，游客不进兜底）、波点（#207，只在登录后；游客取不到整曲）。汽水不给别的平台兜底。各家**并行**，各取最多 2 个通过同一录音判定、按 `rank` 排好的候选，第一个拿到整首的胜出；某家搜索第一次空 / 超时会隔 min(250ms, 搜索预算/4) 再搜一次（#205）。登录会员的平台排前面（酷狗 #208 查 `get_union_vip`、酷我 #207、波点、汽水 #208 读会员字段）。例外：QQ 登录过期时不兜底，提示重新登录。
   - 取音频（探测、音频代理）用 `http.mediaHeaders(platform)`：汽水不带 Referer / Origin（#215：车机 CDN 见到 qishui.com 的 Referer 回 403），也不带汽水 PC Cookie；代理只放字节系音频 CDN 域名。
   - 酷狗歌单的歌名常是「歌手、歌手 - 歌名」，映射时去掉（#211，`stripKugouFileName`；歌单里约三分之一的歌）。

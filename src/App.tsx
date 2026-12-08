@@ -34,6 +34,7 @@ import { loadPlaybackSources, resolveTrackForPlay, selectPlaybackSource, selectQ
 import type { DesktopWallpaperItem, DesktopWallpaperSetResult } from './lib/playlist/ipcClient';
 import { preferredQuality } from './lib/preferences';
 import { useAccounts } from './hooks/accounts/useAccounts';
+import { directPlayableCount, spotifyDirectBlocked } from './lib/accounts';
 import { useLibrary } from './hooks/library/useLibrary';
 import { usePlaylist } from './hooks/playlist/usePlaylist';
 import { usePlaylistImport, type ImportCommit } from './hooks/playlistImport/usePlaylistImport';
@@ -554,10 +555,8 @@ export default function App() {
 
   /** 空状态「登录音乐平台」：打开右侧账号页、停在平台列表（第一次用，不替用户选平台）。 */
   const [accountListNonce, setAccountListNonce] = useState(0);
-  const loggedDirectCount = useMemo(
-    () => (['netease', 'qq', 'kugou', 'kuwo', 'bodian', 'spotify'] as const).filter((p) => accounts[p]?.loggedIn).length,
-    [accounts],
-  );
+  const loggedDirectCount = useMemo(() => directPlayableCount(accounts), [accounts]);
+  const spotifyBlocked = spotifyDirectBlocked(accounts.spotify);
 
   /** 空状态「登录音乐平台」/ 播放引导「连接更多平台」：打开右侧「账号」平台列表。 */
   const handleEmptyLogin = useCallback(() => {
@@ -895,6 +894,7 @@ export default function App() {
           onOpenArtist={openArtistByName}
           onRelogin={handleGoLogin}
           loggedDirectCount={loggedDirectCount}
+          spotifyBlocked={spotifyBlocked}
           onOpenAccounts={handleEmptyLogin}
         />
       </PlayerSurface>

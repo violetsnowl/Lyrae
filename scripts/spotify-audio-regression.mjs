@@ -1,4 +1,5 @@
-// Spotify 本平台解密流回归：AES-128-CTR 偏移/Range 解密、AudioProxy 端到端、免费/旧授权/无原生降级与 SongResolver 联动
+// Spotify 本平台解密流回归：AES-128-CTR 偏移/Range 解密、AudioProxy 端到端、免费/旧授权/无原生降级与 SongResolver 联动、
+// 拒发音频密钥（AesKey）与登录自检
 import assert from 'node:assert/strict';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
@@ -11,6 +12,7 @@ const require = createRequire(import.meta.url);
 const api = require('../dist-main/index.cjs');
 
 console.warn = () => {};
+console.info = () => {};
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nebula-spotify-audio-'));
 let n = 0;
 const test = (name, fn) =>
@@ -395,6 +397,114 @@ await test('免费账号 / 旧授权 / 无原生模块 / 单曲不可用 均优�
   const sources = await resolver2.listPlayableSources({ ...track, id: 'netease:1', platform: 'netease', sourceId: '1' });
   const spOpt = sources.find((s) => s.platform === 'spotify');
   assert.ok(spOpt && spOpt.tier === 'vip', '确认 Premium 的 Spotify 应出现在手动切换播放来源中');
+});
+
+await test('Spotify 拒发音频密钥（AesKey）：不重连硬撑、立刻交给兜底；登录自检给出 refused / ok / unknown', async () => {
+  // 1) 各家 librespot 实现的报法都归为账号级「拒发密钥」
+  for (const m of [
+    'audio key unavailable: Error { kind: Unavailable, error: AesKey }',
+    'error audio key 0 1',
+    'failed retrieving aes key with code 1',
+  ]) {
+    assert.equal(api.classifyLibrespotError(new Error(m)), 'key-refused', m);
+  }
+
+  const store = new api.CookieStore(path.join(dir, 'k.json'));
+  store.set('spotify', 'tok-family', 'ref-family', 'Spotify');
+  const track = {
+    id: 'spotify:1BxfuPKGuaTgP7aM0Bbdwr', title: 'Cruel Summer', artist: 'Taylor Swift', album: 'Lover', cover: '',
+    duration: 178, platform: 'spotify', sourceId: '1BxfuPKGuaTgP7aM0Bbdwr', originalUrl: '', fallbackUrl: '',
+  };
+
+  // 2) 自检：会话能建，但要密钥被拒 → refused；只建一次会话、只要一次密钥（不当网络抖动重连）
+  let connects = 0;
+  let resolves = 0;
+  const refusedSvc = new api.SpotifyAudioService({
+    cookies: store,
+    clientId: api.SPOTIFY_CLIENT_ID,
+    ensureAccessToken: async () => 'tok-family',
+    loadNative: () => ({
+      createSession: async () => {
+        connects++;
+        return {
+          resolveAudioFileAsync: async () => {
+            resolves++;
+            throw new Error('audio key unavailable: Error { kind: Unavailable, error: AesKey }');
+          },
+          close: () => {},
+        };
+      },
+    }),
+  });
+  assert.equal(refusedSvc.directPlayStatus(), 'unknown', '没自检过不下结论');
+  const [c1, c2] = await Promise.all([refusedSvc.checkDirectPlay(), refusedSvc.checkDirectPlay()]);
+  assert.equal(c1, 'refused');
+  assert.equal(c2, 'refused', '并发自检共用同一次');
+  assert.equal(connects, 1);
+  assert.equal(resolves, 1, '被拒后不换歌再试、不重连');
+  assert.equal(refusedSvc.canPlayDirect(), false);
+
+  // 3) 播放时立刻返回「不可播」，SongResolver 不再白等 Spotify 预算
+  const adRefused = new api.SpotifyAdapter(new api.HttpClient(store), store);
+  adRefused.setAudioService(refusedSvc);
+  const r = await adRefused.fetchSongUrl(track.sourceId, undefined, 'high');
+  assert.equal(r?.playable, false);
+  assert.equal(r?.code, 'RIGHTS_OR_UNAVAILABLE');
+  assert.equal(resolves, 1, '冷却期内播放不再去要密钥');
+  const netease = {
+    platform: 'netease',
+    searchSongs: async () => [{ ...track, id: 'netease:99', platform: 'netease', sourceId: '99' }],
+    fetchSongUrl: async () => ({ url: 'https://m7.music.126.net/ok.mp3', quality: 'exhigh', playable: true }),
+    fetchPlaylist: async () => { throw new Error('unused'); },
+    fetchLyric: async () => null,
+  };
+  const emptyAd = (p) => ({ platform: p, fetchPlaylist: async () => { throw new Error('unused'); }, fetchSongUrl: async () => null, fetchLyric: async () => null });
+  const resolver = new api.SongResolver(
+    { netease, qq: emptyAd('qq'), kugou: emptyAd('kugou'), kuwo: emptyAd('kuwo'), bodian: emptyAd('bodian'), qishui: emptyAd('qishui'), spotify: adRefused, ytmusic: emptyAd('ytmusic'), applemusic: emptyAd('applemusic') },
+    () => {},
+    async () => true,
+  );
+  const t0 = Date.now();
+  const res = await resolver.resolve(track, 'high');
+  assert.equal(res.platform, 'netease');
+  assert.ok(Date.now() - t0 < 2000, '拒发密钥的账号应立即交给兜底');
+
+  // 4) 退出 / 换号清空结论
+  refusedSvc.reset();
+  assert.equal(refusedSvc.directPlayStatus(), 'unknown');
+
+  // 5) 第一首在当前区域不可播 → 换下一首自检；拿到密钥即 ok（并标 Premium）
+  const tried = [];
+  const okSvc = new api.SpotifyAudioService({
+    cookies: store,
+    clientId: api.SPOTIFY_CLIENT_ID,
+    ensureAccessToken: async () => 'tok-premium',
+    loadNative: () => ({
+      createSession: async () => ({
+        resolveAudioFileAsync: async ({ uri }) => {
+          tried.push(uri);
+          if (tried.length === 1) throw new Error('track is unavailable');
+          return { cdnUrl: 'https://audio-fa.scdn.co/audio/x', keyHex: 'a'.repeat(32), format: 'OGG_VORBIS_160' };
+        },
+        close: () => {},
+      }),
+    }),
+  });
+  assert.equal(await okSvc.checkDirectPlay(), 'ok');
+  assert.equal(tried.length, 2);
+  assert.equal(tried[0], `spotify:track:${api.SPOTIFY_PROBE_TRACK_IDS[0]}`);
+  assert.equal(okSvc.isConfirmedPremium(), true);
+
+  // 6) 连不上（网络）→ unknown，不下错误结论；没有原生模块 → unsupported
+  const netSvc = new api.SpotifyAudioService({
+    cookies: store,
+    clientId: api.SPOTIFY_CLIENT_ID,
+    ensureAccessToken: async () => 'tok',
+    loadNative: () => ({ createSession: async () => { throw new Error('connection reset by peer'); } }),
+  });
+  assert.equal(await netSvc.checkDirectPlay(), 'unknown');
+  const noNative = new api.SpotifyAudioService({ cookies: store, clientId: api.SPOTIFY_CLIENT_ID, ensureAccessToken: async () => 'tok', loadNative: () => null });
+  assert.equal(await noNative.checkDirectPlay(), 'unsupported');
 });
 
 fs.rmSync(dir, { recursive: true, force: true });

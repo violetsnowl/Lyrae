@@ -27,6 +27,18 @@ const CDN_STREAM_TIMEOUT_MS = 30_000;
 const ENTRY_TTL_MS = 10 * 60_000;
 const FREE_TIER_COOLDOWN_MS = 30 * 60_000;
 const MAX_ENTRIES = 32;
+/**
+ * 登录后自检用的公开曲目（2026-12-08 经 open.spotify.com oEmbed 核对：Never Gonna Give You Up / Mr. Brightside / Shape of You）。
+ * 只向 Spotify 要一次音频密钥、不读音频；某首在当前区域不可播就换下一首。
+ */
+export const SPOTIFY_PROBE_TRACK_IDS = ['4uLU6hMCjMI75M1A2tKUQC', '3n3Ppam7vgaVa1iaRUc9Lp', '7qiZfU4dY1lWllzX7mPBI3'] as const;
+
+/**
+ * 这个账号能否在 Lyrae 里直接播放 Spotify 音源（给账号面板与播放引导）：
+ * ok 能（至少成功拿到过一次密钥）；refused Spotify 拒发音频密钥（账号级限制，多见于 2024 年底后注册与家庭 / Duo 共享账号，
+ * librespot 上游 #1649 未解）；free 免费账号；reauth 登录缺播放权限；unsupported 本机无原生模块；unknown 还没确认或暂时连不上。
+ */
+export type SpotifyDirectPlayStatus = 'ok' | 'refused' | 'free' | 'reauth' | 'unsupported' | 'unknown';
 
 export interface LibrespotResolveResult {
   cdnUrl: string;
@@ -51,6 +63,7 @@ export interface LibrespotModuleLike {
 export type SpotifyAudioErrorKind =
   | 'native-unavailable'
   | 'premium-required'
+  | 'key-refused'
   | 'reauth-required'
   | 'track-unavailable'
   | 'network';
@@ -207,6 +220,11 @@ export function classifyLibrespotError(err: unknown): SpotifyAudioErrorKind {
   if (msg.includes('premiumaccountrequired') || msg.includes('premium required') || msg.includes('not premium')) {
     return 'premium-required';
   }
+  // Spotify 拒发音频密钥：librespot 报 `audio key unavailable: Error { kind: Unavailable, error: AesKey }`，
+  // 其他实现报 `audio key 0 1` / `failed retrieving aes key`。会话能建、换哪首都一样，是账号级限制，重连无用。
+  if (msg.includes('audio key') || msg.includes('aeskey') || msg.includes('aes key')) {
+    return 'key-refused';
+  }
   if (
     msg.includes('track is unavailable') ||
     msg.includes('no audio files available') ||
@@ -319,9 +337,10 @@ export class SpotifyAudioService {
   private sessionConnecting: Promise<LibrespotSessionLike> | null = null;
   private sessionEpoch = 0;
   private entries = new Map<string, AudioTicketEntry>();
-  private tier: 'unknown' | 'premium' | 'free' = 'unknown';
+  private tier: 'unknown' | 'premium' | 'free' | 'refused' = 'unknown';
   private freeCheckedAt = 0;
   private needsReauth = false;
+  private checking: Promise<SpotifyDirectPlayStatus> | null = null;
   private readonly loadNative: () => LibrespotModuleLike | null;
   private readonly fetchFn: typeof fetch;
   private readonly deviceName: string;
@@ -336,8 +355,51 @@ export class SpotifyAudioService {
   canPlayDirect(): boolean {
     if (!this.opts.cookies.get('spotify')?.cookies) return false;
     if (this.nativeMod === null) return false;
-    if (this.tier === 'free' && Date.now() - this.freeCheckedAt < FREE_TIER_COOLDOWN_MS) return false;
+    if (this.blockedTier()) return false;
     return true;
+  }
+
+  /** 冷却期内的「免费账号 / 拒发密钥」判定：期间不再去连 Spotify，直接交给跨平台兜底。 */
+  private blockedTier(): 'free' | 'refused' | null {
+    if (this.tier !== 'free' && this.tier !== 'refused') return null;
+    return Date.now() - this.freeCheckedAt < FREE_TIER_COOLDOWN_MS ? this.tier : null;
+  }
+
+  /** 当前已知的直接播放能力（不触发网络）；还没确认过时为 unknown。 */
+  directPlayStatus(): SpotifyDirectPlayStatus {
+    if (!this.opts.cookies.get('spotify')?.cookies) return 'unknown';
+    if (this.nativeMod === null) return 'unsupported';
+    if (this.tier === 'premium') return 'ok';
+    const blocked = this.blockedTier();
+    if (blocked) return blocked;
+    if (this.needsReauth) return 'reauth';
+    return 'unknown';
+  }
+
+  /**
+   * 登录后自检（单飞）：建会话并向 Spotify 要一首公开曲目的音频密钥，不读音频。
+   * 结论缓存在本服务里（换号 / 退出时 reset 清空）；顺带把会话热好，第一首歌不用再等握手。
+   */
+  checkDirectPlay(): Promise<SpotifyDirectPlayStatus> {
+    const known = this.directPlayStatus();
+    if (known !== 'unknown' || !this.opts.cookies.get('spotify')?.cookies) return Promise.resolve(known);
+    if (this.checking) return this.checking;
+    if (!this.getNative()) return Promise.resolve(this.directPlayStatus());
+    const epoch = this.sessionEpoch;
+    const task = (async (): Promise<SpotifyDirectPlayStatus> => {
+      for (const id of SPOTIFY_PROBE_TRACK_IDS) {
+        const r = await this.resolveCdnAndKey(id, 160);
+        if (epoch !== this.sessionEpoch) return 'unknown';
+        if (r.ok || r.kind !== 'track-unavailable') break;
+      }
+      const status = this.directPlayStatus();
+      console.info(`[SpotifyAudio] 登录自检：${status}`);
+      return status;
+    })().finally(() => {
+      if (this.checking === task) this.checking = null;
+    });
+    this.checking = task;
+    return task;
   }
 
   /** 已核实为 Premium（至少成功建连/取钥一次）时返回 true，供账号卡与来源列表标 VIP。 */
@@ -365,6 +427,7 @@ export class SpotifyAudioService {
     this.tier = 'unknown';
     this.freeCheckedAt = 0;
     this.needsReauth = false;
+    this.checking = null;
     this.sessionConnecting = null;
     const s = this.session;
     this.session = null;
@@ -412,17 +475,26 @@ export class SpotifyAudioService {
     if (forceRefreshToken) this.dropSession(epoch);
 
     const connecting = (async () => {
+      const t0 = Date.now();
       const token = await this.opts.ensureAccessToken(forceRefreshToken);
       if (!token) throw new Error('unauthorized: missing spotify access token');
-      const sess = await raceTimeout(
-        mod.createSession({
-          accessToken: token,
-          clientId: this.opts.clientId,
-          deviceName: this.deviceName,
-        }),
-        SESSION_CONNECT_TIMEOUT_MS,
-        'Spotify 音频会话连接',
-      );
+      const tToken = Date.now() - t0;
+      let sess: LibrespotSessionLike;
+      try {
+        sess = await raceTimeout(
+          mod.createSession({
+            accessToken: token,
+            clientId: this.opts.clientId,
+            deviceName: this.deviceName,
+          }),
+          SESSION_CONNECT_TIMEOUT_MS,
+          'Spotify 音频会话连接',
+        );
+      } catch (err) {
+        console.warn(`[SpotifyAudio] 会话建立失败：令牌 ${tToken}ms，连接 ${Date.now() - t0 - tToken}ms，${err instanceof Error ? err.message.slice(0, 160) : String(err)}`);
+        throw err;
+      }
+      console.info(`[SpotifyAudio] 会话已建立：令牌 ${tToken}ms，连接 ${Date.now() - t0 - tToken}ms`);
       if (epoch !== this.sessionEpoch) {
         try {
           void Promise.resolve(sess.close()).catch(() => {});
@@ -454,14 +526,19 @@ export class SpotifyAudioService {
 
     while (true) {
       const epoch = this.sessionEpoch;
+      let step = '等待会话';
+      const t0 = Date.now();
       try {
         const sess = await this.ensureSession(refreshedToken, signal);
+        step = '解析音源';
+        const tSession = Date.now() - t0;
         const file = await raceTimeout(
           sess.resolveAudioFileAsync({ uri, bitrate }),
           RESOLVE_FILE_TIMEOUT_MS,
           'Spotify 音源解析',
           signal,
         );
+        console.info(`[SpotifyAudio] 音源已解析：等会话 ${tSession}ms，解析 ${Date.now() - t0 - tSession}ms，格式 ${file?.format ?? '?'}`);
         if (!file?.cdnUrl || !isAllowedCdnUrl(file.cdnUrl) || !/^[0-9a-fA-F]{32}$/.test(file.keyHex || '')) {
           return { ok: false, kind: 'track-unavailable', message: 'Spotify 返回的音频参数无效' };
         }
@@ -469,8 +546,12 @@ export class SpotifyAudioService {
         this.needsReauth = false;
         return { ok: true, file };
       } catch (err) {
-        if (signal?.aborted) return { ok: false, kind: 'network', message: '请求已取消' };
+        if (signal?.aborted) {
+          console.warn(`[SpotifyAudio] 取链被取消（播放超时预算用完）：卡在「${step}」${Date.now() - t0}ms`);
+          return { ok: false, kind: 'network', message: '请求已取消' };
+        }
         const msg = err instanceof Error ? err.message : String(err);
+        console.warn(`[SpotifyAudio] 「${step}」失败 ${Date.now() - t0}ms：${msg.slice(0, 160)}`);
         if (msg === 'native-unavailable') {
           return { ok: false, kind: 'native-unavailable', message: '当前系统不支持 Spotify 原生音频模块' };
         }
@@ -481,6 +562,13 @@ export class SpotifyAudioService {
           this.dropSession(epoch);
           console.warn('[SpotifyAudio] 当前账号为 Spotify 免费版，直出音频仅支持 Premium 会员，将回落其他平台');
           return { ok: false, kind, message: 'Spotify 直接播放仅支持 Premium 会员' };
+        }
+        if (kind === 'key-refused') {
+          // 账号级限制：会话本身是好的，不断开、不重试（以前当网络抖动重连，白白耗光播放预算）
+          this.tier = 'refused';
+          this.freeCheckedAt = Date.now();
+          console.warn('[SpotifyAudio] Spotify 拒绝向这个账号发放音频密钥，将由其他平台接力播放');
+          return { ok: false, kind, message: 'Spotify 未向这个账号开放第三方播放' };
         }
         if (kind === 'track-unavailable') {
           return { ok: false, kind, message: '该曲目在 Spotify 暂不可播' };
@@ -603,8 +691,12 @@ export class SpotifyAudioService {
     if (!this.opts.cookies.get('spotify')?.cookies) {
       return { ok: false, kind: 'reauth-required', message: '未登录 Spotify' };
     }
-    if (this.tier === 'free' && Date.now() - this.freeCheckedAt < FREE_TIER_COOLDOWN_MS) {
+    const blocked = this.blockedTier();
+    if (blocked === 'free') {
       return { ok: false, kind: 'premium-required', message: 'Spotify 直接播放仅支持 Premium 会员' };
+    }
+    if (blocked === 'refused') {
+      return { ok: false, kind: 'key-refused', message: 'Spotify 未向这个账号开放第三方播放' };
     }
     if (!this.getNative()) {
       return { ok: false, kind: 'native-unavailable', message: '当前系统不支持 Spotify 原生音频模块' };
@@ -616,10 +708,13 @@ export class SpotifyAudioService {
     if (!resolved.ok) return resolved;
 
     const { cdnUrl, keyHex, format } = resolved.file;
+    const tProbe = Date.now();
     const head = await this.probeEncryptedHead(cdnUrl, keyHex, format, signal);
     if (!head) {
+      console.warn(`[SpotifyAudio] 音频开头校验未通过（读 CDN ${Date.now() - tProbe}ms${signal?.aborted ? '，被播放超时取消' : ''}）`);
       return { ok: false, kind: 'network', message: 'Spotify 音频流校验未通过' };
     }
+    console.info(`[SpotifyAudio] 音频开头校验通过：读 CDN ${Date.now() - tProbe}ms`);
 
     const ticketId = randomBytes(16).toString('hex');
     const mime = spotifyMimeForFormat(format);

@@ -349,7 +349,7 @@ export class SpotifyAdapter implements PlatformAdapter {
     if (!id || !this.audioService) return null;
     const res = await this.audioService.resolveTrack(id, quality);
     if (!res.ok) {
-      if (res.kind === 'premium-required' || res.kind === 'reauth-required') {
+      if (res.kind === 'premium-required' || res.kind === 'key-refused' || res.kind === 'reauth-required') {
         return { url: '', playable: false, code: 'RIGHTS_OR_UNAVAILABLE', error: res.message };
       }
       return null;
@@ -673,7 +673,8 @@ export class SpotifyAdapter implements PlatformAdapter {
   async fetchMe(): Promise<{ id: string; nickname: string; avatarUrl?: string; premium: boolean } | 'expired' | null> {
     if (!this.cookies.get('spotify')?.cookies) return 'expired';
     try {
-      // 公开 /v1/me 对这个身份总是 429，改用 Spotify 自家 App 的账号查询；是否 Premium 这里读不到，按否处理。
+      // 公开 /v1/me 对这个身份总是 429，改用 Spotify 自家 App 的账号查询；是否 Premium 这里读不到，
+      // 只在真拿到过音频密钥后标 premium（界面另按 directPlay 显示，不把「没确认」说成「普通用户」）。
       const res = await this.query<any>('profileAttributes', {});
       const p = res?.data?.me?.profile;
       if (!p?.username && !p?.uri) return null;

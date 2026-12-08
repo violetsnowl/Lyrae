@@ -2,7 +2,7 @@
 import type { KeyboardEvent, ReactNode } from 'react';
 import QRCode from 'qrcode';
 import type { DesktopLoginPlatform } from '../lib/playlist/ipcClient';
-import type { AccountState } from '../lib/accounts';
+import { directPlayableCount, spotifyDirectBlocked, type AccountState } from '../lib/accounts';
 import type { BackgroundSetting } from '../lib/backgrounds';
 import type { CoverBgMode } from '../lib/backgrounds';
 import type { GlassTheme } from '../lib/glass';
@@ -404,8 +404,83 @@ function UpdateGroup({ version }: { version: string }) {
   );
 }
 
-function vipText(a: AccountState | undefined): string {
+function vipText(a: AccountState | undefined): string | null {
+  // Spotify 读不到会员等级（只能靠能否拿到音频密钥判断）：没确认时不说「普通用户」，按直接播放能力说实话
+  if (a?.platform === 'spotify') {
+    switch (a.directPlay) {
+      case 'ok':
+        return 'Premium';
+      case 'checking':
+        return '正在确认播放';
+      case 'refused':
+      case 'free':
+      case 'unsupported':
+        return '歌单与歌词';
+      default:
+        return null;
+    }
+  }
   return a?.isSvip ? 'SVIP' : a?.isVip ? 'VIP' : '普通用户';
+}
+
+/** 账号详情里「其他能直接出声的平台」按这个顺序列名字。 */
+const DIRECT_NAMES_ORDER = ['netease', 'qq', 'kugou', 'kuwo', 'bodian'] as const;
+
+/**
+ * Spotify 账号详情的播放说明（登录后自检的结论）。
+ * 不能直接播放时，先说清原因与姿态（Spotify 的限制、换播放器也一样），再给安全感（歌单歌词照常），
+ * 最后落到行动（连一个平台、听的仍是自己 Spotify 里的歌）。已连了别的平台就直接告诉他由谁接着放。
+ */
+function SpotifyPlayback({ account, otherDirect, onBack }: { account: AccountState; otherDirect: string[]; onBack?: () => void }) {
+  const s = account.directPlay;
+  if (s === 'ok') {
+    return <p className="rp-note">这个账号可以直接播放 Spotify 音源，最高 320k。个别在你所在地区受限的歌，会从你登录的其他平台接上。</p>;
+  }
+  if (s === 'checking') {
+    return (
+      <p className="rp-note" role="status">
+        正在确认这个账号能否在这里直接播放 Spotify……
+      </p>
+    );
+  }
+  if (s === 'reauth') {
+    return (
+      <p className="rp-note" role="status">
+        这次登录缺少播放权限。退出登录、重新授权一次，就能直接播放 Spotify 音源。
+      </p>
+    );
+  }
+  if (s !== 'refused' && s !== 'free' && s !== 'unsupported') {
+    return <p className="rp-note">暂时没连上 Spotify 的播放服务，播放时会再试；接不上时，由你登录的其他平台接着放。</p>;
+  }
+  const why =
+    s === 'free'
+      ? 'Spotify 只向 Premium 会员开放第三方播放。'
+      : s === 'unsupported'
+        ? '这台电脑的系统暂时不支持直接播放 Spotify（例如 Intel 芯片的 Mac）。'
+        : 'Spotify 没有向这个账号开放第三方播放。免费账号如此，部分 Premium 账号（较新注册的、家庭共享的）也会遇到，换其他播放器也一样。';
+  const tag = s === 'free' ? '需要 Premium' : s === 'unsupported' ? '本机不支持' : '未开放';
+  const names = otherDirect.join('、');
+  return (
+    <div className="rp-extra">
+      <div className="rp-extra-head">
+        直接播放<span>{tag}</span>
+      </div>
+      <p className="rp-note" role="status">
+        {why}
+      </p>
+      <p className="rp-note">
+        {names
+          ? `歌单、歌词和搜索都照常可用。播放时会从${names}找到同一首歌完整播放，你听的仍是自己 Spotify 里的歌单。`
+          : '歌单、歌词和搜索都照常可用。再连一个常用的国内平台，就会从那里找到同一首歌完整播放，你听的仍是自己 Spotify 里的歌单。'}
+      </p>
+      {!names && onBack && (
+        <button type="button" className="btn sec full" onClick={onBack}>
+          连接其他平台
+        </button>
+      )}
+    </div>
+  );
 }
 
 /** 登录失效时列表里的一句话（#157）：过期 / 票据缺失都要重新登录，用户只需要知道这一点。 */
@@ -637,7 +712,7 @@ function SpotifyLogin({ onSuccess }: { onSuccess: () => void }) {
       <button type="button" className="btn primary full" onClick={start}>
         在浏览器中授权
       </button>
-      <p className="rp-note">Spotify Premium 账号支持本平台直接播放（最高 320k）；免费账号仍可同步歌单与歌词，并由你已登录的其他平台自动接力。</p>
+      <p className="rp-note">登录后会确认一次这个账号能否在这里直接播放 Spotify 音源（Premium 账号通常可以，最高 320k）。不能也没关系：歌单、歌词和搜索照常可用，歌由你连接的其他平台接着放。</p>
     </div>
   );
 }
@@ -1261,11 +1336,17 @@ function AccountDetail({
   info,
   account,
   onRefresh,
+  otherDirect = [],
+  onBack,
 }: {
   platform: string;
   info: DesktopLoginPlatform | undefined;
   account: AccountState | undefined;
   onRefresh: (platform: string) => void;
+  /** 已登录的其他能直接出声的平台名（Spotify 不能直接播放时告诉用户由谁接着放） */
+  otherDirect?: string[];
+  /** 回到账号列表（「连接其他平台」） */
+  onBack?: () => void;
 }) {
   const meta = platformMeta(platform);
   if (account?.loggedIn) {
@@ -1277,7 +1358,9 @@ function AccountDetail({
         </span>
         <h3>{nick}</h3>
         <div className="rp-acct-meta">
-          {meta.name} · {vipText(account)} · 歌单 {account.playlists.length} 个
+          {[meta.name, platform === 'spotify' && account.directPlay !== 'ok' ? null : vipText(account), `歌单 ${account.playlists.length} 个`]
+            .filter(Boolean)
+            .join(' · ')}
         </div>
         {/* 只给 Apple Music 显示（没有订阅时说明原因）；其他平台后端的失败消息不一定是写给用户看的中文，暂不放出来 */}
         {platform === 'applemusic' && account.playlistError && (
@@ -1285,15 +1368,14 @@ function AccountDetail({
             {account.playlistError}
           </p>
         )}
-        {(platform === 'spotify' || platform === 'ytmusic' || platform === 'applemusic') && (
+        {(platform === 'ytmusic' || platform === 'applemusic') && (
           <p className="rp-note">
             {platform === 'applemusic'
               ? '音频受 DRM 保护，当前由你已登录的其他平台按同一录音接力出声；多连一两个常用平台，曲库会更完整。'
-              : platform === 'spotify'
-                ? 'Premium 账号会优先直接播放本平台音源（最高 320k）；若较早版本登录过且未直接出声，退出后重新授权一次即可。免费账号或区域受限曲目会自动借其他已登录平台接力。'
-                : '歌单、搜索与推荐已就绪；多连一两个你手头有的音乐平台，遇到版权差异时会自动接上整曲与逐字歌词。'}
+              : '歌单、搜索与推荐已就绪；多连一两个你手头有的音乐平台，遇到版权差异时会自动接上整曲与逐字歌词。'}
           </p>
         )}
+        {platform === 'spotify' && <SpotifyPlayback account={account} otherDirect={otherDirect} onBack={onBack} />}
         <div className="group">
           <RefreshRow loading={account.loading} onRefresh={() => onRefresh(platform)} />
         </div>
@@ -1984,11 +2066,13 @@ export const AccountDock = memo(function AccountDock({
   const lsSettings = useListenSpaceSettings();
   const stageLab = useSpaceLab();
   const loggedCount = DOCK_PLATFORM_ORDER.filter((p) => accounts[p]?.loggedIn).length;
-  const loggedDirectCount = (['netease', 'qq', 'kugou', 'kuwo', 'bodian', 'spotify'] as const).filter((p) => accounts[p]?.loggedIn).length;
+  const loggedDirectCount = directPlayableCount(accounts);
   const accountsHint =
     loggedCount === 0
       ? '登录后，歌单会自动出现在左侧「歌单」里；多连几个常用平台，版权、音质与逐字歌词会互相补全。'
-      : loggedDirectCount === 0
+      : loggedDirectCount === 0 && spotifyDirectBlocked(accounts.spotify)
+        ? 'Spotify 的歌单和歌词已就绪。再连一个常用的国内平台，歌单里的歌就能按同一首从那里完整播放。'
+        : loggedDirectCount === 0
         ? '当前已连平台主要用于同步歌单。再连一两个你常用的国内平台，软件会自动按同一录音接上整曲、无损音质与逐字歌词。'
         : loggedDirectCount === 1
           ? '再连一两个手头有的平台，遇到单家没版权或仅限试听的歌时，会自动借其他平台接上整曲与逐字歌词。'
@@ -2054,8 +2138,10 @@ export const AccountDock = memo(function AccountDock({
                   {meta.name}
                   <small className="rp-status">
                     <i className={`rp-dot${on ? ' on' : lapsed ? ' is-warn' : ''}`} />
-                    {on ? `${nick} · ${vipText(acc)}` : (lapsed ?? reason ?? '未登录')}
+                    {on ? (p === 'spotify' ? nick : `${nick} · ${vipText(acc)}`) : (lapsed ?? reason ?? '未登录')}
                   </small>
+                  {/* Spotify 的能力说明比会员档长、邮箱昵称又长，固定另起一行，不在半截折行 */}
+                  {on && p === 'spotify' && vipText(acc) && <small className="rp-sub">{vipText(acc)}</small>}
                 </span>
                 {on && (
                   <span className="rp-av">
@@ -2082,6 +2168,8 @@ export const AccountDock = memo(function AccountDock({
             info={platforms.find((x) => x.platform === detailPf)}
             account={accounts[detailPf]}
             onRefresh={onRefreshAccount}
+            otherDirect={DIRECT_NAMES_ORDER.filter((p) => p !== detailPf && accounts[p]?.loggedIn).map((p) => platformMeta(p).name)}
+            onBack={closeDetail}
           />
         </div>
       )}

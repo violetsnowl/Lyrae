@@ -33,6 +33,8 @@ export function useAccounts() {
         if (pl.ok) playlists = pl.data;
         else playlistError = pl.error;
       }
+      const known = data?.directPlay;
+      const needCheck = loggedIn && known === 'unknown' && !!api.loginDirectPlay;
       setAccounts((prev) => ({
         ...prev,
         [platform]: {
@@ -43,11 +45,22 @@ export function useAccounts() {
           isVip: acc.ok ? acc.data?.isVip : undefined,
           isSvip: acc.ok ? acc.data?.isSvip : undefined,
           auth,
+          directPlay: needCheck ? 'checking' : known,
           playlists,
           playlistError,
           loading: false,
         },
       }));
+      // Spotify 登录后自检（后台跑，不挡歌单）：能不能直接播放，结果回填到账号上
+      if (needCheck) {
+        const r = await api.loginDirectPlay!(platform).catch(() => null);
+        const status = r?.ok ? r.data : null;
+        setAccounts((prev) => {
+          const cur = prev[platform];
+          if (!cur?.loggedIn || cur.directPlay !== 'checking') return prev;
+          return { ...prev, [platform]: { ...cur, directPlay: status ?? 'unknown', isVip: status === 'ok' ? true : cur.isVip } };
+        });
+      }
     } catch {
       setAccounts((prev) => ({
         ...prev,

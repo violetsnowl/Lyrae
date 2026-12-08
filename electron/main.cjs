@@ -882,7 +882,8 @@ app.whenReady().then(async () => {
   });
   const resolver = new SongResolver(
     adapters,
-    (m) => console.warn("[SongResolver]"),
+    // 只含平台、各阶段耗时与结果码（不含歌名、账号、地址），写文件前还会经 logger 脱敏
+    (m) => console.warn('[SongResolver]', m),
     (url, platform, signal) => {
       if (platform === 'spotify' && url.startsWith(SPOTIFY_STREAM_PREFIX)) {
         return Promise.resolve(spotifyAudio.hasValidTicket(url));
@@ -1047,9 +1048,11 @@ app.whenReady().then(async () => {
         const me = await adapters.spotify.fetchMe();
         if (me === 'expired') return { loggedIn: false, authStatus: 'expired', error: 'Spotify 登录已过期，请重新授权' };
         if (!me) return { loggedIn: true, authStatus: 'unknown', userId: 'spotify', nickname: 'Spotify 用户' };
-        return { loggedIn: true, authStatus: 'valid', userId: me.id, nickname: me.nickname, avatarUrl: me.avatarUrl, isVip: me.premium, isSvip: false };
+        return { loggedIn: true, authStatus: 'valid', userId: me.id, nickname: me.nickname, avatarUrl: me.avatarUrl, isVip: me.premium, isSvip: false, directPlay: spotifyAudio.directPlayStatus() };
       },
       getMyPlaylists: () => adapters.spotify.getMyPlaylists(),
+      // 登录后自检（像 Folia 一样）：能不能直接播放 Spotify 音源，结果给账号面板与播放引导
+      checkDirectPlay: () => spotifyAudio.checkDirectPlay(),
     },
   };
   // 多平台 VIP 路由：按已登录账号的 SVIP/VIP 状态决定音源兜底顺序（汽水仅作歌单来源）

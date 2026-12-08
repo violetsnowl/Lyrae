@@ -33,6 +33,12 @@
   gap: 6px;
 }
 
+/* 账号名下面单独一行的能力说明（Spotify「歌单与歌词」等）：和上一行的账号名左对齐（6px 圆点 + 6px 间距） */
+.sd-panel .lbl small.rp-sub {
+  margin-top: 0;
+  padding-left: 12px;
+}
+
 .sd-panel .rp-dot {
   width: 6px;
   height: 6px;

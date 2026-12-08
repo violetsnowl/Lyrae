@@ -107,7 +107,15 @@ export interface DesktopAccountInfo {
   vipType?: number;
   isVip?: boolean;
   isSvip?: boolean;
+  /** 目前只有 Spotify 给：能否在 Lyrae 里直接播放本平台音源。 */
+  directPlay?: DirectPlayStatus;
 }
+
+/**
+ * 直接播放能力（Spotify 登录后自检）：ok 能；refused Spotify 拒发音频密钥（账号级限制）；free 免费账号；
+ * reauth 登录缺播放权限；unsupported 本机不支持；unknown 还没确认或暂时连不上。
+ */
+export type DirectPlayStatus = 'ok' | 'refused' | 'free' | 'reauth' | 'unsupported' | 'unknown';
 
 export interface DesktopWallpaperItem {
   id: string;
@@ -334,6 +342,8 @@ export interface DesktopApi {
   loginQrFor: (platform: string) => IpcResult<{ unikey: string; payload: string; imageDataUrl?: string; userCode?: string; verificationUrl?: string; expiresIn?: number; interval?: number }>;
   loginPollFor: (platform: string, unikey: string) => IpcResult<{ ok: boolean; message: string; final?: boolean }>;
   loginAccount: (platform: string) => IpcResult<DesktopAccountInfo | null>;
+  /** 登录后自检直接播放能力（只有 Spotify 有；其他平台返回 null）。可能要几秒到十几秒。 */
+  loginDirectPlay?: (platform: string) => IpcResult<DirectPlayStatus | null>;
   loginPlaylists: (platform: string) => IpcResult<DesktopPlaylistSummary[]>;
   importPlaylistId: (platform: string, id: string) => IpcResult<DesktopPlaylistResult>;
   spotifyLoginStart: () => IpcResult<boolean>;

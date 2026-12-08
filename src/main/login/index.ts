@@ -10,8 +10,13 @@ export interface LoginAdapter {
   pollLogin?: (unikey: string) => Promise<{ ok: boolean; message: string; final?: boolean }>;
   getAccount?: () => Promise<AccountInfo | null>;
   getMyPlaylists?: () => Promise<PlaylistSummary[]>;
+  /** 登录后自检能否直接播放本平台音源（目前只有 Spotify：Spotify 可能拒发音频密钥）。 */
+  checkDirectPlay?: () => Promise<DirectPlayStatus>;
   unavailableReason?: string;
 }
+
+/** 见 SpotifyDirectPlayStatus（services/spotifyAudio.ts）。 */
+export type DirectPlayStatus = 'ok' | 'refused' | 'free' | 'reauth' | 'unsupported' | 'unknown';
 
 export { NeteaseLogin } from './neteaseLogin';
 export { KugouLogin } from './kugouLogin';

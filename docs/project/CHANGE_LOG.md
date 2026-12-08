@@ -6,6 +6,19 @@
 
 ---
 
+## #428 — 2026-12-08 — Spotify 登录后自检能否直接播放，被拒发密钥时立刻转兜底并如实引导；恢复取链日志；查明汽水车机不再给音源
+
+- 目标：朋友用家庭共享 Premium 号在 0.9.2 里只能听到试听。用户借来这个号在本机独立资料目录里复现，日志显示 Spotify 会话 3–6 秒能建好，但每首要音频密钥都被拒（`audio key unavailable … AesKey`），代码当网络抖动断开重连，把 7 秒主源预算耗光后退成网易云游客试听。Folia 用同号登录后自检给出同样结论。用户定：照 Folia 在登录后测一次，结论如实告诉用户，并结合 #425 的引导让用户明白「Spotify 照样提供歌单和歌词，连一个平台就能按同一首完整播放」。
+- 改动点：
+  - **后端**：`classifyLibrespotError` 新增 `key-refused`（`audio key` / `AesKey` / `aes key` 三种报法）；被拒即记 30 分钟、不断开会话、不重试，播放立刻返回不可播交给兜底。`SpotifyAudioService.checkDirectPlay()` 单飞自检：建会话后对三首公开曲目（`SPOTIFY_PROBE_TRACK_IDS`，已用 oEmbed 核对）轮流要一次密钥、不读音频，某首区域不可播换下一首；`directPlayStatus()` 给出 `ok / refused / free / reauth / unsupported / unknown`，换号 / 退出清空。顺带把会话热好，能出声的号第一首不再等握手。新 IPC `nebula:login:direct-play`（`LoginAdapter.checkDirectPlay`），Spotify 账号信息带 `directPlay`。
+  - **诊断日志**：Spotify 分步记时（等会话 / 解析音源 / 读 CDN 校验开头，被播放预算取消时写卡在哪一步）；恢复 `SongResolver` 取链日志内容（#146 只留了标题；那段只有平台、阶段耗时与结果码）；汽水车机取链失败码写进日志。
+  - **前端**：`useAccounts` 刷新到 `directPlay: 'unknown'` 时后台调自检并回填（不挡歌单）；`lib/accounts.ts` 新增 `directPlayableCount` / `spotifyDirectBlocked`，账号面板、App、播放条共用，Spotify 只有自检 `ok` 才算能出声的平台。账号列表 Spotify 行不再写「普通用户」（读不到会员档），按能力在账号名下另起一行写「Premium / 正在确认播放 / 歌单与歌词」（用户要求固定第二行，`.rp-sub`）。Spotify 账号详情改为 `SpotifyPlayback`：不能直接播放时一块「直接播放 · 未开放 / 需要 Premium / 本机不支持」，按原因 → 歌单歌词照常 → 连一个平台、听的仍是自己 Spotify 歌单讲三句；已连了国内平台就直接说由谁接着放，没有才给「连接其他平台」按钮。登录页说明、账号列表底部提示、播放条试听引导（Spotify 歌单的歌转试听时「试听片段 · Spotify 未开放此账号播放，连一个平台听完整版 ›」）同步。
+  - **回归**：`spotify-audio-regression.mjs` 新增一组（6/6）：三种报法归类、自检单飞且被拒只要一次密钥、冷却期播放不再要密钥且 `SongResolver` 2 秒内转兜底、reset 清空、首首不可播换下一首得 ok、连不上得 unknown、无原生模块得 unsupported。
+  - **汽水（只查不改）**：用户单登汽水（非会员、已车机授权）时每首都转兜底。草稿目录副本实测：车机 `/media/mget/` 对新授权号、用户真实授权副本（已过期 5 天）、随机设备匿名三种身份都不返回 `player_info`，免费歌（`playable_condition: 1 == 1`）也一样，`risk_result` 均为 2；参考实现 qishui-music-api 请求一致，签名读回 28001003。不是会员拦截，也不是授权覆盖不全，是汽水这条路目前整体不出音源，原因待查。写进 NOTES 与 PLATFORM_MATRIX。
+  - 文档：`PLATFORM_MATRIX.md`（Spotify / 汽水本平台取链）、`NOTES.md`（新一节）、`ARCHITECTURE.md`（自检链路）。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm qa:backend`、`pnpm check:arch`、`pnpm build:desktop` 全绿；用户在独立资料目录里用借来的号看过账号面板新文案（据此要求标签另起一行）。
+- 遗留与风险：#426 仍没有能出声的真实 Premium 号验收；自检每次启动对已登录 Spotify 的用户连一次 Spotify 并要一次密钥；汽水车机出声待查；用户真实资料里的汽水车机授权已过期 5 天（重新扫码也解决不了上面的问题）。
+
 ## #427 — 2026-12-08 — 发布 0.9.2：Spotify 本平台出声与试听修复；安装包冒烟跟上 node-librespot 白名单
 
 - 目标：用户定直接发 0.9.2 预发布（#425、#426 未先做开发版真机验收），同时第一次完整跑通「推标签 → CI 三平台打包 → 自动上传 R2 → 客户端从 R2 更新」。

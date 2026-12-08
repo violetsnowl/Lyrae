@@ -60,6 +60,7 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   loginQrFor: (platform) => ipcRenderer.invoke('nebula:login:qr-platform', { platform }),
   loginPollFor: (platform, unikey) => ipcRenderer.invoke('nebula:login:poll-platform', { platform, unikey }),
   loginAccount: (platform) => ipcRenderer.invoke('nebula:login:account', { platform }),
+  loginDirectPlay: (platform) => ipcRenderer.invoke('nebula:login:direct-play', { platform }),
   loginPlaylists: (platform) => ipcRenderer.invoke('nebula:login:playlists', { platform }),
   importPlaylistId: (platform, id) => ipcRenderer.invoke('nebula:import-playlist-id', { platform, id }),
   recommendEnabled: () => ipcRenderer.invoke('nebula:recommend:enabled'),

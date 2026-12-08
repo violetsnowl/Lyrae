@@ -342,6 +342,11 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     if (!a?.getAccount) return null;
     return a.getAccount();
   });
+  safe('nebula:login:direct-play', async ({ platform }: { platform: string }) => {
+    const a = deps.loginAdapters[platform];
+    if (!a?.checkDirectPlay) return null;
+    return a.checkDirectPlay();
+  });
   safe('nebula:login:playlists', async ({ platform }: { platform: string }) => {
     const a = deps.loginAdapters[platform];
     if (!a?.getMyPlaylists) return [];

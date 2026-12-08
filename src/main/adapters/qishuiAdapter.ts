@@ -213,6 +213,9 @@ export class QishuiAdapter implements PlatformAdapter {
     // 没有票据或取不到都返回 null，落回下面的 PC 接口（没有 PC 登录时直接失败，由 SongResolver 走跨平台兜底）。
     const car = await this.car.fetchCarSongUrl(songId, quality);
     if (car) return car;
+    // 失败原因只有安全的错误码（不含地址、令牌），写进日志方便排查（例：not-playable = 汽水没给播放信息）
+    const why = this.car.lastFailure;
+    if (why && why.code !== 'auth-required') console.warn(`[QishuiCar] 取链失败：${why.code}${why.stage ? ` @${why.stage}` : ''}${why.upstreamCode ? ` (${why.upstreamCode})` : ''}`);
     // #212：取不到就直接交给跨平台兜底。下面的网页 / PC 接口按出口 IP 风控（#66），从来没接进播放，不再试，免得拖慢兜底
     if (songId) return null;
 

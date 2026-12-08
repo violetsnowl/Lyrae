@@ -2,6 +2,12 @@
 
 ## 已知坑（遇事优先查这里）
 
+- **海外 / 车机出声真机实测（2026-12-08，#428）**：
+  - **Spotify 拒发音频密钥（`audio key unavailable … AesKey`）是账号级限制**：会话 3–6 秒能建好，但每首要密钥都被拒；librespot 上游 #1649 未解，社区报告多见于 2024 年底后注册与家庭 / Duo 共享账号，Folia 用同一个号登录后自检给出同样结论。别再当网络抖动重连（以前就是这样把 7 秒主源预算耗光，才退成网易云游客试听）。现在登录后自检一次（`SpotifyAudioService.checkDirectPlay`，三首公开曲目轮流要一次密钥、不读音频），`refused` 记 30 分钟、播放立刻转兜底。**#426 至今没有用任何能出声的真实 Premium 号验收过**。
+  - **汽水车机 `/media/mget/` 现在对所有曲目都不返回 `player_info`**：新授权号、用户真实授权副本、随机设备匿名三种身份，连 `commerce_info.playable_condition` 为 `1 == 1` 的免费歌都没有，`risk_info.risk_result` 均为 2；参考实现 qishui-music-api 的请求（公共令牌读、同样 body）与我们一致，签名读对这个接口回 28001003。11-29 验收时还能出声，原因待查（服务端改动或按出口 IP 风控都有可能）。会员歌另有 `playable_condition: membership_type == 'svip'`。#428 起车机取链失败码写进日志（`[QishuiCar] 取链失败：not-playable`）。
+  - **取链日志以前被 #146 整段去掉了内容**（只剩 `[SongResolver]` 标题），#428 恢复：那段 JSON 只有平台、各阶段耗时与结果码，不含歌名、账号、地址。排查播放问题先看它：`fetch / spotify / TIMEOUT` 是主源超时，`availability / <平台> / NO_SOURCE` 是平台没给音源。
+  - **开发版用独立资料目录测试**：`pnpm exec electron . --user-data-dir=<仓库外目录>`。别用 `pnpm desktop -- --user-data-dir=…`：pnpm 会把 `--` 原样传给 Electron，开关被当成普通参数，照样读真实资料（启动行的 `userData=` 可核对）。
+
 - **后端清算踩坑沉淀（2026-11-28，#321–#325）**：
   - **Spotify 公开 Web API（`/v1/search`、`/v1/albums`）对桌面客户端令牌恒 429**：不止 `/v1/me`，搜歌和搜专辑同样 429；所有搜索、专辑与歌手总览现已迁至 `api-partner.spotify.com/pathfinder/v2/query`（`QUERY_HASH` 在 `spotifyAdapter.ts`）。若未来 Spotify 轮换某个 hash，从 `open.spotify.com` 首页和 `xpui-routes-search.*.js` 提取新 hash 更新即可。
   - **Spotify 原生出声（`#426`，`@lox-audioserver/node-librespot` 0.5.1）**：① 0.5.1 含 `win32-x64-msvc`、`darwin-arm64`、`linux-x64-gnu`、`linux-arm64-gnu` 预编译，**无 `darwin-x64`**（Intel Mac 自动回落兜底）；② 安装/打包必须设 `LOX_LIBRESPOT_SKIP_BUILD=1`（`pnpm-workspace.yaml` 已置 `allowBuilds: false`），避免无预编译架构触发 Rust 编译；③ `package-app.mjs` 只保留目标平台 prebuild 并放行 `isAllowedNativeAddon()` 白名单，`asarUnpack` 必须包含 `node_modules/@lox-audioserver/node-librespot/**`；④ 旧登录用户缺 `streaming` scope 时需退出 Spotify 重授权一次；⑤ `librespot` 连 Access Point 走直连 TCP（不走 HTTP 系统代理，但 TUN 正常），音频 CDN 走标准 fetch。
