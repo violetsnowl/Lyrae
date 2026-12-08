@@ -140,6 +140,10 @@ jobs:
     needs: [preflight, package]
     if: startsWith(github.ref, 'refs/tags/v') && github.event_name == 'push'
     runs-on: ubuntu-latest
+    # 和「Sync release to R2」共用一把锁：两边都会改桶里的 latest*，不能同时跑
+    concurrency:
+      group: r2-upload
+      cancel-in-progress: false
     permissions:
       contents: write
     steps:
@@ -190,3 +194,19 @@ jobs:
             --title "Lyrae ${{ needs.preflight.outputs.version }}" \
             --notes-file "${{ runner.temp }}/release-notes.md" \
             "${EXTRA_ARGS[@]}"
+
+      # update.lyrae.top 直接绑 R2 桶。先传安装包和 .blockmap，最后才传 latest*.yml 与 latest.json：
+      # 清单一换客户端就去下新包，包没到位先换清单会 404。顺序与缓存头由脚本保证（见 scripts/r2-upload.mjs）。
+      # 这一步失败时 GitHub Release 已经建好、桶里清单仍是上一版；修好后手动跑「Sync release to R2」重传本标签。
+      - name: 上传到 Cloudflare R2（先安装包，最后清单）
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          aws --version
+          node scripts/r2-upload.mjs \
+            --version "${{ needs.preflight.outputs.version }}" \
+            --dir "${{ runner.temp }}/all-assets"

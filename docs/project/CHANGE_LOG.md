@@ -6,6 +6,22 @@
 
 ---
 
+## #419 — 2026-12-08 — 下载源换成 Cloudflare R2：发布时先传安装包、最后传清单
+
+- 目标：用户开通了 R2 免费额度并配好仓库 Secrets（`R2_ENDPOINT`、`R2_BUCKET`、`R2_ACCESS_KEY_ID`、`R2_SECRET_ACCESS_KEY`），准备让 `update.lyrae.top` 直接绑 R2 桶，替换 `lyrae-update-worker` 的 302 转发。本条只改仓库这一侧：CI 自动往桶里传文件，并写好换域名的操作手册。
+- 改动点：
+  - 新增 `scripts/r2-upload.mjs`：排好上传顺序再逐个调用 `aws s3 cp --endpoint-url "$R2_ENDPOINT"`。先传本版安装包和 `.blockmap`（`public, max-age=31536000, immutable`），再传 `latest*.yml`，最后传 `latest.json`（都是 `public, max-age=300`，`latest.json` 另带 `application/json; charset=utf-8`）。任何一个失败立即退出，所以失败时桶里的清单仍是上一版。只认本版本的安装包、`latest*.yml`、`latest.json`，混进别的版本或认不出的文件就报错；`--no-manifests` 只传包不碰清单；`--dry-run` 只打印命令。区域填 `auto`，并按新版 aws cli 的要求把校验和改成只在必需时计算。
+  - `.github/workflows/release.yml`：`release` 任务在「创建 GitHub Release」之后加一步「上传到 Cloudflare R2」，四个 Secret 经环境变量传入；任务加锁 `r2-upload`。
+  - 新增 `.github/workflows/r2-sync.yml`（Actions 里叫 Sync release to R2，手动触发，填标签）：从 GitHub Release 下载该标签的全部资产，走同一个脚本上传。是最新发布就传全套，旧标签自动加 `--no-manifests`。用于首次补货 0.9.1 和上传失败后的恢复；和发布流程共用 `r2-upload` 锁。
+  - 新增 `infra/r2/README.md`：桶里有什么、谁往里传、四个 Secret、首次切换的顺序（先补货 → 配 CORS → 删 Worker 域名 → 桶绑域名 → 用 `curl.exe` 验证）、回滚到 Worker、容量与清理规则（只删旧版大文件，`latest*` 和 `.blockmap` 全留，至少留最近两版安装包）。
+  - `infra/update-worker/README.md` 标为退为备用；`ARCHITECTURE.md`「发布与更新链路」第 3、4 环改成 R2。
+  - `scripts/updater-regression.cjs` 加一项（共 25 项）：上传顺序和缓存头、旧标签不碰清单、各种报错，以及 `release.yml` 里 R2 上传排在 `gh release create` 之后、四个 Secret 都接上，`r2-sync.yml` 不在 run 脚本里直接拼 `inputs`。
+- 验证：`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿；本机 `--dry-run` 核对命令；用一个会失败的假 `aws` 核对第一个文件失败就停、清单没传。真实上传要等 CI 上第一次跑 Sync release to R2。
+- 遗留与风险：
+  - 换域名和配 CORS 需要用户在 Cloudflare 网页上操作，按 `infra/r2/README.md` 的顺序做；换绑前 `update.lyrae.top` 仍由 Worker 转发。
+  - 每版约 1 GB，10 GB 免费额度大约放 10 个版本，之后要按手册清理。Mac 的 `.zip` 客户端目前不用，桶满得快时可以不传，每版省约 330 MB。
+  - 0.9.0 的文件不在桶里：还在 0.9.0 的用户更新时找不到旧版 `.exe.blockmap`，会退回整包下载，不影响更新成功。
+
 ## #418 — 2026-12-07 — 记录 0.9.0 → 0.9.1 真机自动更新验收通过（纯文档）
 
 - 目标：发布第 1 步最后一项——验证 0.9.0 安装包里自带的应用内更新在真机上能把用户升到新版。

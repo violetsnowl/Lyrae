@@ -1,0 +1,74 @@
+name: Sync release to R2
+
+# 手动把某个已发布标签的资产重新传到 Cloudflare R2（update.lyrae.top 绑着这个桶）。
+# 什么时候用：
+#   - 第一次切到 R2 时，给当前最新版补货（切域名之前先跑这个）；
+#   - Release 流程里「上传到 Cloudflare R2」那一步失败后，重传这个标签；
+#   - 给旧标签补安装包：不是最新发布的标签只传安装包和 .blockmap，不碰 latest*，清单不会倒退。
+# 资产直接从 GitHub Release 下载（gh release download），和发布页上的是同一份文件。
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '要同步的发布标签，例如 v0.9.1'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# 和 Release 流程的上传步骤共用一把锁：两边都会改桶里的 latest*，不能同时跑
+concurrency:
+  group: r2-upload
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 下载发布资产并上传到 R2
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: 核对标签，判断是不是最新发布
+        id: check
+        shell: bash
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::标签应形如 v0.9.1，收到「$TAG」"
+            exit 1
+          fi
+          LATEST=$(gh release list --repo "$GITHUB_REPOSITORY" --exclude-drafts --limit 1 --json tagName --jq '.[0].tagName')
+          echo "最新发布：$LATEST；本次同步：$TAG"
+          if [ "$TAG" = "$LATEST" ]; then
+            echo "manifests=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$TAG 不是最新发布（最新是 $LATEST），只传安装包与 .blockmap，不碰 latest*"
+            echo "manifests=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: 下载这个标签的全部发布资产
+        shell: bash
+        run: gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/assets"
+
+      - name: 上传到 Cloudflare R2（先安装包，最后清单）
+        env:
+          R2_ENDPOINT: ${{ secrets.R2_ENDPOINT }}
+          R2_BUCKET: ${{ secrets.R2_BUCKET }}
+          AWS_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+        shell: bash
+        run: |
+          aws --version
+          EXTRA_ARGS=()
+          if [ "${{ steps.check.outputs.manifests }}" != "true" ]; then
+            EXTRA_ARGS+=(--no-manifests)
+          fi
+          node scripts/r2-upload.mjs --version "$TAG" --dir "$RUNNER_TEMP/assets" "${EXTRA_ARGS[@]}"

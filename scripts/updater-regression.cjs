@@ -508,6 +508,71 @@ test('CI 工具：release-notes 从 CHANGELOG 只摘本版中英文两节，相�
   assert.ok(real.includes('\n**English**\n'), `CHANGELOG.md 里 ${version} 缺英文一节`);
 });
 
+test('CI 工具：r2-upload 先传安装包与 blockmap（一年 immutable），最后才传 latest*.yml 和 latest.json（5 分钟），旧标签不碰清单', async () => {
+  const { planR2Upload, awsCpArgs, CACHE_IMMUTABLE, CACHE_MANIFEST, JSON_CONTENT_TYPE } = await import('./r2-upload.mjs');
+  const v = '0.9.1';
+  const assets = [
+    `Lyrae-Setup-${v}.exe`, `Lyrae-Setup-${v}.exe.blockmap`,
+    `Lyrae-${v}-mac-arm64.dmg`, `Lyrae-${v}-mac-arm64.dmg.blockmap`, `Lyrae-${v}-mac-x64.dmg`, `Lyrae-${v}-mac-x64.dmg.blockmap`,
+    `Lyrae-${v}-mac-arm64.zip`, `Lyrae-${v}-mac-arm64.zip.blockmap`, `Lyrae-${v}-mac-x64.zip`, `Lyrae-${v}-mac-x64.zip.blockmap`,
+    `Lyrae-${v}-linux-x86_64.AppImage`,
+  ];
+  // 故意打乱，清单夹在中间：顺序必须由脚本排，不能靠目录列举碰巧对
+  const all = ['latest.json', ...assets.slice(0, 5), 'latest-mac.yml', 'latest.yml', ...assets.slice(5), 'latest-linux.yml'];
+
+  const { uploads, skipped } = planR2Upload(all, { version: v });
+  assert.deepEqual(skipped, []);
+  assert.equal(uploads.length, all.length);
+  const names = uploads.map((u) => u.name);
+  assert.deepEqual(names.slice(-4), ['latest-linux.yml', 'latest-mac.yml', 'latest.yml', 'latest.json'], 'latest.json 必须最后一个传');
+  assert.deepEqual(new Set(names.slice(0, assets.length)), new Set(assets), '安装包和 blockmap 全部排在清单前面');
+  for (const u of uploads.slice(0, assets.length)) {
+    assert.equal(u.cacheControl, CACHE_IMMUTABLE);
+    assert.equal(u.contentType, undefined);
+  }
+  for (const u of uploads.slice(-4)) assert.equal(u.cacheControl, CACHE_MANIFEST);
+  assert.equal(CACHE_IMMUTABLE, 'public, max-age=31536000, immutable');
+  assert.equal(CACHE_MANIFEST, 'public, max-age=300');
+  assert.equal(uploads.at(-1).contentType, 'application/json; charset=utf-8');
+  assert.equal(uploads.at(-1).contentType, JSON_CONTENT_TYPE);
+  assert.equal(uploads.at(-2).contentType, undefined, 'yml 不额外指定类型');
+
+  const args = awsCpArgs(uploads.at(-1), { dir: 'assets', bucket: 'lyrae-releases', endpoint: 'https://acc.r2.cloudflarestorage.com' });
+  assert.deepEqual(args, [
+    's3', 'cp', path.join('assets', 'latest.json'), 's3://lyrae-releases/latest.json',
+    '--endpoint-url', 'https://acc.r2.cloudflarestorage.com',
+    '--cache-control', CACHE_MANIFEST, '--content-type', JSON_CONTENT_TYPE, '--only-show-errors',
+  ]);
+  assert.equal(awsCpArgs(uploads[0], { dir: 'a', bucket: 'b', endpoint: 'https://e' }).includes('--content-type'), false);
+
+  // 旧标签补货：只传包，清单原样留在桶里
+  const old = planR2Upload(all, { version: v, manifests: false });
+  assert.deepEqual(old.uploads.map((u) => u.name), names.slice(0, assets.length));
+  assert.deepEqual(old.skipped, ['latest-linux.yml', 'latest-mac.yml', 'latest.yml', 'latest.json']);
+
+  assert.throws(() => planR2Upload([...all, 'Lyrae-Setup-0.9.0.exe'], { version: v }), /不是 0\.9\.1 的文件/);
+  assert.throws(() => planR2Upload([...all, 'Lyrae-Setup-0.9.10.exe'], { version: v }), /不是 0\.9\.1 的文件/);
+  assert.throws(() => planR2Upload([...all, 'builder-debug.yml'], { version: v }), /认不出「builder-debug\.yml」/);
+  assert.throws(() => planR2Upload(all.filter((n) => n !== 'latest.json'), { version: v }), /缺少 latest\.json/);
+  assert.throws(() => planR2Upload(all.filter((n) => n !== 'latest.yml'), { version: v }), /缺少 latest\.yml/);
+  assert.throws(() => planR2Upload(['latest.yml', 'latest.json', `Lyrae-Setup-${v}.exe.blockmap`], { version: v }), /没有安装包/);
+  assert.throws(() => planR2Upload(all, { version: 'v0.9.1' }), /x\.y\.z/);
+
+  // 发布流程：R2 上传接在「创建 GitHub Release」之后；手动补货流程对旧标签自动 --no-manifests
+  const root = path.join(__dirname, '..');
+  const release = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');
+  const created = release.indexOf('gh release create');
+  const uploaded = release.indexOf('node scripts/r2-upload.mjs');
+  assert.ok(created > 0 && uploaded > created, 'release.yml 里 R2 上传必须在 gh release create 之后');
+  for (const secret of ['R2_ENDPOINT', 'R2_BUCKET', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY']) {
+    assert.ok(release.includes(`secrets.${secret}`), `release.yml 没有接上 Secret ${secret}`);
+  }
+  const sync = fs.readFileSync(path.join(root, '.github', 'workflows', 'r2-sync.yml'), 'utf8');
+  assert.ok(sync.includes('workflow_dispatch') && sync.includes('node scripts/r2-upload.mjs') && sync.includes('--no-manifests'));
+  assert.equal(/\$\{\{\s*(?:github\.event\.)?inputs\.[\w-]+\s*\}\}/.test(sync.split('\njobs:')[1].replace(/^\s*TAG: \$\{\{ inputs\.tag \}\}$/m, '')), false,
+    'r2-sync.yml 的 run 脚本里不要直接拼 ${{ inputs.* }}，经环境变量传');
+});
+
 test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂存目录无测试字段及 DMG 背景按存在启用', async () => {
   const { checkTagMatchesPkg, resolveDispatchVersion, checkStagedApp, isPrereleaseVersion } = await import('./ci-guard.mjs');
   const createBuilderConfig = require('../build/electron-builder.config.cjs');
