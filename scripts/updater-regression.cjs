@@ -558,6 +558,25 @@ test('CI 工具：r2-upload 先传安装包与 blockmap（一年 immutable），
   assert.throws(() => planR2Upload(['latest.yml', 'latest.json', `Lyrae-Setup-${v}.exe.blockmap`], { version: v }), /没有安装包/);
   assert.throws(() => planR2Upload(all, { version: 'v0.9.1' }), /x\.y\.z/);
 
+  // Secrets 粘贴失误：首尾换行（12-08 第一次补货栽在这里，aws 报 Invalid endpoint）、端点带桶名路径
+  const { normalizeR2Target } = await import('./r2-upload.mjs');
+  const ep = 'https://0123abcd.r2.cloudflarestorage.com';
+  assert.deepEqual(normalizeR2Target({ endpoint: ep, bucket: 'lyrae-releases' }), { endpoint: ep, bucket: 'lyrae-releases', notes: [] });
+  const messy = normalizeR2Target({ endpoint: `${ep}\n`, bucket: ' lyrae-releases\r\n' });
+  assert.equal(messy.endpoint, ep);
+  assert.equal(messy.bucket, 'lyrae-releases');
+  assert.equal(messy.notes.length, 2);
+  for (const withBucket of [`${ep}/lyrae-releases`, `${ep}/lyrae-releases/`]) {
+    const fixed = normalizeR2Target({ endpoint: withBucket, bucket: 'lyrae-releases' });
+    assert.equal(fixed.endpoint, ep, '端点末尾的桶名要去掉，否则文件会进同名子目录');
+    assert.match(fixed.notes[0], /桶名/);
+  }
+  assert.equal(normalizeR2Target({ endpoint: `${ep}/`, bucket: 'lyrae-releases' }).endpoint, ep);
+  assert.throws(() => normalizeR2Target({ endpoint: `${ep}/other`, bucket: 'lyrae-releases' }), /不要带路径/);
+  assert.throws(() => normalizeR2Target({ endpoint: 'http://0123abcd.r2.cloudflarestorage.com', bucket: 'lyrae-releases' }), /https/);
+  assert.throws(() => normalizeR2Target({ endpoint: '0123abcd.r2.cloudflarestorage.com', bucket: 'lyrae-releases' }), /合法网址/);
+  assert.throws(() => normalizeR2Target({ endpoint: ep, bucket: 'Lyrae_Releases' }), /桶名/);
+
   // 发布流程：R2 上传接在「创建 GitHub Release」之后；手动补货流程对旧标签自动 --no-manifests
   const root = path.join(__dirname, '..');
   const release = fs.readFileSync(path.join(root, '.github', 'workflows', 'release.yml'), 'utf8');

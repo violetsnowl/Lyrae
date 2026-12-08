@@ -36,6 +36,8 @@ GitHub Release 照常每版都建，它是存档和发布说明页；R2 桶是�
 | `R2_BUCKET` | 桶名，例如 `lyrae-releases` |
 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | R2 → Manage API tokens 建的令牌，权限选 Object Read & Write，只限这个桶 |
 
+粘贴 Secret 时末尾容易带上换行，`aws` 会因此报 `Invalid endpoint`（第一次补货就遇到过）。脚本现在会自动去掉四个值首尾的空白；端点末尾多带了 `/<桶名>` 也会自动去掉。这两种情况都会在运行日志里留一条黄色警告，看到了就去 Settings 里把那个 Secret 重新粘贴一次。
+
 ## 第一次切换（按顺序做）
 
 1. **先补货**：Actions → Sync release to R2 → 填 `v0.9.1` → 跑完变绿。到 R2 桶的 Objects 页，应该看到 14 个文件：`latest.yml`、`latest-mac.yml`、`latest-linux.yml`、`latest.json`、`Lyrae-Setup-0.9.1.exe` 及其 `.blockmap`、两个 dmg、两个 zip 及各自的 `.blockmap`、一个 AppImage。

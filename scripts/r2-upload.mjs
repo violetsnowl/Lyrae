@@ -87,6 +87,44 @@ export function planR2Upload(fileNames, { version, manifests = true } = {}) {
   return { uploads, skipped: [] };
 }
 
+const BUCKET_RE = /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/;
+
+/**
+ * 把仓库 Secrets 里的端点和桶名整理成 aws cli 能用的样子。两种常见的粘贴失误在这里兜住：
+ * - 前后带了空格或换行：aws 会报「Invalid endpoint」（2026-12-08 第一次补货就栽在这里），去掉即可；
+ * - 端点抄成了桶设置页上带桶名的 S3 地址（…r2.cloudflarestorage.com/<桶名>）：不去掉的话，
+ *   文件会被传进桶里一个和桶同名的子目录，update.lyrae.top 根目录下找不到，所以去掉这一段。
+ * 其它路径、非 https、桶名不合法都直接报错。
+ *
+ * @returns {{ endpoint: string, bucket: string, notes: string[] }} notes 是要提醒用户去改 Secret 的话
+ */
+export function normalizeR2Target({ endpoint, bucket }) {
+  const notes = [];
+  const rawBucket = String(bucket || '');
+  const b = rawBucket.trim();
+  if (b !== rawBucket) notes.push('R2_BUCKET 前后有空格或换行，已自动去掉');
+  if (!BUCKET_RE.test(b)) throw new Error('R2_BUCKET 不是合法的桶名（只能是小写字母、数字和连字符，3–63 个字符）');
+
+  const rawEndpoint = String(endpoint || '');
+  const e = rawEndpoint.trim();
+  if (e !== rawEndpoint) notes.push('R2_ENDPOINT 前后有空格或换行，已自动去掉');
+  let url;
+  try {
+    url = new URL(e);
+  } catch {
+    throw new Error('R2_ENDPOINT 不是合法网址，应形如 https://<账号 ID>.r2.cloudflarestorage.com');
+  }
+  if (url.protocol !== 'https:') throw new Error('R2_ENDPOINT 应该以 https:// 开头');
+  if (url.search || url.hash) throw new Error('R2_ENDPOINT 不要带 ? 或 # 后面的部分');
+  const pathPart = url.pathname.replace(/\/+$/, '');
+  if (pathPart === `/${b}`) {
+    notes.push('R2_ENDPOINT 末尾带了桶名，已自动去掉（Secret 里只需填到 .r2.cloudflarestorage.com 为止）');
+  } else if (pathPart) {
+    throw new Error('R2_ENDPOINT 只填到 .r2.cloudflarestorage.com 为止，不要带路径');
+  }
+  return { endpoint: url.origin, bucket: b, notes };
+}
+
 /** 一个文件对应的 `aws s3 cp` 参数（不含开头的 aws）。 */
 export function awsCpArgs(item, { dir, bucket, endpoint }) {
   return [
@@ -127,17 +165,31 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     fail(err.message);
   }
 
-  const bucket = process.env.R2_BUCKET || '';
-  const endpoint = process.env.R2_ENDPOINT || '';
+  // Secrets 粘贴时容易带上换行：四个值都先去掉首尾空白再用
+  const trimmed = (name) => String(process.env[name] || '').trim();
+  let bucket = '';
+  let endpoint = '';
   if (!dryRun) {
     const missing = [
-      ['R2_ENDPOINT', endpoint],
-      ['R2_BUCKET', bucket],
-      ['AWS_ACCESS_KEY_ID（仓库 Secret R2_ACCESS_KEY_ID）', process.env.AWS_ACCESS_KEY_ID],
-      ['AWS_SECRET_ACCESS_KEY（仓库 Secret R2_SECRET_ACCESS_KEY）', process.env.AWS_SECRET_ACCESS_KEY],
-    ].filter(([, v]) => !v).map(([k]) => k);
+      ['R2_ENDPOINT', 'R2_ENDPOINT'],
+      ['R2_BUCKET', 'R2_BUCKET'],
+      ['AWS_ACCESS_KEY_ID', 'AWS_ACCESS_KEY_ID（仓库 Secret R2_ACCESS_KEY_ID）'],
+      ['AWS_SECRET_ACCESS_KEY', 'AWS_SECRET_ACCESS_KEY（仓库 Secret R2_SECRET_ACCESS_KEY）'],
+    ].filter(([name]) => !trimmed(name)).map(([, label]) => label);
     if (missing.length) fail(`缺少环境变量：${missing.join('、')}`);
-    if (!/^https:\/\//.test(endpoint)) fail('R2_ENDPOINT 应该以 https:// 开头');
+    let target;
+    try {
+      target = normalizeR2Target({ endpoint: process.env.R2_ENDPOINT, bucket: process.env.R2_BUCKET });
+    } catch (err) {
+      fail(err.message);
+    }
+    ({ endpoint, bucket } = target);
+    for (const [name, secret] of [['AWS_ACCESS_KEY_ID', 'R2_ACCESS_KEY_ID'], ['AWS_SECRET_ACCESS_KEY', 'R2_SECRET_ACCESS_KEY']]) {
+      if (process.env[name] !== trimmed(name)) target.notes.push(`${secret} 前后有空格或换行，已自动去掉`);
+    }
+    for (const note of target.notes) {
+      console.log(`${process.env.GITHUB_ACTIONS ? '::warning::' : ''}[r2-upload] ${note}；建议到仓库 Settings → Secrets 里重新粘贴一次`);
+    }
   }
 
   const total = plan.uploads.reduce((sum, item) => sum + fs.statSync(path.join(dir, item.name)).size, 0);
@@ -149,6 +201,8 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
   // R2 的区域固定填 auto；新版 aws cli 默认给每次上传加校验和，R2 不全认，改成只在必需时才算。
   const env = {
     ...process.env,
+    AWS_ACCESS_KEY_ID: trimmed('AWS_ACCESS_KEY_ID'),
+    AWS_SECRET_ACCESS_KEY: trimmed('AWS_SECRET_ACCESS_KEY'),
     AWS_DEFAULT_REGION: process.env.AWS_DEFAULT_REGION || 'auto',
     AWS_REQUEST_CHECKSUM_CALCULATION: 'when_required',
     AWS_RESPONSE_CHECKSUM_VALIDATION: 'when_required',
