@@ -7,7 +7,7 @@ import path from 'node:path';
 // 波点适配器 / 登录回归：假传输层，不联网（所有 ID、token 都是合成的）。依赖 pnpm build:main 产物。
 const require=createRequire(import.meta.url);
 const api=require('../dist-main/index.cjs');
-const {CookieStore,KuwoAdapter,BodianAdapter,BodianLogin,bodianSelfFromPlaylists,bodianSign,encodeBodianQuery,parseBodianSession,parseBodianPlaylistId,createAdapters,resolveAdapterByUrl,validatePlatformCookie,normalizeCookieHeader,coverCandidates,audioPlatform}=api;
+const {CookieStore,KuwoAdapter,BodianAdapter,bodianActualLevel,BodianLogin,bodianSelfFromPlaylists,bodianSign,encodeBodianQuery,parseBodianSession,parseBodianPlaylistId,createAdapters,resolveAdapterByUrl,validatePlatformCookie,normalizeCookieHeader,coverCandidates,audioPlatform}=api;
 const tmp=fs.mkdtempSync(path.join(os.tmpdir(),'bodian-regression-'));
 let seq=0;
 const UID='424242',TOKEN='0123456789abcdef0123456789abcdef',DEV='a'.repeat(32);
@@ -226,7 +226,8 @@ await test('取链：成功——checkRight + audioUrl 都是带体 GET、体不
  const f=fake({'/api/play/music/v2/checkRight':RIGHT_OK,'/api/play/music/v2/audioUrl':AUDIO_OK});
  const a=new BodianAdapter({},newStore(LOGGED),f.transport);
  const r=await a.fetchSongUrl('226543302',undefined,'flac',{freeSign:'a%2Fb%3D'});
- assert.deepEqual(r,{url:'https://ga-sycdn.kuwo.cn/s/2000kflac.mp3',quality:'flac'});
+ // 接口没回 format / bitrate 时退回请求档位
+ assert.deepEqual(r,{url:'https://ga-sycdn.kuwo.cn/s/2000kflac.mp3',quality:'flac',level:'flac'});
  const [c1,c2]=f.calls;
  for(const c of [c1,c2]){assert.equal(c.method,'GET');const q=checkSign(c.url,'');assert.equal(q.get('uid'),UID);assert.equal(q.get('token'),TOKEN);assert.equal(q.get('freeSign'),'a/b=');assert.equal(q.get('musicId'),'226543302');assert.equal(c.headers.devid,DEV);}
  // 体确实没参与签名：带体算出来的签名不同
@@ -238,7 +239,7 @@ await test('取链：成功——checkRight + audioUrl 都是带体 GET、体不
  assert.equal(c2.headers['content-length'],String(Buffer.byteLength(c2.body)));
  // 没有 https 地址时用 audioUrl；档位映射 mp3
  const f2=fake({'/api/play/music/v2/checkRight':()=>ok({status:4}),'/api/play/music/v2/audioUrl':()=>ok({audioUrl:'http://a.kuwo.cn/x.mp3'})});
- assert.deepEqual(await new BodianAdapter({},newStore(LOGGED),f2.transport).fetchSongUrl('1',undefined,'128'),{url:'http://a.kuwo.cn/x.mp3',quality:'128'});
+ assert.deepEqual(await new BodianAdapter({},newStore(LOGGED),f2.transport).fetchSongUrl('1',undefined,'128'),{url:'http://a.kuwo.cn/x.mp3',quality:'128',level:'128'});
  assert.equal(f2.calls[1].q.get('br'),'128kmp3');assert.equal(f2.calls[1].q.get('format'),'mp3');
  // 默认从 320 起
  const f3=fake({'/api/play/music/v2/checkRight':RIGHT_OK,'/api/play/music/v2/audioUrl':AUDIO_OK});
@@ -252,6 +253,29 @@ await test('取链：请求的档位拿不到时依次降档；全部失败返�
  const none=fake({'/api/play/music/v2/checkRight':RIGHT_OK,'/api/play/music/v2/audioUrl':()=>({code:20018,msg:'没有解锁付费歌曲'})});
  assert.equal(await new BodianAdapter({},newStore(LOGGED),none.transport).fetchSongUrl('1',undefined,'flac'),null);
  assert.equal(none.calls.filter(c=>c.path.endsWith('audioUrl')).length,3);
+});
+await test('取链：按接口回的 format / bitrate 标实际档位；档位列表只列真拿到过的（#430）',async()=>{
+ // 2026-12-08 VIP 实测：请求无损回 format: mp3, bitrate: 320 —— 标 320，不再误标「无损」
+ const fake320=(_r,q)=>ok({audioHttpsUrl:`https://ga-sycdn.kuwo.cn/s/${q.get('br')}.mp3`,format:'mp3',bitrate:q.get('format')==='flac'?320:parseInt(String(q.get('br')),10)});
+ const a=new BodianAdapter({},newStore(LOGGED),fake({'/api/play/music/v2/checkRight':RIGHT_OK,'/api/play/music/v2/audioUrl':fake320}).transport);
+ assert.deepEqual((await a.listQualities('1')).map(q=>q.level),['128','320'],'没拿到过 FLAC 就只列两档');
+ const r=await a.fetchSongUrl('1',undefined,'flac');
+ assert.equal(r.quality,'320');assert.equal(r.level,'320');
+ assert.equal((await a.fetchSongUrl('1',undefined,'128')).quality,'128');
+ assert.deepEqual((await a.listQualities('1')).map(q=>q.level),['128','320']);
+ // 真给了 FLAC：这首列三档，账号拿到过 FLAC 后没试过的歌也列；证实没有无损的歌仍只列两档
+ const b=new BodianAdapter({},newStore(LOGGED),fake({'/api/play/music/v2/checkRight':RIGHT_OK,'/api/play/music/v2/audioUrl':(_r,q)=>q.get('musicId')==='3'?ok({audioHttpsUrl:'https://ga-sycdn.kuwo.cn/s/3.mp3',format:'mp3',bitrate:320}):ok({audioHttpsUrl:'https://ga-sycdn.kuwo.cn/s/x.flac',format:'flac',bitrate:2000})}).transport);
+ assert.equal((await b.fetchSongUrl('2',undefined,'flac')).quality,'flac');
+ assert.deepEqual((await b.listQualities('2')).map(q=>q.level),['128','320','flac']);
+ assert.deepEqual((await b.listQualities('9')).map(q=>q.level),['128','320','flac']);
+ assert.equal((await b.fetchSongUrl('3',undefined,'flac')).quality,'320');
+ assert.deepEqual((await b.listQualities('3')).map(q=>q.level),['128','320']);
+ // 纯函数边界
+ assert.equal(bodianActualLevel({format:'flac',bitrate:2000},'320'),'flac');
+ assert.equal(bodianActualLevel({format:'mp3',bitrate:128},'320'),'128');
+ assert.equal(bodianActualLevel({format:'mp3'},'flac'),'320');
+ assert.equal(bodianActualLevel({},'320'),'320');
+ assert.equal(bodianActualLevel(null,'128'),'128');
 });
 await test('取链：试听(3) / 缺权益(7) / 未知状态 / 接口错误 / 地址非法 / 网络失败 / 无登录 / 非法 ID 都返回 null',async()=>{
  const audio=fake({'/api/play/music/v2/checkRight':()=>ok({status:3,audition:{https:'https://ga-sycdn.kuwo.cn/audition.mp3',duration:244}}),'/api/play/music/v2/audioUrl':AUDIO_OK});
@@ -287,7 +311,7 @@ await test('接入：createAdapters 含 bodian；歌词 null；音质；链接�
  const adapters=createAdapters({},newStore());
  assert.equal(adapters.bodian.platform,'bodian');assert.equal(await adapters.bodian.fetchLyric('1'),null);
  assert.equal(typeof adapters.bodian.searchSongs,'function');assert.equal(typeof adapters.kuwo.searchSongs,'function');
- assert.deepEqual((await adapters.bodian.listQualities()).map(q=>q.level),['128','320','flac']);
+ assert.deepEqual((await adapters.bodian.listQualities()).map(q=>q.level),['128','320']);
  const share=(q)=>`https://h5app.kuwo.cn/m/bodian/collection.html?${q}`;
  assert.deepEqual(resolveAdapterByUrl(share('uid=111&playlistId=222&source=4&ownerId=')),{platform:'bodian',id:'222:4'});
  assert.deepEqual(resolveAdapterByUrl(share('uid=111&playlistId=222&source=&ownerId=')),{platform:'bodian',id:'222:5'});

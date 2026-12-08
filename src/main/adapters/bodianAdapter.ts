@@ -36,6 +36,20 @@ const FORMAT_BY_LEVEL: Record<string, { format: string; br: string }> = {
 };
 const LEVEL_ORDER = ['flac', '320', '128'];
 
+/**
+ * 按 audioUrl 接口自己回的 `format` / `bitrate` 判断实际拿到的档位（#430）。
+ * 2026-12-08 VIP 实测：请求无损（`br: 2000kflac`）3 首全回 `format: mp3, bitrate: 320`，以前按请求档位标 flac，界面误显示「无损」。
+ * 接口没给这两个字段时才退回请求档位。
+ */
+export function bodianActualLevel(data: Record<string, unknown> | null | undefined, requested: string): string {
+  const format = String(data?.format ?? '').toLowerCase();
+  const bitrate = Number(data?.bitrate);
+  if (format === 'flac' || format === 'ape' || format === 'wav') return 'flac';
+  if (!format && !Number.isFinite(bitrate)) return requested;
+  if (Number.isFinite(bitrate) && bitrate > 0) return bitrate >= 320 ? '320' : '128';
+  return requested === 'flac' ? '320' : requested;
+}
+
 export interface BodianSession { uid: string; token: string; devId: string }
 
 function readCookie(cookie: string | undefined | null, name: string): string {
@@ -226,6 +240,11 @@ export class BodianAdapter implements PlatformAdapter {
   readonly platform = 'bodian' as const;
   private api: BodianApi;
   private regionLogged = false;
+  /** 实际拿到过 FLAC 的歌 / 请求无损却只拿到 MP3 的歌（档位列表按这个给，#430） */
+  private flacSongs = new Set<string>();
+  private noFlacSongs = new Set<string>();
+  /** 本次运行里这个账号是否真拿到过 FLAC：没拿到过就不在没试过的歌上列「无损」 */
+  private flacSeen = false;
 
   private http?: HttpClient;
   constructor(http: HttpClient, cookies: CookieStore, transport?: BodianTransport) {
@@ -354,7 +373,11 @@ export class BodianAdapter implements PlatformAdapter {
         });
         if (res.code === CODE_REGION_RESTRICTED) return this.regionBlocked();
         const url = String(res.data?.audioHttpsUrl || res.data?.audioUrl || '').trim();
-        if (res.code === 200 && /^https?:\/\//i.test(url)) return { url, quality: level };
+        if (res.code === 200 && /^https?:\/\//i.test(url)) {
+          const actual = bodianActualLevel(res.data, level);
+          this.rememberFlac(mid, level, actual);
+          return { url, quality: actual, level: actual };
+        }
       }
       return null;
     } catch {
@@ -370,11 +393,29 @@ export class BodianAdapter implements PlatformAdapter {
     return null;
   }
 
-  async listQualities(): Promise<QualityOption[]> {
+  private rememberFlac(mid: string, requested: string, actual: string): void {
+    if (actual === 'flac') {
+      this.flacSeen = true;
+      this.flacSongs.add(mid);
+      this.noFlacSongs.delete(mid);
+    } else if (requested === 'flac') {
+      this.noFlacSongs.add(mid);
+      if (this.noFlacSongs.size > 2000) this.noFlacSongs.clear();
+    }
+  }
+
+  /**
+   * 只列真实存在的档位（#430，用户要求「有两档就只显示两档」）：
+   * 「无损」只在这首歌确实拿到过 FLAC，或这个账号拿到过 FLAC 且这首没被证实没有时才列；
+   * 128k / 320k 两档 VIP 实测是真的（同一首 3.91 MB / 9.77 MB）。
+   */
+  async listQualities(songId?: string): Promise<QualityOption[]> {
+    const mid = String(songId ?? '');
+    const flac = this.flacSongs.has(mid) || (this.flacSeen && !this.noFlacSongs.has(mid));
     return [
       { level: '128', label: '标准 128k' },
       { level: '320', label: '高品 320k' },
-      { level: 'flac', label: '无损 FLAC', needsVip: true },
+      ...(flac ? [{ level: 'flac', label: '无损 FLAC', needsVip: true }] : []),
     ];
   }
 
