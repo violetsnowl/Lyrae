@@ -1,6 +1,6 @@
 # Lyrae 更新转发 Worker（`update.lyrae.top`）
 
-> **已退为备用（#419）**：`update.lyrae.top` 改为直接绑定 Cloudflare R2 桶，见 `infra/r2/README.md`。本 Worker 的代码、单测和 `GITHUB_TOKEN` Secret 都保留，只在需要回滚时把域名重新绑回来；回滚步骤见那份说明的「回滚到 Worker」。
+> **已退为备用（#419；2026-12-08 域名已从本 Worker 移除，#423）**：`update.lyrae.top` 改为直接绑定 Cloudflare R2 桶，见 `infra/r2/README.md`。本 Worker 的代码、单测和 `GITHUB_TOKEN` Secret 都保留，只在需要回滚时把域名重新绑回来；回滚步骤见那份说明的「回滚到 Worker」。
 
 本目录是跑在 Cloudflare Workers 上的更新入口转发器。文件本身仍存放在 GitHub Release（`violetsnowl/Lyrae`），Worker 不存放任何安装包或密钥：对 `latest*.yml` 与版本化安装包做 302 转发，对 `/latest.json` 由 Worker 代理拉取并返回带 CORS 头的 JSON 正文，供官网浏览器跨域读取。
 

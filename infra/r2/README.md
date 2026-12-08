@@ -1,6 +1,6 @@
 # Lyrae 发布文件桶（Cloudflare R2，`update.lyrae.top`）
 
-#419 起，`update.lyrae.top` 改为直接绑定 R2 桶（域名换绑的步骤见下文「第一次切换」）：客户端读的更新清单、官网下载区读的 `latest.json`、用户下载的安装包，都从这个桶里出。原来做 302 转发的 Worker（`infra/update-worker/`）退为备用，只在回滚时用。
+#419 起，`update.lyrae.top` 改为直接绑定 R2 桶 `lyrae-releases`，2026-12-08 已完成换绑（#423，经过见下文「第一次切换」）：客户端读的更新清单、官网下载区读的 `latest.json`、用户下载的安装包，都从这个桶里出。原来做 302 转发的 Worker（`infra/update-worker/`）退为备用，只在回滚时用。
 
 GitHub Release 照常每版都建，它是存档和发布说明页；R2 桶是给客户端和官网用的下载源。两边的文件是同一份。
 
@@ -38,29 +38,30 @@ GitHub Release 照常每版都建，它是存档和发布说明页；R2 桶是�
 
 粘贴 Secret 时末尾容易带上换行，`aws` 会因此报 `Invalid endpoint`（第一次补货就遇到过）。脚本现在会自动去掉四个值首尾的空白；端点末尾多带了 `/<桶名>` 也会自动去掉。这两种情况都会在运行日志里留一条黄色警告，看到了就去 Settings 里把那个 Secret 重新粘贴一次。
 
-## 第一次切换（按顺序做）
+## 第一次切换（2026-12-08 已完成，#423）
 
-1. **先补货**：Actions → Sync release to R2 → 填 `v0.9.1` → 跑完变绿。到 R2 桶的 Objects 页，应该看到 15 个文件，合计约 953 MB：4 个清单（`latest.yml`、`latest-mac.yml`、`latest-linux.yml`、`latest.json`），`Lyrae-Setup-0.9.1.exe` 和它的 `.blockmap`，两个 dmg、两个 zip 和它们各自的 `.blockmap`，再加一个 AppImage。（这一步已在 2026-12-08 完成，见 #422。）
+下面按当时的顺序记录。以后要是重建桶、或者从 Worker 回切过来，照这个顺序再走一遍。
+
+1. **先补货**：Actions → Sync release to R2 → 填当前最新的标签 → 跑完变绿。到 R2 桶的 Objects 页核对文件。以 0.9.1 为例是 15 个文件，合计约 953 MB：4 个清单（`latest.yml`、`latest-mac.yml`、`latest-linux.yml`、`latest.json`），`Lyrae-Setup-0.9.1.exe` 和它的 `.blockmap`，两个 dmg、两个 zip 和它们各自的 `.blockmap`，再加一个 AppImage。（#422）
    - 不建议在网页上手动拖文件：拖上去的文件不带上面那些缓存头，`latest.json` 的类型也不一定对。
-2. **配 CORS**（官网要在浏览器里跨域读 `latest.json`，不配的话官网下载区会一直显示「即将发布」）：桶 → Settings → CORS Policy → Add CORS policy，粘贴下面这段后保存。效果和原来的 Worker 一样（`Access-Control-Allow-Origin: *`）。只想放行官网的话，把 `"*"` 换成 `"https://lyrae.top", "https://www.lyrae.top"`。
+2. **配 CORS**（官网要在浏览器里跨域读 `latest.json`，不配的话官网下载区会一直显示「即将发布」）：桶 → Settings → CORS Policy。桶上现在的策略只放行官网和官网本地开发用的两个端口（官网仓库里 `pnpm dev` 是 8750，`pnpm preview` 是 8751）。浏览器收到的 `Access-Control-Allow-Origin` 是请求方自己的域名，不是 `*`。官网以后换域名或加预览地址，要先加到这里：
    ```json
    [
      {
-       "AllowedOrigins": ["*"],
-       "AllowedMethods": ["GET", "HEAD"],
-       "AllowedHeaders": ["*"],
-       "MaxAgeSeconds": 86400
+       "AllowedOrigins": ["https://lyrae.top", "https://www.lyrae.top", "http://127.0.0.1:8750", "http://127.0.0.1:8751"],
+       "AllowedMethods": ["GET", "HEAD"]
      }
    ]
    ```
-3. **换域名**，两步紧挨着做。中间有一两分钟 `update.lyrae.top` 不通，这期间客户端的更新检查只会记一条失败、不弹窗，下个周期照常再查。
-   1. Workers & Pages → `lyrae-update-worker` → Settings → Domains & Routes → `update.lyrae.top` 右边的「…」→ Remove。
-   2. R2 → 桶 → Settings → Custom Domains → Connect Domain → 填 `update.lyrae.top` → Continue → Connect Domain，等状态变成 Active。
+3. **换域名**，两步紧挨着做：
+   1. Workers & Pages → `lyrae-update-worker` → Domains → `update.lyrae.top` 右边的「…」→ Remove → 确认。
+   2. R2 → 桶 → Settings → Custom Domains → Add → 填 `update.lyrae.top` → Continue（Cloudflare 会加一条 `CNAME update → lyrae-releases`）→ Connect domain。状态先显示 Initializing。
+   - 12-08 实际用时：删完到绑完不到 1 分钟；绑完后约 15 秒内请求会返回 `403`，之后就是 `200`。这期间客户端的更新检查只会记一条失败、不弹窗，下个周期照常再查。
 4. **验证**（PowerShell 里用 `curl.exe`）：
    ```powershell
    curl.exe -sI https://update.lyrae.top/latest.yml
    ```
-   应该是 `200`（不再是 `302`），带 `cache-control: public, max-age=300`。
+   应该是 `200`（不再是 Worker 的 `302`），`cache-control: public, max-age=300`。
    ```powershell
    curl.exe -sI https://update.lyrae.top/Lyrae-Setup-0.9.1.exe
    ```
@@ -68,7 +69,8 @@ GitHub Release 照常每版都建，它是存档和发布说明页；R2 桶是�
    ```powershell
    curl.exe -s -D - -o NUL -H "Origin: https://lyrae.top" https://update.lyrae.top/latest.json
    ```
-   应该带 `access-control-allow-origin` 和 `content-type: application/json; charset=utf-8`。最后打开官网，下载区的版本号和链接应该是 0.9.1。
+   应该带 `access-control-allow-origin: https://lyrae.top` 和 `content-type: application/json; charset=utf-8`。最后打开官网，下载区的版本号和四个下载链接应该都是 0.9.1。
+   - 12-08 实测以上全部符合；分段下载（`Range`）返回 `206`；桶里没有的文件（如 `Lyrae-Setup-0.9.0.exe`）和根目录返回 `404`。
 
 ## 回滚到 Worker
 

@@ -6,6 +6,24 @@
 
 ---
 
+## #423 — 2026-12-08 — update.lyrae.top 已从 Worker 换绑到 R2 桶，验证通过（纯文档）
+
+- 目标：完成 `infra/r2/README.md`「第一次切换」剩下的几步。用户让我在内置浏览器里代做；Cloudflare 由用户自己登录，我没碰账号密码。
+- 经过（2026-12-08）：
+  - 桶 `lyrae-releases` 的 Objects 页核对：15 个文件都在，大小和发布页一致，`latest.json` 最后写入，类型是 `application/json; charset=utf-8`。
+  - CORS：桶上已经有用户先前配好的策略，放行 `https://lyrae.top`、`https://www.lyrae.top`、`http://127.0.0.1:8750`、`http://127.0.0.1:8751`，方法 GET、HEAD。官网就是从 `lyrae.top` 用普通 GET（不带自定义头）读 `latest.json`，这份策略够用，没改。
+  - Workers & Pages → `lyrae-update-worker` → Domains → 移除 `update.lyrae.top`。Worker 本身、代码和 `GITHUB_TOKEN` Secret 都保留，用于回滚。
+  - R2 → `lyrae-releases` → Settings → Custom Domains → 添加 `update.lyrae.top`（Cloudflare 自动加 `CNAME update → lyrae-releases`，最低 TLS 保持默认）。绑完后约 15 秒内返回 `403`，之后是 `200`。
+- 验证（本机 curl，经本机代理）：
+  - `latest.yml`：`200`，`application/yaml`，`max-age=300`，内容是 0.9.1。
+  - `Lyrae-Setup-0.9.1.exe`：`200`，`Content-Length: 149828224`，`immutable`；分段下载返回 `206`。`.exe.blockmap` 是 `200`。
+  - `latest.json`：带 `Origin: https://lyrae.top` 时回 `Access-Control-Allow-Origin: https://lyrae.top`、`application/json; charset=utf-8`；别的来源不回跨域头。
+  - 桶里没有的 `Lyrae-Setup-0.9.0.exe` 和根目录返回 `404`。
+  - 内置浏览器打开 lyrae.top：首屏显示 0.9.1，下载区四个链接都指向 `update.lyrae.top/…0.9.1…`，控制台没有报错。
+- 改动点：`infra/r2/README.md` 的「第一次切换」改成已完成的记录，写上实际的 CORS 策略和时间线；`ARCHITECTURE.md` 第 4 环、`infra/update-worker/README.md` 标注已换绑。
+- 验证：纯文档；`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿。
+- 遗留：还没有走过「推标签 → CI 自动上传 → 客户端从 R2 更新」的整条链路，等下一个版本（0.9.2 或之后）发布时实测。
+
 ## #422 — 2026-12-08 — v0.9.1 已补货进 R2 桶；手册里的文件数改正（纯文档）
 
 - 目标：切域名前先把当前最新版 0.9.1 放进 R2 桶（`infra/r2/README.md`「第一次切换」第 1 步）。
