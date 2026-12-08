@@ -2,6 +2,11 @@
 
 写给使用者的版本说明。[English](#english)
 
+## 0.9.1 — 2026-12-07（预发布）
+
+- Windows 安装程序改成向导式：可以自己选安装位置，装完可以选择是否马上打开；中文系统显示中文界面。已经装了 0.9.0 的，会在后台自动更新到这一版，不会弹出安装界面。
+- 第一次点关闭、Lyrae 缩到托盘继续播放时，提示里写清了怎么回到窗口：再打开一次 Lyrae 就行。想点关闭就直接退出，可以在设置 › 外观里关掉「关闭窗口时缩到托盘」。
+
 ## 0.9.0 — 2026-12-07（预发布）
 
 第一个公开版本。
@@ -45,6 +50,11 @@
 ## English
 
 Release notes for people who use Lyrae.
+
+### 0.9.1 — 2026-12-07 (pre-release)
+
+- The Windows installer is now a setup wizard: choose where to install, and whether to open Lyrae when it finishes. It follows your system language. If you already have 0.9.0, it updates to this version quietly in the background, without showing the wizard.
+- The first time you close the window and Lyrae keeps playing in the tray, the notice now tells you how to get back: just open Lyrae again. To make the close button quit instead, turn off "close to tray" in Settings › Appearance.
 
 ### 0.9.0 — 2026-12-07 (pre-release)
 
