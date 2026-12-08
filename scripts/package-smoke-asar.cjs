@@ -1,6 +1,7 @@
 // 安装包冒烟的一部分（由 package-smoke.cjs 调用，不单独用）：在「装好的那份 app.asar」里验两件事——
 //   1) kuromoji 日语罗马音转写（字典文件能从 asar / asar.unpacked 里读到）；
-//   2) 解灰闸生效，且包里的 unblockmusic-utils 是禁用桩。
+//   2) 解灰闸生效，且包里的 unblockmusic-utils 是禁用桩；
+//   3) Spotify 原生解密模块 node-librespot 能从安装目录加载（#426）。
 // 为什么单独跑：安装包里的 Lyrae.exe 打了安全熔断（不能当 Node 用、不开 --inspect），没法再从外面往主进程里塞脚本。
 // 所以由 package-smoke.cjs 用「没打熔断的开发版 electron.exe（ELECTRON_RUN_AS_NODE=1）」读安装目录里的 app.asar：
 // 代码、依赖、字典都是安装后的真文件，只有运行壳不同。用法：electron.exe package-smoke-asar.cjs <app.asar 路径>
@@ -30,6 +31,13 @@ const path = require('node:path');
     stubThrows = /Lyrae 不支持解灰/.test(stubError);
   }
   out.gate = { blocked, stubThrows, stubError };
+  // 3) #426 Spotify 原生解密模块：从 app.asar 解析，.node 应自动落到 app.asar.unpacked 并能加载（只加载，不建会话、不联网）
+  try {
+    const lib = require(require.resolve('@lox-audioserver/node-librespot', { paths: [path.join(asar, 'dist-main')] }));
+    out.librespot = { createSession: typeof lib.createSession === 'function' };
+  } catch (e) {
+    out.librespot = { error: String(e.message).slice(0, 300) };
+  }
   console.log('RESULT ' + JSON.stringify(out));
   process.exit(0);
 })().catch((e) => {

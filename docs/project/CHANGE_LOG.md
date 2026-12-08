@@ -6,6 +6,16 @@
 
 ---
 
+## #427 — 2026-12-08 — 发布 0.9.2：Spotify 本平台出声与试听修复；安装包冒烟跟上 node-librespot 白名单
+
+- 目标：用户定直接发 0.9.2 预发布（#425、#426 未先做开发版真机验收），同时第一次完整跑通「推标签 → CI 三平台打包 → 自动上传 R2 → 客户端从 R2 更新」。
+- 改动点：
+  - `package.json` 0.9.1 → 0.9.2；面向用户的 `CHANGELOG.md` 加 0.9.2 中英文两节（Spotify Premium 直接播放、老登录需退出重登一次；试听长度与拖动修正、原因说明；只登海外平台时的多平台说明）。
+  - `scripts/package-smoke.cjs`：「`app.asar.unpacked` 里没有 exe / dll / node」改为与打包 / CI 护栏共用 `isAllowedNativeAddon()` 白名单（#426 漏改，否则正式包必然判红），并新增「有且只有一份本平台 node-librespot 预编译插件」。
+  - `scripts/package-smoke-asar.cjs` 加第 3 项：从安装目录的 `app.asar` 解析并加载 `@lox-audioserver/node-librespot`（`.node` 自动落到 `app.asar.unpacked`），只加载、不建会话不联网；`package-smoke.cjs` 对应加一条判定。
+- 验证：本机 `pnpm package:win`（193 秒，解包目录里只剩 `win32-x64-msvc/librespot_addon.node`）；对未安装的 `win-unpacked/Lyrae.exe` + 临时资料目录跑 `package-smoke.cjs` 23 项全过（含新增两项白名单与 Spotify 模块加载；没有覆盖本机已装的 0.9.1）；`ci-guard --check-tag v0.9.2` 通过；`release-notes.mjs --version 0.9.2` 摘出中英文说明；`pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿。
+- 遗留与风险：Spotify 真账号整曲播放、试听引导文案都没有在真机上验过，0.9.2 装上后由用户验收；macOS / Linux 的 librespot 裁剪只在 CI 上第一次实跑。
+
 ## #426 — 2026-12-08 — 接入 Spotify 本平台原生解密出声（@lox-audioserver/node-librespot）与打包白名单
 
 - 目标：解决纯 Spotify Premium 单登用户只能回落国内平台试听的体验短板，在保持单 `<audio>` 引擎架构不变、不落盘明文、不破解免费权益的前提下，让 Spotify Premium 账号直接在本平台播放整曲（最高 Ogg Vorbis 320k）。

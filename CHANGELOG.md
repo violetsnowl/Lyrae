@@ -2,6 +2,12 @@
 
 写给使用者的版本说明。[English](#english)
 
+## 0.9.2 — 2026-12-08（预发布）
+
+- Spotify Premium 会员可以直接在 Lyrae 里播放 Spotify 的整首歌（最高 320 kbps），不用再借道其他平台。以前登录过 Spotify 的，需要在账号面板里退出、重新登录一次。免费账号仍会去你已登录的其他平台寻找同一录音。
+- 修正只能试听的歌：进度条显示实际能听的长度，拖不到试听范围外；底部会说明为什么只能试听，并可以一键去连接更多平台。
+- 只登录了 Spotify、YouTube Music 或 Apple Music 时，账号面板里会说明这些平台目前主要负责同步歌单和歌词，建议再连一个常用的国内平台来补全音源。
+
 ## 0.9.1 — 2026-12-07（预发布）
 
 - Windows 安装程序改成向导式：可以自己选安装位置，装完可以选择是否马上打开；中文系统显示中文界面。已经装了 0.9.0 的，会在后台自动更新到这一版，不会弹出安装界面。
@@ -50,6 +56,12 @@
 ## English
 
 Release notes for people who use Lyrae.
+
+### 0.9.2 — 2026-12-08 (pre-release)
+
+- Spotify Premium members can now play full Spotify tracks right in Lyrae (up to 320 kbps), with no detour through other platforms. If you signed in to Spotify before, sign out and back in once from the account panel. Free accounts still fall back to the same recording on your other signed-in platforms.
+- Preview-only tracks are fixed: the progress bar shows the length you can actually hear and won't seek past it. The player explains why a track is a preview and offers a one-click way to connect more platforms.
+- If you've only signed in to Spotify, YouTube Music or Apple Music, the account panel now explains that these mainly sync playlists and lyrics for now, and suggests adding a platform you use for full playback.
 
 ### 0.9.1 — 2026-12-07 (pre-release)
 

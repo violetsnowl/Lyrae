@@ -137,8 +137,13 @@ const nativeFiles = (dir) => {
 
     // 0) 静态：安装目录里 asar 外面不该有 exe / dll / node（解灰服务端和提权、装服务的 exe 不进安装包）
     const unpacked = path.join(path.dirname(exe), 'resources', 'app.asar.unpacked');
-    const strays = nativeFiles(unpacked);
-    rec('app.asar.unpacked 里没有 exe / dll / node', strays.length === 0, strays);
+    // #426 起只放行 Spotify 音频用的 node-librespot 预编译 .node（与打包 / CI 护栏同一条白名单）
+    const { isAllowedNativeAddon } = await import(require('node:url').pathToFileURL(path.join(__dirname, 'package-args.mjs')).href);
+    const natives = nativeFiles(unpacked);
+    const strays = natives.filter((rel) => !isAllowedNativeAddon(rel));
+    const librespot = natives.filter((rel) => isAllowedNativeAddon(rel));
+    rec('app.asar.unpacked 里除 node-librespot 白名单外没有 exe / dll / node', strays.length === 0, strays);
+    rec('app.asar.unpacked 里有本平台的 node-librespot 预编译插件', librespot.length === 1, librespot);
 
     // 0b) 静态：安装后的 Lyrae.exe 里熔断状态符合预期（#396）
     const fuses = require(require.resolve('@electron/fuses', { paths: [require.resolve('app-builder-lib/package.json', { paths: [require.resolve('electron-builder/package.json')] })] }));
@@ -249,6 +254,7 @@ const nativeFiles = (dir) => {
     rec('kuromoji 日语罗马音转写成功（字典加载，读安装目录里的 app.asar）', Array.isArray(roman) && roman.every((s) => typeof s === 'string' && s.length > 0), asarOut.error || roman);
     const gate = asarOut.gate || {};
     rec('解灰闸生效、解灰引擎是禁用桩（读安装目录里的 app.asar）', gate.blocked === true && gate.stubThrows === true, gate);
+    rec('Spotify 原生解密模块能从安装目录加载（node-librespot，读安装目录里的 app.asar）', asarOut.librespot?.createSession === true, asarOut.error || asarOut.librespot);
 
     // 7) 单实例：同一个资料目录再起一次（第二个进程自己退出，主窗口还是一个）
     const before = lyraeProcs();
