@@ -1229,6 +1229,8 @@ function PlatformLogin({
 /**
  * 汽水整曲播放授权（#212）：车机协议要单独用抖音扫码授权，授权后汽水的歌直接在汽水出声（只有标准音质）；
  * 不授权时照常从别的平台找同一首。和汽水登录（导入歌单用）互相独立，所以登录前后都显示。
+ * #431：2026-12-08 起汽水车机接口对所有曲目都不回播放信息（#430 结案），文案如实说明「暂时不供音、由其他平台接」；
+ * 汽水恢复供音后取链会自动用回车机通道，届时把两处文案改回。
  */
 function QishuiCarAuth() {
   const api = window.nebulaAPI;
@@ -1306,7 +1308,7 @@ function QishuiCarAuth() {
           整曲播放<span>已授权</span>
         </div>
         <p className="rp-note" role="status">
-          {nick ? `抖音账号 ${nick}。` : ''}汽水的歌会直接在汽水播放（标准音质）。
+          {nick ? `抖音账号 ${nick}。` : ''}授权已生效。目前汽水暂时没有通过这个通道提供音频，期间汽水的歌会从你登录的其他平台找同一首播放，汽水恢复后自动改回本平台播放（标准音质）。
         </p>
         <button type="button" className="btn sec full" onClick={() => api.qishuiCarLogout?.().then(load)}>
           取消播放授权
@@ -1318,7 +1320,7 @@ function QishuiCarAuth() {
       <div className="rp-extra-head">
         整曲播放<span>{state === 'expired' ? '授权已过期' : '可选'}</span>
       </div>
-      <p className="rp-note">用抖音扫码授权后，汽水的歌可以直接在汽水播放（标准音质）。不授权时，会从其他平台找同一首歌播放。</p>
+      <p className="rp-note">抖音扫码授权后，汽水的歌可以在汽水本平台播放（标准音质）。目前汽水暂时没有通过这个通道提供音频，期间汽水的歌都会从你登录的其他平台找同一首播放。</p>
       <div className="rp-flow">
         {qr ? <img className="rp-qr" src={qr} alt="抖音授权二维码" /> : null}
         {status ? <div className="rp-flow-status">{status}</div> : null}
