@@ -651,11 +651,14 @@
 .ob-hint {
   position: fixed;
   z-index: 92;
-  max-width: 300px;
-  padding: 9px 13px;
+  width: max-content;
+  max-width: min(380px, calc(100vw - 32px));
+  padding: 9px 14px;
   border-radius: 12px;
   font-size: 13px;
   line-height: 1.55;
+  letter-spacing: 0.02em;
+  text-wrap: balance;
   color: var(--fg);
   --g3-tint: 0.3;
   --g3-blur: 24px;
@@ -670,6 +673,22 @@
   opacity: 1;
   transform: none;
 }
+/* 照着做了：轻轻上浮、虚化散开，像星点隐去 */
+.ob-hint.is-done {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.97);
+  filter: blur(6px);
+  transition:
+    opacity 0.55s var(--ease-std),
+    transform 0.7s var(--ease-std),
+    filter 0.6s var(--ease-std);
+}
+/* 没理它、到时间了：原地慢慢淡掉 */
+.ob-hint.is-gone {
+  opacity: 0;
+  transform: none;
+  transition: opacity 0.8s var(--ease-std);
+}
 
 @media (prefers-reduced-motion: reduce) {
   .app[data-ob] .stage-3d.is-bounded .space-plane,
@@ -679,7 +698,8 @@
   .ob-copy > *,
   .ob-label,
   .ob-night,
-  .ob-flyer {
+  .ob-flyer,
+  .ob-hint {
     transition-duration: 0.01s !important;
     animation-duration: 0.01s !important;
   }

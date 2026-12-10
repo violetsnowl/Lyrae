@@ -66,8 +66,9 @@ export function setOnboardingEnabled(on: boolean): void {
 }
 
 /** 「再看一遍新手引导」/ 实验室里的「现在播一遍」。 */
+/** 再看一遍：从开场重新播，两条一次性提示也重新算（看完后第一次放歌、第一次聆听时再出现）。 */
 export function replayOnboarding(): void {
-  setOnboarding({ run: state.run + 1 });
+  setOnboarding({ run: state.run + 1, tips: { cover: false, listen: false } });
 }
 
 export function markOnboardingDone(): void {
