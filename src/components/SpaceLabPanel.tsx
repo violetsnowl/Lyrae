@@ -2,6 +2,7 @@ import { memo, useEffect } from 'react';
 import { runSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../lib/space/lab';
 import { useToneProgress } from '../lib/space/tone';
 import { replayOnboarding, setOnboardingEnabled, useOnboarding } from '../lib/onboarding';
+import { previewWhatsNew } from '../lib/whatsNew';
 import './space-lab.css';
 
 /**
@@ -122,6 +123,15 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
               现在播一遍引导
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              setSpaceLab({ open: false });
+              previewWhatsNew();
+            }}
+          >
+            现在弹一次更新说明
+          </button>
         </div>
       </div>
 

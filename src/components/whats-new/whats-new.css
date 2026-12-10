@@ -1,0 +1,148 @@
+/* 「更新了这些」卡片（NEBULA_UI_SYSTEM §9.13）：和新手引导同一套语言——G3 玻璃、衬线标题、星点、白色主按钮 */
+
+/* 卡片身后一圈很淡的暗影，只为让字立得住；在窗口三键（88+）之下 */
+.wn-veil {
+  position: fixed;
+  inset: 0;
+  z-index: 86;
+  background: radial-gradient(ellipse 46% 52% at 50% 50%, rgba(4, 5, 10, 0.46), rgba(4, 5, 10, 0.16) 62%, rgba(4, 5, 10, 0) 100%);
+  opacity: 0;
+  transition: opacity 0.6s var(--ease-std);
+}
+.wn-veil.is-on {
+  opacity: 1;
+}
+.wn-veil.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.wn-card {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  z-index: 87;
+  width: min(440px, calc(100vw - 48px));
+  padding: 26px 28px 20px;
+  border-radius: 22px;
+  color: var(--fg);
+  --g3-tint: 0.32;
+  --g3-blur: 28px;
+  -webkit-app-region: no-drag;
+  translate: -50% -50%;
+  opacity: 0;
+  transform: translateY(12px) scale(0.98);
+  filter: blur(6px);
+}
+/* 过渡写在两个类上：.glass-g3 自己声明了 transition（--tint-l），单类会被它盖掉 */
+.wn-card.glass-g3 {
+  transition:
+    opacity 0.5s var(--ease-std),
+    transform 0.7s var(--ease-std),
+    filter 0.6s var(--ease-std),
+    --tint-l 0.8s ease;
+}
+.wn-card.is-on {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+/* 收起：上浮、虚化散开，像星点隐去（同一次性提示的 is-done） */
+.wn-card.is-out {
+  opacity: 0;
+  transform: translateY(-8px) scale(0.97);
+  filter: blur(6px);
+  pointer-events: none;
+}
+.wn-card.glass-g3.is-out {
+  transition:
+    opacity 0.55s var(--ease-std),
+    transform 0.7s var(--ease-std),
+    filter 0.6s var(--ease-std);
+}
+
+.wn-eyebrow {
+  margin: 0;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: var(--fg-3);
+}
+.wn-card h2 {
+  margin: 6px 0 0;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  font-weight: 600;
+  font-size: 26px;
+  line-height: 1.3;
+  letter-spacing: 0.04em;
+  color: rgba(255, 255, 255, 0.95);
+}
+
+.wn-list {
+  display: grid;
+  gap: 14px;
+  margin: 18px 0 0;
+  padding: 0;
+  list-style: none;
+}
+/* 条目像星座里的星一颗颗亮起 */
+.wn-list li {
+  position: relative;
+  padding-left: 18px;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.5s var(--ease-std) calc(0.2s + var(--i) * 0.09s),
+    transform 0.6s var(--ease-std) calc(0.2s + var(--i) * 0.09s);
+}
+.wn-card.is-on .wn-list li,
+.wn-card.is-out .wn-list li {
+  opacity: 1;
+  transform: none;
+}
+.wn-list li::before {
+  content: '';
+  position: absolute;
+  left: 2px;
+  top: 8px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 0 8px rgba(255, 255, 255, 0.55);
+}
+.wn-list b {
+  display: block;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.5;
+  letter-spacing: 0.02em;
+}
+.wn-list span {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--fg-2);
+}
+
+.wn-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 20px;
+}
+.wn-acts .ob-btn {
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 11px;
+  font-size: 13px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wn-veil,
+  .wn-card,
+  .wn-list li {
+    transition-duration: 0.01s !important;
+    transition-delay: 0s !important;
+  }
+}

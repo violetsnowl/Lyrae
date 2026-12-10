@@ -288,6 +288,77 @@ async function main() {
     log('新手引导：开场 / 两段式跳过 / 记完成 / 四步（#432）', JSON.stringify({ early, open, confirm, after, reopened, s1, s2, s3, s4, end }));
   }
 
+  // ---------- 0c) 更新说明卡（NEBULA_UI_SYSTEM §9.13，#436）----------
+  // 按版本自适应：当前版本在 CHANGELOG 中文一节里有加粗条目才该弹。全新安装不弹只记版本；
+  // 老用户（本地有旧数据）弹一次、记版本、重开不再弹；这次在播引导就不弹也不记，下次打开再弹。
+  let whatsNewOk = false;
+  {
+    const version = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')).version;
+    const cl = fs.readFileSync(path.join(__dirname, '..', 'CHANGELOG.md'), 'utf8').replace(/\r\n?/g, '\n').split('\n');
+    const enAt = cl.findIndex((l) => /^##\s+English\s*$/i.test(l));
+    const at = cl.findIndex((l, i) => i < enAt && new RegExp(`^##\\s+${version.replace(/\./g, '\\.')}(\\s|$)`).test(l));
+    let expectItems = 0;
+    if (at >= 0) {
+      for (let i = at + 1; i < enAt; i++) {
+        if (/^#{1,2}\s/.test(cl[i]) || /^---\s*$/.test(cl[i])) break;
+        if (/^- \*\*.+?\*\*\s*[：:]/.test(cl[i])) expectItems++;
+      }
+    }
+    expectItems = Math.min(expectItems, 4);
+    const seenOf = (p) => p.evaluate(() => JSON.parse(localStorage.getItem('lyrae.whatsNew.v1') || '{}').seen ?? null);
+    const cardOf = (p) => p.evaluate(() => document.querySelectorAll('.wn-card.is-on .wn-list li').length);
+    const run = async (label, seed) => {
+      const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+      await ctx.addInitScript((s) => {
+        if (sessionStorage.getItem('qa-wn')) return;
+        sessionStorage.setItem('qa-wn', '1');
+        localStorage.clear();
+        for (const [k, v] of Object.entries(s)) localStorage.setItem(k, v);
+      }, seed);
+      const p = await ctx.newPage();
+      p.on('pageerror', (err) => errors.push(`pageerror(whats-new-${label}): ${String(err)}`));
+      await p.goto(APP_URL, { waitUntil: 'load' });
+      await p.waitForTimeout(2600);
+      return { ctx, p };
+    };
+    // 全新安装
+    const a = await run('fresh', {});
+    const fresh = { card: await cardOf(a.p), seen: await seenOf(a.p) };
+    await a.ctx.close();
+    // 老用户（引导已看过）
+    const b = await run('upgrade', { 'lyrae.onboarding.v1': JSON.stringify({ done: true, foyerNotes: 3, tips: { cover: true, listen: true } }) });
+    const upgrade = { card: await cardOf(b.p), seen: await seenOf(b.p), eyebrow: await b.p.evaluate(() => document.querySelector('.wn-eyebrow')?.textContent ?? '') };
+    if (upgrade.card) {
+      await b.p.keyboard.press('Escape');
+      await b.p.waitForTimeout(900);
+    }
+    upgrade.closed = await b.p.evaluate(() => !document.querySelector('.wn-card'));
+    await b.p.reload({ waitUntil: 'load' });
+    await b.p.waitForTimeout(2600);
+    upgrade.again = await cardOf(b.p);
+    await b.ctx.close();
+    // 老用户但这次在播引导（0.9.2 升级上来）：不弹不记；跳过引导后重开才弹
+    const c = await run('deferred', { 'music-nebula.qa-old-data': '1' });
+    const deferred = { ob: await c.p.evaluate(() => document.querySelector('.app')?.getAttribute('data-ob') ?? null), card: await cardOf(c.p), seen: await seenOf(c.p) };
+    await c.p.locator('.ob-skip').click();
+    await c.p.waitForTimeout(400);
+    await c.p.locator('.ob-skipc button', { hasText: '跳过' }).first().click();
+    await c.p.waitForTimeout(1700);
+    await c.p.reload({ waitUntil: 'load' });
+    await c.p.waitForTimeout(2600);
+    deferred.next = await cardOf(c.p);
+    deferred.nextSeen = await seenOf(c.p);
+    await c.ctx.close();
+    const has = expectItems > 0;
+    whatsNewOk =
+      fresh.card === 0 && fresh.seen === version &&
+      upgrade.card === expectItems && upgrade.seen === version && upgrade.closed && upgrade.again === 0 &&
+      (!has || upgrade.eyebrow === `Lyrae ${version}`) &&
+      !!deferred.ob && deferred.card === 0 && deferred.seen === (has ? null : version) &&
+      deferred.next === expectItems && deferred.nextSeen === version;
+    log('更新说明卡：全新不弹 / 老用户弹一次 / 播引导时留到下次（#436）', JSON.stringify({ version, expectItems, fresh, upgrade, deferred }));
+  }
+
   // ---------- 1) 密度与虚拟化 ----------
   const stats = await page.evaluate(() => {
     const vw = innerWidth;
@@ -3079,6 +3150,7 @@ async function main() {
     !emptyOk ||
     !foyerFirstOk ||
     !onboardingOk ||
+    !whatsNewOk ||
     !edgeHideOk ||
     !panelStays ||
     !shuffleOk ||
@@ -3152,6 +3224,7 @@ async function main() {
     firstRunEmpty: !emptyOk,
     firstRunFoyer: !foyerFirstOk,
     onboarding: !onboardingOk,
+    whatsNew: !whatsNewOk,
     edgeHide: !edgeHideOk,
     panelStays: !panelStays,
     shuffle: !shuffleOk,

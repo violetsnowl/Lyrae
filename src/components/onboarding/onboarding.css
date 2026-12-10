@@ -477,6 +477,13 @@
     opacity 0.4s var(--ease-std),
     transform 0.5s var(--ease-std);
 }
+/* .glass-g3（styles.css，打包时排在组件样式后面）自己声明了 transition（--tint-l），单类上的过渡会被它盖掉；用双类抢回来，放在各状态规则之前 */
+.ob-label.glass-g3 {
+  transition:
+    opacity 0.4s var(--ease-std),
+    transform 0.5s var(--ease-std),
+    --tint-l 0.8s ease;
+}
 .ob-label--left {
   left: 20px;
   top: 50%;
@@ -601,6 +608,13 @@
     transform 0.32s var(--ease-std),
     visibility 0s linear 0.32s;
 }
+.ob-skipc.glass-g3 {
+  transition:
+    opacity 0.26s var(--ease-std),
+    transform 0.32s var(--ease-std),
+    visibility 0s linear 0.32s,
+    --tint-l 0.8s ease;
+}
 .ob-skipc.is-beside-win {
   right: 150px;
 }
@@ -668,6 +682,12 @@
   transition:
     opacity 0.3s var(--ease-std),
     transform 0.4s var(--ease-std);
+}
+.ob-hint.glass-g3 {
+  transition:
+    opacity 0.3s var(--ease-std),
+    transform 0.4s var(--ease-std),
+    --tint-l 0.8s ease;
 }
 .ob-hint.is-on {
   opacity: 1;

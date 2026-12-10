@@ -29,6 +29,8 @@ import { EmptyNebula, useEmptyPhase } from './components/EmptyNebula';
 import { Foyer } from './components/foyer/Foyer';
 import { Onboarding, type ObCommand, type ObFinishNext } from './components/onboarding/Onboarding';
 import { FirstTimeHints } from './components/onboarding/FirstTimeHints';
+import { WhatsNew } from './components/whats-new/WhatsNew';
+import { initWhatsNew } from './lib/whatsNew';
 import { replayOnboarding, shouldAutoStart, useOnboarding } from './lib/onboarding';
 import { useFoyerPalette } from './components/foyer/useFoyerPalette';
 import { mulberry32 } from './lib/rng';
@@ -125,6 +127,8 @@ export default function App() {
   const onboarding = useOnboarding();
   // 跳过门厅的启动（性能 / 回归脚本的 noFoyer）同样不自动播引导，与演示星云一样只能手动重播
   const [obAuto] = useState(() => (shouldAutoStart(!foyerEnabled) ? 1 : 0));
+  // 更新后第一次打开弹「更新了这些」（§9.13）；这次在播引导就留到下次
+  useState(() => initWhatsNew({ noIntro: !foyerEnabled, introPlaying: obAuto === 1 }));
   const obRun = onboarding.enabled && !demoNebula ? onboarding.run + obAuto : 0;
   const [obActive, setObActive] = useState(obAuto === 1);
 
@@ -998,6 +1002,7 @@ export default function App() {
         />
       )}
       <FirstTimeHints appRef={appRef} enabled={onboarding.enabled && onboarding.done && !obActive} playing={playerState.playing} />
+      <WhatsNew blocked={obActive} />
       <LoginSheet onOpenChange={setLoginSheetOpen} />
       <TooltipLayer />
         </main>

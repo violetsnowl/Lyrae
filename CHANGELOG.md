@@ -2,6 +2,22 @@
 
 写给使用者的版本说明。[English](#english)
 
+<!--
+应用内「更新了这些」卡片和发布页同源：更新后第一次打开，Lyrae 会从这里读取当前版本的中文一节，
+只挑开头加粗的条目（`- **标题**：说明……`），显示加粗标题和冒号后的第一句。想放进卡片的就加粗，建议 2–4 条；
+不加粗的条目只在这里和发布页显示。读取逻辑见 src/lib/whatsNew.ts。
+-->
+
+## 0.9.3 — 2026-12-09（预发布）
+
+- **新手引导**：第一次打开会有一段一分钟左右的引导，从天琴座的六颗星开始，在真实界面上带你认识连平台、歌单和藏在边上的入口。可以随时跳过，之后在 设置 › 通用 里能再看一遍。从 0.9.2 升级上来的也会看到一次。
+- **设置多了「通用」页**：关闭窗口时缩到托盘、开机时启动、检查更新、再看一遍引导，从「外观」搬到了新的「通用」页，外观只管界面长什么样。
+- **Spotify 登录后会先确认能不能直接播放**：如果 Spotify 拒绝为这个账号发放播放密钥，会马上改从你登录的其他平台找同一首播放，并在账号面板里说清原因。确认期间账号旁会显示「正在确认播放」。
+- 波点音乐按实际格式标音质，只列出真正有的档位（以前标「无损」的其实是 320k MP3）。
+- 汽水音乐账号详情里「整曲播放」的说明改为如实描述：汽水暂时没有通过这个通道提供音频，期间汽水的歌会从你登录的其他平台找同一首播放。
+- 门厅「进入星流 / 进入星云」下面多了一行说明，前三次打开时显示。第一次放歌、第一次进入聆听时，各有一句小提示，照着做了就会收起。
+- 更新以后第一次打开，会用一张小卡片说说这一版改了什么。
+
 ## 0.9.2 — 2026-12-08（预发布）
 
 - Spotify Premium 会员可以直接在 Lyrae 里播放 Spotify 的整首歌（最高 320 kbps），不用再借道其他平台。以前登录过 Spotify 的，需要在账号面板里退出、重新登录一次。免费账号仍会去你已登录的其他平台寻找同一录音。
@@ -56,6 +72,16 @@
 ## English
 
 Release notes for people who use Lyrae.
+
+### 0.9.3 — 2026-12-09 (pre-release)
+
+- **A guided tour**: the first time you open Lyrae, a one-minute tour starts from the six stars of Lyra and walks you through connecting platforms, your playlists and the entrances hidden at the screen edges, right on the real interface. You can skip it anytime and replay it from Settings › General. People upgrading from 0.9.2 will see it once too.
+- **A new General page in Settings**: close-to-tray, launch at startup, update checks and the tour replay moved from Appearance to the new General page, so Appearance is only about how things look.
+- **Spotify checks whether it can play right after you sign in**: if Spotify refuses to issue playback keys for the account, Lyrae immediately falls back to the same recording on your other signed-in platforms and explains why in the account panel. While checking, the account shows "Checking playback".
+- Bodian Music quality labels now follow the actual audio format and list only the tiers that really exist (the old "Lossless" was actually a 320k MP3).
+- The full-track playback note in Qishui Music account details now tells it like it is: Qishui isn't serving audio through that channel for now, so Qishui tracks play the same recording from your other signed-in platforms in the meantime.
+- The foyer shows a short note under "Enter the stream / Enter the nebula" for your first three launches. The first time you play a song and the first time you enter listening mode, a small tip appears and tucks itself away once you've tried it.
+- The first launch after an update shows a small card about what changed in that version.
 
 ### 0.9.2 — 2026-12-08 (pre-release)
 
