@@ -4,7 +4,7 @@
   "description": "A desktop music player that unfolds your cross-platform library into an endless nebula of album covers.",
   "license": "GPL-3.0-only",
   "private": true,
-  "version": "0.9.2",
+  "version": "0.9.3",
   "type": "module",
   "main": "electron/main.cjs",
   "scripts": {

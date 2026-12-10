@@ -5,7 +5,7 @@ import './whats-new.css';
 
 /**
  * 「更新了这些」卡片（NEBULA_UI_SYSTEM §9.13）：更新后第一次打开，启动稳下来约 1.1s 后从中间浮现，
- * 条目像星点一样依次亮起；「好的」/ Esc / 点卡外收起（上浮、虚化散开，和一次性提示同一套收法）。
+ * 条目像星点一样依次亮起；「关闭」/ Esc / 点卡外收起（上浮、虚化散开，和一次性提示同一套收法）。
  * 「完整说明」在浏览器打开这一版的发布页。新手引导在播时不出现。
  */
 type Phase = 'pre' | 'on' | 'out';
@@ -83,7 +83,7 @@ export function WhatsNew({ blocked }: { blocked: boolean }) {
             完整说明
           </button>
           <button type="button" ref={okRef} className="ob-btn ob-btn--primary" onClick={close}>
-            好的
+            关闭
           </button>
         </div>
       </section>

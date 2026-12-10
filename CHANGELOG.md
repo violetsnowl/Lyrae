@@ -8,7 +8,7 @@
 不加粗的条目只在这里和发布页显示。读取逻辑见 src/lib/whatsNew.ts。
 -->
 
-## 0.9.3 — 2026-12-09（预发布）
+## 0.9.3 — 2026-12-10（预发布）
 
 - **新手引导**：第一次打开会有一段一分钟左右的引导，从天琴座的六颗星开始，在真实界面上带你认识连平台、歌单和藏在边上的入口。可以随时跳过，之后在 设置 › 通用 里能再看一遍。从 0.9.2 升级上来的也会看到一次。
 - **设置多了「通用」页**：关闭窗口时缩到托盘、开机时启动、检查更新、再看一遍引导，从「外观」搬到了新的「通用」页，外观只管界面长什么样。
@@ -73,7 +73,7 @@
 
 Release notes for people who use Lyrae.
 
-### 0.9.3 — 2026-12-09 (pre-release)
+### 0.9.3 — 2026-12-10 (pre-release)
 
 - **A guided tour**: the first time you open Lyrae, a one-minute tour starts from the six stars of Lyra and walks you through connecting platforms, your playlists and the entrances hidden at the screen edges, right on the real interface. You can skip it anytime and replay it from Settings › General. People upgrading from 0.9.2 will see it once too.
 - **A new General page in Settings**: close-to-tray, launch at startup, update checks and the tour replay moved from Appearance to the new General page, so Appearance is only about how things look.
