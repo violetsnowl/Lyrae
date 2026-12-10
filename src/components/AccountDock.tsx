@@ -23,7 +23,8 @@ import { TYPO, measureUnits, renderUnits, unitFrame, waveOf, wholeLift, type Uni
 import './listen/lyric-words.css';
 import './dock/right-panel.css';
 
-export type DockSettingsPage = 'lyrics' | 'listen' | 'bg' | 'look';
+/** 设置的五个页签：前四页管听歌时的体验，「通用」管软件本身（启动与窗口、帮助、关于；以后的反馈、缓存也放这里）。 */
+export type DockSettingsPage = 'lyrics' | 'listen' | 'bg' | 'look' | 'general';
 
 interface AccountDockProps {
   visible: boolean;
@@ -36,7 +37,7 @@ interface AccountDockProps {
   accountListNonce?: number;
   /** 外部关闭面板（新手引导换步时收起）：nonce 变化时关掉。 */
   closeNonce?: number;
-  /** 「设置 › 外观」最底下的「再看一遍新手引导」（引导的开发者开关打开时才有）。 */
+  /** 「设置 › 通用 › 帮助」里的「再看一遍新手引导」。 */
   onReplayOnboarding?: () => void;
   bgSetting: BackgroundSetting;
   coverMode: CoverBgMode;
@@ -277,7 +278,7 @@ function RefreshRow({ loading, onRefresh }: { loading: boolean; onRefresh: () =>
 const UPDATE_TICK_HOLD = 1500;
 
 /**
- * 设置 › 外观 › 窗口（第 2 批原生外壳打开时才显示）：关闭时缩到托盘、开机自启（默认关）。
+ * 设置 › 通用 › 启动与窗口（第 2 批原生外壳打开时才显示）：关闭时缩到托盘、开机自启（默认关）。
  */
 function WindowShellGroup() {
   const api = typeof window !== 'undefined' ? window.nebulaAPI : undefined;
@@ -312,7 +313,7 @@ function WindowShellGroup() {
 
   return (
     <>
-      <div className="g-title">窗口</div>
+      <div className="g-title">启动与窗口</div>
       <div className="group">
         <div className="row">
           <span className="lbl">
@@ -336,7 +337,7 @@ function WindowShellGroup() {
 }
 
 /**
- * 设置 › 外观 › 检查更新（应用内更新，桌面版才有）：一行，名称 = Lyrae + 当前版本，小字随状态变，行尾按状态三选一
+ * 设置 › 通用 › 关于（应用内更新，桌面版才有）：一行，名称 = Lyrae + 当前版本，小字随状态变，行尾按状态三选一
  * （刷新图标 / 「现在重启」/「去下载…」/ 什么都不放）。图标规则同 §6「行尾图标」：检查中旋转、此时点击无效；
  * 只有用户手动点的那次检查结果是「已是最新」时换成勾，1.5 秒后复原，后台自动检查不换勾。
  */
@@ -394,7 +395,7 @@ function UpdateGroup({ version }: { version: string }) {
   }
   return (
     <>
-      <div className="g-title">检查更新</div>
+      <div className="g-title">关于</div>
       <div className="group">
         <div className="row">
           <span className="lbl">
@@ -2642,11 +2643,15 @@ export const AccountDock = memo(function AccountDock({
           <Tg checked={perfPriority} onChange={onPerfPriority} label="性能优先" />
         </div>
       </div>
+    </>
+  );
+
+  const generalPage = (
+    <>
       <WindowShellGroup />
-      <UpdateGroup version={appVersion} />
       {onReplayOnboarding && (
         <>
-          <div className="g-title">新手引导</div>
+          <div className="g-title">帮助</div>
           <div className="group">
             <RowButton
               onClick={() => {
@@ -2664,6 +2669,7 @@ export const AccountDock = memo(function AccountDock({
           </div>
         </>
       )}
+      <UpdateGroup version={appVersion} />
       <p className="rp-foot">下次打开会回到这次的歌单和正在播放的歌</p>
     </>
   );
@@ -2682,6 +2688,7 @@ export const AccountDock = memo(function AccountDock({
           { value: 'listen', label: '聆听' },
           { value: 'bg', label: '背景' },
           { value: 'look', label: '外观' },
+          { value: 'general', label: '通用' },
         ]}
         onChange={setSettingsPage}
       />
@@ -2692,7 +2699,9 @@ export const AccountDock = memo(function AccountDock({
             ? listenPage
             : settingsPage === 'bg'
               ? bgPage
-              : lookPage}
+              : settingsPage === 'look'
+                ? lookPage
+                : generalPage}
       </div>
       {/* 始终在 DOM 里（qa 脚本直接对它 setInputFiles），由「自定义」块和「选择图片或视频…」打开 */}
       <input

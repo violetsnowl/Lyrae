@@ -48,7 +48,7 @@ function saveShellSettings(filePath, patch, current = defaultShellSettings()) {
  */
 const CLOSE_TO_TRAY_NOTICE = Object.freeze({
   title: 'Lyrae 还在后台播放',
-  body: '再打开一次 Lyrae（或点托盘图标）就能回到窗口。想点关闭直接退出，可以在设置 › 外观里关掉「关闭窗口时缩到托盘」。',
+  body: '再打开一次 Lyrae（或点托盘图标）就能回到窗口。想点关闭直接退出，可以在设置 › 通用里关掉「关闭窗口时缩到托盘」。',
 });
 
 /** 托盘悬停提示文字：无歌为 Lyrae，有歌为「歌名 — 歌手」。 */

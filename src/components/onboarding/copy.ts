@@ -26,7 +26,7 @@ export interface ObCopy {
 }
 
 const next = (label = '下一步', kind: ObAct['kind'] = 'primary'): ObAct => ({ label, act: 'next', kind });
-const REPLAY_TIP = '想再看一遍：设置 › 外观，最下面。';
+const REPLAY_TIP = '想再看一遍：设置 › 通用。';
 
 export const SKIP_QUIPS = [
   '跳过的话，之后在 Lyrae 里迷路了，可不怪我哦～',

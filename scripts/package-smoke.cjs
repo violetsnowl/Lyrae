@@ -207,15 +207,15 @@ const nativeFiles = (dir) => {
       const settings = all().find((b) => /^设置/.test(textOf(b)));
       log.push('settings:' + (settings ? textOf(settings) : 'none'));
       if (settings) { settings.click(); await wait(800); }
-      const look = all().find((b) => textOf(b) === '外观');
-      log.push('look:' + (look ? 'yes' : 'none'));
-      if (look) { look.click(); await wait(800); }
+      const general = all().find((b) => textOf(b) === '通用');
+      log.push('general:' + (general ? 'yes' : 'none'));
+      if (general) { general.click(); await wait(800); }
       return log;
     });
-    // 设置 › 外观：版本号在「检查更新」分组的那一行（名称「Lyrae v<版本>」），页脚只剩一句说明
-    const aboutRow = await page.evaluate(() => [...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '检查更新')?.nextElementSibling?.querySelector('.lbl')?.childNodes ? [...[...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '检查更新').nextElementSibling.querySelector('.lbl').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '');
+    // 设置 › 通用（#435）：版本号在「关于」分组的那一行（名称「Lyrae v<版本>」），页脚只剩一句说明
+    const aboutRow = await page.evaluate(() => [...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '关于')?.nextElementSibling?.querySelector('.lbl')?.childNodes ? [...[...document.querySelectorAll('.sd-panel .g-title')].find((t) => t.textContent.trim() === '关于').nextElementSibling.querySelector('.lbl').childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim() : '');
     const foot = await page.evaluate(() => document.querySelector('.rp-foot')?.innerText || '');
-    rec('外观页「检查更新」分组显示「Lyrae v<版本>」', aboutRow === 'Lyrae v' + pkgVersion && foot.includes('下次打开会回到'), { aboutRow, foot, clicked });
+    rec('通用页「关于」分组显示「Lyrae v<版本>」', aboutRow === 'Lyrae v' + pkgVersion && foot.includes('下次打开会回到'), { aboutRow, foot, clicked });
     const nativeShell = await page.evaluate(() => !!window.nebulaAPI?.nativeShell);
     if (nativeShell) {
       const winGroup = await page.evaluate(() => {
@@ -223,7 +223,7 @@ const nativeFiles = (dir) => {
         const hasSwitches = !!document.querySelector('.sd-panel [aria-label="关闭窗口时缩到托盘"]') && !!document.querySelector('.sd-panel [aria-label="开机时启动"]');
         return { titles, hasSwitches };
       });
-      rec('原生外壳包：外观页显示「窗口」分组与两个开关', winGroup.titles.includes('窗口') && winGroup.hasSwitches, winGroup);
+      rec('原生外壳包：通用页显示「启动与窗口」分组与两个开关', winGroup.titles.includes('启动与窗口') && winGroup.hasSwitches, winGroup);
     }
 
     // 3) 网易云：二维码 + 不登录搜索

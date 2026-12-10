@@ -744,7 +744,7 @@ export function Onboarding({
             再陪我看看
           </button>
         </div>
-        <p className="ob-back-tip">反悔了也行：设置 › 外观，最下面能再看一遍。</p>
+        <p className="ob-back-tip">反悔了也行：设置 › 通用里能再看一遍。</p>
       </div>
     </>
   );

@@ -1799,6 +1799,23 @@ async function main() {
   });
   await hideToggle('隐藏星云卡片');
   await hideToggle('隐藏星云上的歌词');
+  // #435：设置五个页签；外观只放「看起来什么样」，帮助（再看一遍引导）在通用页（浏览器里没有窗口、更新两组）
+  const titlesNow = () => page.evaluate(() => [...document.querySelectorAll('.sd-panel.sd-right .set-page .g-title')].map((t) => t.textContent.trim()));
+  const lookTitles = await titlesNow();
+  await page.locator('.sd-panel.sd-right .seg.wide button', { hasText: '通用' }).click();
+  await page.waitForTimeout(250);
+  const settingsTabs = await page.evaluate(() => {
+    const seg = [...document.querySelectorAll('.sd-panel.sd-right .seg.wide')].find((s) => s.querySelector('button')?.textContent.trim() === '歌词');
+    return seg ? [...seg.querySelectorAll('button')].map((b) => b.textContent.trim()) : [];
+  });
+  const generalTitles = await titlesNow();
+  const generalReplay = await page.evaluate(() => [...document.querySelectorAll('.sd-panel.sd-right .set-page [role="button"], .sd-panel.sd-right .set-page button')].some((b) => b.textContent.includes('再看一遍新手引导')));
+  const generalFoot = await page.evaluate(() => document.querySelector('.sd-panel.sd-right .set-page .rp-foot')?.textContent ?? '');
+  const settingsSplitOk =
+    settingsTabs.join('·') === '歌词·聆听·背景·外观·通用' &&
+    !lookTitles.some((t) => ['帮助', '关于', '启动与窗口', '新手引导', '检查更新', '窗口'].includes(t)) &&
+    generalTitles.includes('帮助') && generalReplay && generalFoot.includes('下次打开会回到');
+  log('设置拆出「通用」页（#435）', JSON.stringify({ settingsTabs, lookTitles, generalTitles, generalReplay, generalFoot }));
   await page.locator('.sd-panel.sd-right .seg.wide button', { hasText: '聆听' }).click();
   await page.evaluate((t) => window.__nebula.player.seek(t), hideT0);
   const hideOk =
@@ -3084,6 +3101,7 @@ async function main() {
     !capHazeOk ||
     !idleOk ||
     !hideOk ||
+    !settingsSplitOk ||
     !spaceKeyOk ||
     !setOk ||
     !progSmoothOk ||
@@ -3156,6 +3174,7 @@ async function main() {
     captionHaze: !capHazeOk,
     idleInPanel: !idleOk,
     hideStillListens: !hideOk,
+    settingsSplit: !settingsSplitOk,
     spaceKey: !spaceKeyOk,
     settingsLayout: !setOk,
     progressSmooth: !progSmoothOk,
