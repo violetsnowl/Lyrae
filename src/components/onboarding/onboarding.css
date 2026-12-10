@@ -1,0 +1,686 @@
+/* 新手引导（NEBULA_UI_SYSTEM §9.12，样张定稿 2026-12-08）。
+   层级：压暗 30 / 暗影 31 在舞台（10）和空状态（20）之上、播放条（50）与两侧 Dock（79–82）之下；
+   开场夜空 85 盖住 Dock 和光痕，不盖窗口三键（88+）；文案与边缘标签 86；跳过 96 / 确认气泡 97。 */
+
+/* ---------- 镜头：整片星云（舞台平面 / 空卡轮廓）跟着讲解移动 ---------- */
+.app[data-ob] .stage-3d.is-bounded .space-plane,
+.app[data-ob] .en-ghosts {
+  transform-origin: 50% 50%;
+  transform: translate3d(var(--ob-cx, 0px), var(--ob-cy, 0px), 0) scale(var(--ob-cs, 1)) rotateX(calc(var(--tilt, 0) * 1deg));
+  transition:
+    transform var(--ob-cd, 1.6s) var(--ease-std),
+    opacity 1.2s var(--ease-std) 0.35s,
+    --en-hole 0.9s var(--ease-std);
+}
+
+/* 开场：星云藏在夜空后面，镜头推近；展开时淡入并拉回 */
+.app[data-ob='open'] .stage-3d,
+.app[data-ob='open'] .en-ghosts {
+  opacity: 0;
+}
+.app[data-ob] .stage-3d {
+  transition: opacity 1.2s var(--ease-std) 0.35s;
+}
+
+/* 引导期间空卡填满整个画面（空状态平时在中间给标题留洞，empty-nebula.css 的 --en-hole） */
+.app[data-ob] {
+  --en-hole: 0;
+}
+.app[data-ob-seen] .en-ghosts span {
+  /* 展开时空卡重新从远处浮现（换动画名让入场重播；看过一次后一直用它，收尾时不会再闪一次） */
+  animation-name: en-float, ob-ghost-in;
+  animation-duration: var(--d, 20s), 1.4s;
+  animation-delay: var(--dl, 0s), var(--dc, 0.3s);
+}
+@keyframes ob-ghost-in {
+  from {
+    opacity: 0;
+    scale: 0.8;
+  }
+  to {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+/* 空状态标题区、播放条、回到中心、星云上的歌名 / 歌词在引导期间让开（有歌在放时播放条和歌词照常出来） */
+.app[data-ob]:not([data-ob-play]) :is(.lyrics-layer, .lyric-caption, .lyrics-intro) {
+  visibility: hidden;
+}
+.en-hero {
+  transition:
+    opacity 0.8s var(--ease-std) 0.2s,
+    visibility 0s linear 0s;
+}
+.app[data-ob] .en-hero {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    opacity 0.3s var(--ease-std),
+    visibility 0s linear 0.3s;
+}
+.app[data-ob]:not([data-ob-play]) .player-surface,
+.app[data-ob] .center-btn {
+  opacity: 0 !important;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ---------- 真界面的「演示」：光痕变亮、小球按下 ---------- */
+.app[data-ob-near~='left'] .sd-seam.sd-left,
+.app[data-ob-near~='right'] .sd-seam.sd-right {
+  opacity: 0.75;
+  height: 96px;
+}
+.app[data-ob-near~='left'] .sd-seam.sd-left.is-hidden,
+.app[data-ob-near~='right'] .sd-seam.sd-right.is-hidden {
+  opacity: 0;
+}
+.app[data-ob-near~='top'] .wb-sensor:not(.is-hidden) .wb-seam {
+  opacity: 0.75;
+  width: 96px;
+}
+.app[data-ob-press='right'] .sd-rail.sd-right button.sd-orb:nth-of-type(1) .sd-orb-icon,
+.app[data-ob-press='left-1'] .sd-rail.sd-left button.sd-orb:nth-of-type(1) .sd-orb-icon,
+.app[data-ob-press='left-2'] .sd-rail.sd-left button.sd-orb:nth-of-type(2) .sd-orb-icon {
+  transform: scale(0.9);
+}
+
+/* ---------- 压暗与文案暗影 ---------- */
+.app::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: rgba(4, 5, 8, 0.42);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 1s var(--ease-std);
+}
+.app[data-ob-dim]::before {
+  opacity: 1;
+}
+
+.ob-shade {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 31;
+  width: 70vw;
+  height: 80vh;
+  margin: -40vh 0 0 -35vw;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(closest-side, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0.36) 55%, transparent);
+  transform: translate(var(--ob-shx, 50vw), var(--ob-shy, 50vh));
+  opacity: 0;
+  transition:
+    transform 1.3s var(--ease-std),
+    opacity 0.8s ease;
+}
+.ob-shade.is-on {
+  opacity: 1;
+}
+
+/* ---------- 开场夜空与天琴座 ---------- */
+.ob-night {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  background:
+    radial-gradient(ellipse 70% 60% at 50% 34%, rgb(20 23 31 / 0.85), transparent 70%),
+    radial-gradient(ellipse 90% 70% at 30% 90%, rgb(22 21 24 / 0.7), transparent 70%),
+    rgb(5 6 9);
+  transition: opacity 1.4s var(--ease-std);
+}
+.ob-night.is-fading {
+  opacity: 0;
+  pointer-events: none;
+}
+.ob-night i {
+  position: absolute;
+  border-radius: 50%;
+  background: #fff;
+  opacity: var(--o);
+  animation: ob-twinkle var(--t) ease-in-out infinite alternate;
+}
+@keyframes ob-twinkle {
+  from {
+    opacity: var(--o);
+  }
+  to {
+    opacity: calc(var(--o) * 0.35);
+  }
+}
+
+.ob-sky {
+  position: fixed;
+  inset: 0;
+  z-index: 85;
+  pointer-events: none;
+}
+.ob-lines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  transition: opacity 0.8s ease;
+}
+.ob-lines line {
+  stroke: rgba(255, 255, 255, 0.32);
+  stroke-width: 0.9;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: stroke-dashoffset 1s var(--ease-std);
+}
+.ob-lines.is-drawn line {
+  stroke-dashoffset: 0;
+}
+.ob-lines.is-gone {
+  opacity: 0;
+}
+
+/* 星星：白点 + 光晕；展开时沿方向长成卡片（有歌就长成那首歌的封面，没歌是空卡轮廓）、落到星云里的位置，然后让给真卡片 */
+.ob-star {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--w);
+  height: var(--h);
+  border-radius: 50%;
+  background-color: #fff;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  transform: translate(var(--x), var(--y));
+  transition:
+    opacity 0.9s ease,
+    transform 1.9s var(--ease-std),
+    width 1.9s var(--ease-std),
+    height 1.9s var(--ease-std),
+    border-radius 1.1s var(--ease-std),
+    background-color 0.3s ease,
+    box-shadow 0.6s ease;
+}
+.ob-star::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: var(--halo);
+  height: var(--halo);
+  border-radius: 50%;
+  translate: -50% -50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0.1) 30%, transparent 62%);
+  transition: opacity 0.45s ease;
+}
+.ob-star.is-on {
+  opacity: 1;
+}
+.ob-star.is-card {
+  border-radius: 13px;
+  background-color: rgba(255, 255, 255, 0.035);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.ob-star.is-card::before {
+  opacity: 0;
+}
+/* 长成封面：白色先在上面一层褪掉，封面从点里显出来 */
+.ob-star::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: #fff;
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.ob-star.is-cover {
+  background-color: transparent;
+  box-shadow: 0 16px 38px rgba(0, 0, 0, 0.5);
+  transition:
+    opacity 0.5s ease,
+    transform 1.9s var(--ease-std),
+    width 1.9s var(--ease-std),
+    height 1.9s var(--ease-std),
+    border-radius 1.1s var(--ease-std),
+    box-shadow 0.8s ease;
+}
+.music-card[data-ob-hide] {
+  visibility: hidden;
+}
+.ob-star.is-cover::after {
+  animation: ob-unwhite 0.5s ease both;
+}
+@keyframes ob-unwhite {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+.ob-star.is-gone {
+  opacity: 0;
+}
+
+/* ---------- 文案 ---------- */
+.ob-copy {
+  position: fixed;
+  z-index: 86;
+  color: var(--fg);
+  transition: opacity 0.22s ease;
+}
+.ob-copy.is-out {
+  opacity: 0;
+  pointer-events: none;
+}
+.ob-copy[data-pos='open'] {
+  left: 50%;
+  top: 48.9%;
+  width: min(780px, calc(100vw - 64px));
+  transform: translateX(-50%);
+  text-align: center;
+}
+.ob-copy[data-pos='center'] {
+  left: 50%;
+  top: 50%;
+  width: min(740px, calc(100vw - 64px));
+  transform: translate(-50%, -54%);
+  text-align: center;
+}
+.ob-copy[data-pos='left'] {
+  left: max(96px, 10.8vw);
+  top: 50%;
+  width: min(480px, calc(100vw - 520px));
+  transform: translateY(-58%);
+}
+.ob-copy[data-pos='right'] {
+  left: max(520px, 41.4vw);
+  top: 50%;
+  width: min(480px, calc(100vw - 560px));
+  transform: translateY(-58%);
+}
+.ob-copy > * {
+  animation: ob-rise 0.9s var(--ease-std) both;
+}
+.ob-copy > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.ob-copy > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+.ob-copy > :nth-child(4) {
+  animation-delay: 0.24s;
+}
+@keyframes ob-rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+  to {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+.ob-copy h2 {
+  margin: 0;
+  font-family: 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif;
+  font-weight: 600;
+  font-size: clamp(30px, 2.8vw, 40px);
+  line-height: 1.32;
+  letter-spacing: 0.03em;
+  color: rgba(255, 255, 255, 0.95);
+  text-shadow: 0 2px 18px rgba(0, 0, 0, 0.35);
+  text-wrap: balance;
+}
+.ob-copy[data-pos='open'] h2 {
+  font-size: clamp(38px, 3.5vw, 50px);
+  letter-spacing: 0.06em;
+}
+.ob-copy p {
+  margin: 18px 0 0;
+  font-size: 15px;
+  line-height: 1.85;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.ob-copy[data-pos='open'] p,
+.ob-copy[data-pos='center'] p {
+  margin-inline: auto;
+  max-width: 560px;
+}
+.ob-copy .ob-small {
+  margin-top: 14px;
+  font-size: 12.5px;
+  color: var(--fg-3s);
+}
+.ob-small.is-wait {
+  animation:
+    ob-rise 0.9s var(--ease-std) both,
+    ob-breathe 1.4s ease-in-out 0.9s infinite;
+}
+@keyframes ob-breathe {
+  50% {
+    opacity: 0.45;
+  }
+}
+.ob-acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 32px;
+}
+.ob-copy[data-pos='open'] .ob-acts,
+.ob-copy[data-pos='center'] .ob-acts {
+  justify-content: center;
+}
+.ob-copy[data-pos='left'] .ob-acts > .ob-btn--text:first-child,
+.ob-copy[data-pos='right'] .ob-acts > .ob-btn--text:first-child {
+  margin-left: -10px;
+}
+
+/* 按钮：主按钮白 .92；文字按钮只让字自己变亮 */
+.ob-btn {
+  height: 42px;
+  padding: 0 20px;
+  border: 0;
+  border-radius: 12px;
+  background: none;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  transition:
+    background-color 0.18s var(--ease-std),
+    color 0.18s var(--ease-std),
+    transform 0.18s var(--ease-std);
+}
+.ob-btn:active {
+  transform: scale(0.97);
+}
+.ob-btn:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 2px;
+}
+.ob-btn--primary {
+  background: rgba(255, 255, 255, 0.92);
+  color: #0b0c10;
+}
+.ob-btn--primary:hover {
+  background: #fff;
+}
+.ob-btn--text {
+  padding: 0 10px;
+  color: var(--fg-2);
+}
+.ob-btn--text:hover {
+  color: var(--fg);
+}
+
+/* ---------- 进度点 ---------- */
+.ob-dots {
+  position: fixed;
+  left: 50%;
+  bottom: 34px;
+  z-index: 86;
+  display: flex;
+  gap: 8px;
+  transform: translateX(-50%);
+  pointer-events: none;
+  transition:
+    opacity 0.5s ease,
+    bottom 0.4s var(--ease-std);
+}
+.app[data-ob-play] .ob-dots {
+  bottom: 112px;
+}
+.ob-dots.is-hidden {
+  opacity: 0;
+}
+.ob-dots i {
+  width: 5px;
+  height: 5px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.22);
+  transition:
+    background-color 0.4s ease,
+    width 0.4s var(--ease-std);
+}
+.ob-dots i.is-on {
+  width: 16px;
+  background: rgba(255, 255, 255, 0.85);
+}
+
+/* ---------- 第 3 步：边缘标签（小球 / 搜索浮出时让到它们旁边） ---------- */
+.ob-label {
+  position: fixed;
+  z-index: 86;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--fg);
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: 0;
+  transition:
+    opacity 0.4s var(--ease-std),
+    transform 0.5s var(--ease-std);
+}
+.ob-label--left {
+  left: 20px;
+  top: 50%;
+  transform: translate(-8px, -50%);
+}
+.ob-label--right {
+  right: 20px;
+  top: 50%;
+  transform: translate(8px, -50%);
+}
+.ob-label--top {
+  left: 50%;
+  top: 16px;
+  transform: translate(-50%, -8px);
+}
+.ob-label--left.is-on,
+.ob-label--right.is-on {
+  opacity: 1;
+  transform: translate(0, -50%);
+}
+.ob-label--top.is-on {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.ob-label--left.is-on.is-pushed {
+  transform: translate(58px, -50%);
+}
+.ob-label--right.is-on.is-pushed {
+  transform: translate(-58px, -50%);
+}
+.ob-label--top.is-on.is-pushed {
+  transform: translate(-50%, 48px);
+}
+
+/* ---------- 第 2 步：歌单封面飞进星云 ---------- */
+.ob-flyer {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 84;
+  width: var(--w);
+  height: var(--w);
+  object-fit: cover;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  pointer-events: none;
+  transform: translate(var(--x), var(--y));
+  transition:
+    transform 0.8s var(--ease-std),
+    width 0.8s var(--ease-std),
+    height 0.8s var(--ease-std),
+    border-radius 0.8s var(--ease-std),
+    opacity 0.4s ease;
+}
+.ob-flyer[data-phase='from'] {
+  transition: none;
+}
+.ob-flyer[data-phase='to'],
+.ob-flyer[data-phase='gone'] {
+  border-radius: 14px;
+}
+.ob-flyer[data-phase='gone'] {
+  opacity: 0;
+}
+
+/* ---------- 跳过（两段式） ---------- */
+.ob-skip {
+  position: fixed;
+  top: 6px;
+  right: 16px;
+  z-index: 96;
+  height: 24px;
+  padding: 0 4px;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--fg-3s);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+  transition:
+    color 0.16s ease,
+    scale 0.16s ease,
+    opacity 0.2s ease;
+}
+.ob-skip.is-beside-win {
+  right: 152px;
+}
+.ob-skip:hover {
+  color: var(--fg);
+  scale: 1.035;
+}
+.ob-skip:focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.55);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+.ob-skip.is-hidden {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.ob-skipc {
+  position: fixed;
+  top: 44px;
+  right: 20px;
+  z-index: 97;
+  width: 320px;
+  padding: 16px 18px 14px;
+  border-radius: 16px;
+  color: var(--fg);
+  --g3-tint: 0.3;
+  --g3-blur: 24px;
+  -webkit-app-region: no-drag;
+  transform-origin: 92% 0;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-6px) scale(0.96);
+  pointer-events: none;
+  transition:
+    opacity 0.26s var(--ease-std),
+    transform 0.32s var(--ease-std),
+    visibility 0s linear 0.32s;
+}
+.ob-skipc.is-beside-win {
+  right: 150px;
+}
+.ob-skipc.is-open {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  pointer-events: auto;
+  transition:
+    opacity 0.26s var(--ease-std),
+    transform 0.32s var(--ease-std),
+    visibility 0s;
+}
+.ob-skipc h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.ob-quip {
+  margin: 6px 0 0;
+  min-height: 43px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--fg-2);
+}
+.ob-skipc-acts {
+  display: flex;
+  justify-content: flex-end;
+  gap: 6px;
+  margin-top: 14px;
+}
+.ob-skipc .ob-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+.ob-back-tip {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid rgba(255, 255, 255, 0.065);
+  font-size: 12px;
+  color: var(--fg-3s);
+}
+
+/* ---------- 引导之后的一次性提示 ---------- */
+.ob-hint {
+  position: fixed;
+  z-index: 92;
+  max-width: 300px;
+  padding: 9px 13px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--fg);
+  --g3-tint: 0.3;
+  --g3-blur: 24px;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(6px);
+  transition:
+    opacity 0.3s var(--ease-std),
+    transform 0.4s var(--ease-std);
+}
+.ob-hint.is-on {
+  opacity: 1;
+  transform: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app[data-ob] .stage-3d.is-bounded .space-plane,
+  .app[data-ob] .en-ghosts,
+  .ob-star,
+  .ob-shade,
+  .ob-copy > *,
+  .ob-label,
+  .ob-night,
+  .ob-flyer {
+    transition-duration: 0.01s !important;
+    animation-duration: 0.01s !important;
+  }
+}

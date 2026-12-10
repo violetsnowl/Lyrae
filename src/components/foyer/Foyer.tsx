@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { Track } from '../../lib/catalog';
+import { claimFoyerNotes } from '../../lib/onboarding';
 import type { EmptyPhase } from '../EmptyNebula';
 import './foyer.css';
 
@@ -27,13 +28,30 @@ type Props = {
   onLogin: () => void;
 };
 
+/** 门厅注释（NEBULA_UI_SYSTEM §9.12）：新手引导完成后的前 3 次门厅，给两种去处各配一句说明，不说谜语。 */
+const NOTE: Record<string, string> = {
+  进入星流: '按你的口味，一首接一首',
+  进入星云: '你的歌铺成一片，随手点着听',
+};
+
+function Note({ on, label }: { on: boolean; label: string }) {
+  return on && NOTE[label] ? <small className="foyer-note">{NOTE[label]}</small> : null;
+}
+
 export function Foyer({ phase, song, onResume, onMain, onFlow, onImport, onLogin }: Props) {
   const [welcome] = useState(() => greeting(new Date().getHours()));
   const [brokenArt, setBrokenArt] = useState('');
-  if (phase === 'off') return null;
-  const leaving = phase === 'leaving';
   const primary = onFlow ? { label: '进入星流', action: onFlow }
     : onMain ? { label: '进入星云', action: onMain } : { label: '导入音乐', action: onImport };
+  // 门厅里真有「进入星流 / 进入星云」时才来问（这次启动只算一次），没有可注释的入口时不占次数
+  const hasNoteTarget = !!NOTE[primary.label] || !!(onFlow && song) || !!(onMain && (song || primary.action !== onMain));
+  const [notes, setNotes] = useState(false);
+  useEffect(() => {
+    if (hasNoteTarget && phase !== 'off') setNotes(claimFoyerNotes());
+  }, [hasNoteTarget, phase]);
+  if (phase === 'off') return null;
+  const leaving = phase === 'leaving';
+  const primaryNote = notes && !!NOTE[primary.label];
   return <section className="foyer" aria-labelledby="foyer-title" aria-hidden={leaving || undefined}>
     <div className="foyer-copy">
       <h1 id="foyer-title">{welcome}</h1>
@@ -44,12 +62,13 @@ export function Foyer({ phase, song, onResume, onMain, onFlow, onImport, onLogin
           <span className="foyer-song">{song.title}</span>
           {song.artist && <span className="foyer-artist">{song.artist}</span>}
         </span>
-      </button> : <button className="foyer-primary" type="button" disabled={leaving} onClick={primary.action}>
-        {primary.label} <Arrow />
+      </button> : <button className={`foyer-primary${primaryNote ? ' has-note' : ''}`} type="button" disabled={leaving} onClick={primary.action}>
+        {primaryNote ? <span className="foyer-primary-label">{primary.label} <Arrow /></span> : <>{primary.label} <Arrow /></>}
+        <Note on={notes} label={primary.label} />
       </button>}
-      <div className="foyer-links">
-        {onFlow && song && <button type="button" disabled={leaving} onClick={onFlow}>进入星流</button>}
-        {onMain && (song || primary.action !== onMain) && <button type="button" disabled={leaving} onClick={onMain}>进入星云</button>}
+      <div className={`foyer-links${notes ? ' has-notes' : ''}`}>
+        {onFlow && song && <button type="button" disabled={leaving} onClick={onFlow}>进入星流<Note on={notes} label="进入星流" /></button>}
+        {onMain && (song || primary.action !== onMain) && <button type="button" disabled={leaving} onClick={onMain}>进入星云<Note on={notes} label="进入星云" /></button>}
         {!onMain && onFlow && <button type="button" disabled={leaving} onClick={onImport}>导入音乐</button>}
         {!onMain && !onFlow && <button type="button" disabled={leaving} onClick={onLogin}>连接音乐平台</button>}
       </div>

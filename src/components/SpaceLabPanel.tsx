@@ -1,6 +1,7 @@
 import { memo, useEffect } from 'react';
 import { runSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../lib/space/lab';
 import { useToneProgress } from '../lib/space/tone';
+import { replayOnboarding, setOnboardingEnabled, useOnboarding } from '../lib/onboarding';
 import './space-lab.css';
 
 /**
@@ -16,6 +17,7 @@ const MODES: { v: StageLayout; label: string; hint: string }[] = [
 export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCount: number }) {
   const lab = useSpaceLab();
   const tones = useToneProgress();
+  const onboarding = useOnboarding();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -101,10 +103,25 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
             </button>
           ))}
         </div>
+        <button type="button" className="sl-row sl-tg" aria-pressed={onboarding.enabled} onClick={() => setOnboardingEnabled(!onboarding.enabled)}>
+          <span>新手引导（开发中，打开后没看过就立刻播）</span>
+          <i aria-hidden="true" />
+        </button>
         <div className="sl-actions">
           <button type="button" onClick={() => runSpaceCommand('focusCurrent')}>
             回到正在播放
           </button>
+          {onboarding.enabled && (
+            <button
+              type="button"
+              onClick={() => {
+                setSpaceLab({ open: false });
+                replayOnboarding();
+              }}
+            >
+              现在播一遍引导
+            </button>
+          )}
         </div>
       </div>
 

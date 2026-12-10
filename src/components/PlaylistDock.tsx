@@ -49,6 +49,8 @@ interface PlaylistDockProps {
   onPinChange: (open: boolean) => void;
   /** 外部打开某一页（首次启动空状态的「粘贴歌单链接」）：nonce 变化时打开 panel 页，focusInput 时聚焦链接输入框。 */
   openRequest?: { panel: PanelId; focusInput?: boolean; nonce: number };
+  /** 外部关闭面板（新手引导换步时收起）：nonce 变化时关掉。 */
+  closeNonce?: number;
   mergedPlaylists?: MergedPlaylistSummary[];
   mergeBusy?: boolean;
   mergeError?: string;
@@ -241,6 +243,7 @@ export const PlaylistDock = memo(function PlaylistDock({
   near,
   onPinChange,
   openRequest,
+  closeNonce = 0,
   mergedPlaylists = [],
   mergeBusy = false,
   mergeError = '',
@@ -271,6 +274,12 @@ export const PlaylistDock = memo(function PlaylistDock({
     setActive(openRequest.panel);
     if (openRequest.focusInput) setFocusPending(true);
   }, [openRequest]);
+  const handledClose = useRef(closeNonce);
+  useEffect(() => {
+    if (!closeNonce || closeNonce === handledClose.current) return;
+    handledClose.current = closeNonce;
+    setActive(null);
+  }, [closeNonce]);
   useEffect(() => {
     if (!focusPending || active !== 'import') return;
     const raf = requestAnimationFrame(() => {

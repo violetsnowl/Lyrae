@@ -182,6 +182,106 @@ async function main() {
     await ctx.close();
   }
 
+  // ---------- 0b) 新手引导（NEBULA_UI_SYSTEM §9.12，#432）----------
+  // 开发者开关打开、全新存储：第一帧就是开场夜空（门厅不出现）；跳过要点两下（先弹确认）；跳过后记完成、重开不再播。
+  // 另走一遍四步：账号页 → 歌单 / 导入页 → 藏在边上 → 收尾「去连接」打开账号列表。开关默认关，上面两个首次启动用例即「默认体验不变」。
+  let onboardingOk = false;
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    await ctx.addInitScript(() => {
+      if (sessionStorage.getItem('qa-ob')) return;
+      sessionStorage.setItem('qa-ob', '1');
+      try {
+        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ enabled: true }));
+      } catch {}
+    });
+    const p = await ctx.newPage();
+    p.on('pageerror', (err) => errors.push(`pageerror(onboarding): ${String(err)}`));
+    await p.goto(APP_URL, { waitUntil: 'load' });
+    await p.waitForTimeout(300);
+    const early = await p.evaluate(() => ({
+      ob: document.querySelector('.app')?.getAttribute('data-ob') ?? null,
+      night: !!document.querySelector('.ob-night'),
+      foyer: !!document.querySelector('.foyer'),
+    }));
+    await p.waitForTimeout(3700);
+    const open = await p.evaluate(() => ({
+      h: document.querySelector('.ob-copy h2')?.textContent ?? '',
+      stars: document.querySelectorAll('.ob-star.is-on').length,
+    }));
+    await p.locator('.ob-skip').click();
+    await p.waitForTimeout(400);
+    const confirm = await p.evaluate(() => ({
+      open: !!document.querySelector('.ob-skipc.is-open'),
+      quip: document.querySelector('.ob-quip')?.textContent ?? '',
+      stillOn: !!document.querySelector('.app')?.hasAttribute('data-ob'),
+    }));
+    await p.locator('.ob-skipc button', { hasText: '跳过' }).first().click();
+    await p.waitForTimeout(1700);
+    const after = await p.evaluate(() => ({
+      ob: !!document.querySelector('.app')?.hasAttribute('data-ob'),
+      done: JSON.parse(localStorage.getItem('lyrae.onboarding.v1') || '{}').done === true,
+      hero: !!document.querySelector('.empty-nebula .en-hero h2'),
+    }));
+    await p.reload({ waitUntil: 'load' });
+    await p.waitForTimeout(1200);
+    const reopened = await p.evaluate(() => ({ ob: !!document.querySelector('.app')?.hasAttribute('data-ob'), foyer: !!document.querySelector('.foyer') }));
+    await ctx.close();
+
+    const ctx2 = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    await ctx2.addInitScript(() => {
+      if (sessionStorage.getItem('qa-ob')) return;
+      sessionStorage.setItem('qa-ob', '1');
+      try {
+        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ enabled: true }));
+      } catch {}
+    });
+    const w = await ctx2.newPage();
+    w.on('pageerror', (err) => errors.push(`pageerror(onboarding-walk): ${String(err)}`));
+    await w.goto(APP_URL, { waitUntil: 'load' });
+    await w.waitForTimeout(4000);
+    const act = async (t, wait) => {
+      await w.locator('.ob-copy button', { hasText: t }).first().click();
+      await w.waitForTimeout(wait);
+    };
+    const look = () =>
+      w.evaluate(() => ({
+        h: (document.querySelector('.ob-copy:not(.is-out) h2')?.textContent ?? '').replace(/\s+/g, ''),
+        right: !!document.querySelector('.sd-panel.sd-right.is-open'),
+        left: !!document.querySelector('.sd-panel.sd-left.is-open'),
+        dots: document.querySelectorAll('.ob-dots i.is-on').length,
+        labels: document.querySelectorAll('.ob-label.is-on').length,
+      }));
+    await act('开始吧', 4600);
+    const s1 = await look();
+    await act('以后再说', 600);
+    await act('下一步', 3200);
+    const s2 = await look();
+    await act('下一步', 4200);
+    const s3 = await look();
+    await act('记住了', 700);
+    const s4 = await look();
+    await act('去连接', 1800);
+    const end = await w.evaluate(() => ({
+      ob: !!document.querySelector('.app')?.hasAttribute('data-ob'),
+      right: !!document.querySelector('.sd-panel.sd-right.is-open'),
+    }));
+    await ctx2.close();
+    const walkOk =
+      s1.h === '先告诉我，你平时在哪听歌？' && s1.right && !s1.left &&
+      s2.h === '登录以后，歌单会住在这里。' && s2.left && !s2.right &&
+      s3.h === '还有几个地方，藏在边上。' && !s3.left && !s3.right && s3.labels === 3 &&
+      s4.h.startsWith('就这些。') && s4.labels === 0 &&
+      !end.ob && end.right;
+    onboardingOk =
+      early.ob === 'open' && early.night && !early.foyer &&
+      open.h === '欢迎来到 Lyrae' && open.stars === 6 &&
+      confirm.open && confirm.stillOn && confirm.quip.length > 0 &&
+      !after.ob && after.done && after.hero &&
+      !reopened.ob && reopened.foyer && walkOk;
+    log('新手引导：开场 / 两段式跳过 / 记完成 / 四步（#432）', JSON.stringify({ early, open, confirm, after, reopened, s1, s2, s3, s4, end }));
+  }
+
   // ---------- 1) 密度与虚拟化 ----------
   const stats = await page.evaluate(() => {
     const vw = innerWidth;
@@ -2955,6 +3055,7 @@ async function main() {
     !qualityState.switched ||
     !emptyOk ||
     !foyerFirstOk ||
+    !onboardingOk ||
     !edgeHideOk ||
     !panelStays ||
     !shuffleOk ||
@@ -3026,6 +3127,7 @@ async function main() {
     lyricVersions: !lyricVerOk,
     firstRunEmpty: !emptyOk,
     firstRunFoyer: !foyerFirstOk,
+    onboarding: !onboardingOk,
     edgeHide: !edgeHideOk,
     panelStays: !panelStays,
     shuffle: !shuffleOk,

@@ -36,12 +36,20 @@
   opacity: 0;
 }
 
-/* 空卡轮廓：单色、低对比，排成星云的空间结构；中央留出标题区 */
+/* 空卡轮廓：单色、低对比，排成星云的空间结构；中央留出标题区。
+   洞的深浅由 --en-hole 控制（1 = 中央透明；新手引导期间为 0，空卡铺满整个画面，见 onboarding.css） */
+@property --en-hole {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 1;
+}
 .en-ghosts {
   position: absolute;
   inset: 0;
-  -webkit-mask-image: radial-gradient(ellipse 34% 30% at 50% 47%, transparent 0, transparent 62%, #000 100%);
-  mask-image: radial-gradient(ellipse 34% 30% at 50% 47%, transparent 0, transparent 62%, #000 100%);
+  --en-hole-a: calc(1 - var(--en-hole));
+  -webkit-mask-image: radial-gradient(ellipse 34% 30% at 50% 47%, rgb(0 0 0 / var(--en-hole-a)) 0, rgb(0 0 0 / var(--en-hole-a)) 62%, #000 100%);
+  mask-image: radial-gradient(ellipse 34% 30% at 50% 47%, rgb(0 0 0 / var(--en-hole-a)) 0, rgb(0 0 0 / var(--en-hole-a)) 62%, #000 100%);
+  transition: --en-hole 0.9s var(--ease-std);
 }
 
 .en-ghosts span {

@@ -86,6 +86,12 @@
 .foyer-artist { font-size: 13px; color: var(--fg-row); }
 .foyer-links { display: flex; justify-content: center; gap: 6px 24px; flex-wrap: wrap; margin-top: 19px; }
 .foyer-links button { font-size: 14px; }
+/* 门厅注释（§9.12）：两种去处下面各一行说明，引导完成后的前 3 次出现 */
+.foyer-links.has-notes { gap: 6px 40px; }
+.foyer-links.has-notes button,
+.foyer .foyer-primary.has-note { display: inline-grid; justify-items: center; gap: 3px; }
+.foyer-primary-label { display: inline-flex; align-items: center; gap: 12px; }
+.foyer-note { display: block; font-size: 12px; font-weight: 400; line-height: 1.5; color: var(--fg-3s); text-shadow: 0 1px 6px rgb(0 0 0 / .6); }
 .app[data-foyer='on'] :is(.stage-3d, .center-btn, .lyrics-layer, .lyric-caption),
 .app[data-foyer] :is(.empty-nebula, .lyrics-intro) { visibility: hidden; pointer-events: none; }
 .app[data-foyer='leaving'] .foyer { opacity: 0; }

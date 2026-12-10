@@ -27,6 +27,9 @@ import { generateTracks, isDemoNebulaEnabled } from './lib/catalog';
 import type { Track } from './lib/catalog';
 import { EmptyNebula, useEmptyPhase } from './components/EmptyNebula';
 import { Foyer } from './components/foyer/Foyer';
+import { Onboarding, type ObCommand, type ObFinishNext } from './components/onboarding/Onboarding';
+import { FirstTimeHints } from './components/onboarding/FirstTimeHints';
+import { replayOnboarding, shouldAutoStart, useOnboarding } from './lib/onboarding';
 import { useFoyerPalette } from './components/foyer/useFoyerPalette';
 import { mulberry32 } from './lib/rng';
 import { hasDesktopAPI, streamTrack, toBackendTrack, toFrontendTrack, type DesktopTrack } from './lib/playlist/ipcClient';
@@ -117,6 +120,12 @@ export default function App() {
   const foyerEnabled = useFoyerEnabled() && !demoNebula;
   const [welcomeAtStartup] = useState(foyerEnabled);
   const [foyerDismissed, setFoyerDismissed] = useState(false);
+  // 新手引导（NEBULA_UI_SYSTEM §9.12）：第一次打开就播；开发期挂在舞台实验室的开关后面。
+  // 要自动播时第一帧就算「引导中」，门厅不会先闪出来
+  const onboarding = useOnboarding();
+  const [obAuto] = useState(() => (shouldAutoStart(demoNebula) ? 1 : 0));
+  const obRun = onboarding.enabled && !demoNebula ? onboarding.run + obAuto : 0;
+  const [obActive, setObActive] = useState(obAuto === 1);
 
   // ---------- 多平台账号状态（领域 hook：useAccounts） ----------
   const {
@@ -241,7 +250,7 @@ export default function App() {
     : startupSession.currentId === playerState.song.id) ? playerState.song : null;
   const showEmpty = !demoNebula && songs.length === 0 && !sessionPending;
   const inPlayback = playerState.playing || playerState.loading;
-  const showFoyer = foyerEnabled && !foyerDismissed && (welcomeAtStartup || showEmpty) && !flow.view && !nowPlayingOpen && !inPlayback;
+  const showFoyer = foyerEnabled && !foyerDismissed && !obActive && (welcomeAtStartup || showEmpty) && !flow.view && !nowPlayingOpen && !inPlayback;
   const foyerPhase = useEmptyPhase(showFoyer);
   const dismissFoyer = useCallback(() => setFoyerDismissed(true), []);
   useEffect(() => {
@@ -372,7 +381,7 @@ export default function App() {
   // 聆听中悬停态由 CSS 压回普通态（.app[data-lk] .music-card.is-hovered），一动鼠标自然恢复。
   // 侧栏 / 设置 / 顶部搜索面板开着、鼠标不动也算静止（#125，用户确认）；在搜索框里打字由引擎的输入框判断挡住
   const listenBlocked = !!contextMenu || !!infoModal || wallpaperOpen || loginSheetOpen || importing;
-  const exitListen = useListenMode(appRef, listenConfig, listenBlocked || !!flow.view || showFoyer, nowPlayingOpen);
+  const exitListen = useListenMode(appRef, listenConfig, listenBlocked || !!flow.view || showFoyer || obActive, nowPlayingOpen);
   usePlaybackShortcuts();
 
   /** 全网搜索点播：仅播放该曲，不影响当前队列；播完自动接回歌单（playTransient）。 */
@@ -582,6 +591,46 @@ export default function App() {
     audioPlayer.toggle();
   }, [dismissFoyer]);
 
+  /** 新手引导驱动真界面：光痕旁的小球滑入 / 收回、面板打开到某一页、面板收起。 */
+  const [dockClose, setDockClose] = useState({ left: 0, right: 0 });
+  const handleObCommand = useCallback(
+    (cmd: ObCommand) => {
+      if (cmd.type === 'rail') {
+        if (cmd.on) showPanel(cmd.side);
+        else hidePanel(cmd.side);
+        return;
+      }
+      if (cmd.type === 'open') {
+        if (cmd.panel === 'accounts') {
+          setAccountListNonce((n) => n + 1);
+          showPanel('right');
+        } else {
+          const panel = cmd.panel;
+          setPlaylistDockRequest((r) => ({ panel, nonce: (r?.nonce ?? 0) + 1 }));
+          showPanel('left');
+        }
+        return;
+      }
+      setDockClose((c) => ({
+        left: cmd.side === 'right' ? c.left : c.left + 1,
+        right: cmd.side === 'left' ? c.right : c.right + 1,
+      }));
+    },
+    [showPanel, hidePanel],
+  );
+  /** 引导收尾：这次不再出门厅，直接进星云；按收尾按钮打开账号列表或歌单。 */
+  const handleObFinish = useCallback(
+    (next: ObFinishNext) => {
+      setFoyerDismissed(true);
+      if (next === 'connect') handleEmptyLogin();
+      else if (next === 'list') {
+        setPlaylistDockRequest((r) => ({ panel: 'playlists', nonce: (r?.nonce ?? 0) + 1 }));
+        showPanel('left');
+      }
+    },
+    [handleEmptyLogin, showPanel],
+  );
+
   /** 全平台歌单一键刷新：只刷新已登录平台，账号信息与歌单一并重新拉取。 */
   const handleRefreshAll = useCallback(() => {
     const targets = Object.keys(accounts).filter((p) => accounts[p].loggedIn);
@@ -789,6 +838,8 @@ export default function App() {
         selectedPlatform={drawerPlatform}
         loginNonce={loginNonce}
         accountListNonce={accountListNonce}
+        closeNonce={dockClose.right}
+        onReplayOnboarding={onboarding.enabled ? replayOnboarding : undefined}
         platforms={platforms}
         accounts={accounts}
         bgSetting={bgSetting}
@@ -845,6 +896,7 @@ export default function App() {
         near={near.left}
         onPinChange={pinLeft}
         openRequest={playlistDockRequest}
+        closeNonce={dockClose.left}
         mergedPlaylists={merged.mergedPlaylists}
         mergeBusy={merged.mergeBusy}
         mergeError={merged.mergeError}
@@ -928,6 +980,23 @@ export default function App() {
         onViewAlbum={viewTrackAlbum}
         onCopyLink={copyTrackLink}
       />
+      {obRun > 0 && (
+        <Onboarding
+          appRef={appRef}
+          run={obRun}
+          accounts={accounts}
+          songCount={songs.length}
+          importing={importing}
+          playing={playerState.playing}
+          edge={edge}
+          winButtons={nativeShell && window.nebulaAPI?.platform !== 'darwin'}
+          onActiveChange={setObActive}
+          onCommand={handleObCommand}
+          onFinish={handleObFinish}
+          onToast={setModeToast}
+        />
+      )}
+      <FirstTimeHints appRef={appRef} enabled={onboarding.enabled && onboarding.done && !obActive} playing={playerState.playing} />
       <LoginSheet onOpenChange={setLoginSheetOpen} />
       <TooltipLayer />
         </main>

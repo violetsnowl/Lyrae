@@ -22,6 +22,8 @@ interface GhostSpec {
   d: number;
   dl: number;
   di: number;
+  /** 新手引导展开时从中心往外浮现的延迟（s，按离中心的距离）。 */
+  dc: number;
 }
 
 /**
@@ -48,6 +50,7 @@ function buildGhosts(): GhostSpec[] {
         d: 16 + rand() * 12,
         dl: rand() * 20,
         di: 0.1 + k++ * 0.025,
+        dc: 0.12 + (Math.hypot(x + size / 2 - 800, (y + size / 2 - 420) * 1.4) / 1100) * 0.9,
       });
     }
   }
@@ -107,6 +110,7 @@ export const EmptyNebula = memo(function EmptyNebula({ phase, onLogin, onPasteLi
                 '--d': `${g.d.toFixed(1)}s`,
                 '--dl': `-${g.dl.toFixed(1)}s`,
                 '--di': `${g.di.toFixed(2)}s`,
+                '--dc': `${g.dc.toFixed(2)}s`,
               } as CSSProperties
             }
           />

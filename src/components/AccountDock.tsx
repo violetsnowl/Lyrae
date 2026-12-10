@@ -34,6 +34,10 @@ interface AccountDockProps {
   loginNonce: number;
   /** 外部「打开账号列表」请求计数（首次启动空状态的「登录音乐平台」）：只打开账号页、停在平台列表，不替用户选平台。 */
   accountListNonce?: number;
+  /** 外部关闭面板（新手引导换步时收起）：nonce 变化时关掉。 */
+  closeNonce?: number;
+  /** 「设置 › 外观」最底下的「再看一遍新手引导」（引导的开发者开关打开时才有）。 */
+  onReplayOnboarding?: () => void;
   bgSetting: BackgroundSetting;
   coverMode: CoverBgMode;
   lyricSettings: LyricVisualSettings;
@@ -1970,6 +1974,8 @@ export const AccountDock = memo(function AccountDock({
   selectedPlatform,
   loginNonce,
   accountListNonce = 0,
+  closeNonce = 0,
+  onReplayOnboarding,
   bgSetting,
   coverMode,
   lyricSettings,
@@ -2099,6 +2105,13 @@ export const AccountDock = memo(function AccountDock({
     setOpenRow('login');
     if (detailIn) closeDetail();
   }, [accountListNonce, detailIn, closeDetail]);
+
+  const handledCloseNonce = useRef(closeNonce);
+  useEffect(() => {
+    if (!closeNonce || closeNonce === handledCloseNonce.current) return;
+    handledCloseNonce.current = closeNonce;
+    setOpenRow(null);
+  }, [closeNonce]);
 
   // 面板关闭动画期间保留上一次的内容，避免淡出时窗口先变空
   const lastRowRef = useRef<'login' | 'settings'>('settings');
@@ -2631,6 +2644,26 @@ export const AccountDock = memo(function AccountDock({
       </div>
       <WindowShellGroup />
       <UpdateGroup version={appVersion} />
+      {onReplayOnboarding && (
+        <>
+          <div className="g-title">新手引导</div>
+          <div className="group">
+            <RowButton
+              onClick={() => {
+                setOpenRow(null);
+                onReplayOnboarding();
+              }}
+            >
+              <span className="lbl">
+                再看一遍新手引导<small>从开场的星星开始，大约一分钟</small>
+              </span>
+              <span className="chev">
+                <IconChevronRight size={14} />
+              </span>
+            </RowButton>
+          </div>
+        </>
+      )}
       <p className="rp-foot">下次打开会回到这次的歌单和正在播放的歌</p>
     </>
   );
