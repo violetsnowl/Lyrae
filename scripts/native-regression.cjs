@@ -178,6 +178,30 @@ test('Windows 安装器：向导式、可改目录、只装当前用户、不删
   assert.ok(pkg.includes("'installerSidebar.bmp'") && pkg.includes("'installer.nsh'"));
 });
 
+// ---------- macOS DMG 背景图 ----------
+test('macOS DMG 安装窗口：1x（540×380）与 @2x（1080×760）PNG 存在且会进暂存目录', () => {
+  const cfg = require('../build/electron-builder.config.cjs')({
+    electronVersion: '0.0.0',
+    outputDir: 'x',
+    stagingDir: path.join(__dirname, '..'),
+  });
+  assert.equal(cfg.dmg.background, 'build/dmg-background.png');
+  assert.deepEqual(cfg.dmg.window, { width: 540, height: 380 });
+
+  for (const [rel, w, h] of [
+    ['build/dmg-background.png', 540, 380],
+    ['build/dmg-background@2x.png', 1080, 760],
+  ]) {
+    const buf = fs.readFileSync(path.join(__dirname, '..', rel));
+    assert.equal(buf.toString('hex', 0, 8), '89504e470d0a1a0a', rel);
+    assert.equal(buf.readUInt32BE(16), w, `${rel} width`);
+    assert.equal(buf.readUInt32BE(20), h, `${rel} height`);
+  }
+
+  const pkg = fs.readFileSync(path.join(__dirname, 'package-app.mjs'), 'utf8');
+  assert.ok(pkg.includes("'dmg-background.png'") && pkg.includes("'dmg-background@2x.png'"));
+});
+
 // ---------- U4 任务栏缩略图按钮 ----------
 const { createThumbar } = require('../electron/thumbar.cjs');
 const fakeWin = (ok = true) => ({ calls: [], destroyed: false, isDestroyed() { return this.destroyed; }, setThumbarButtons(b) { this.calls.push(b); return ok; } });

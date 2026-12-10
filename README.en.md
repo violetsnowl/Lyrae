@@ -57,7 +57,7 @@ Lyrae also supports local music imports and daily recommendation feeds from your
 Get it from [Releases](https://github.com/violetsnowl/Lyrae/releases). Versions before 1.0 are marked as pre-releases; the first public version is `0.9.0`.
 
 - **Windows**: Download `Lyrae-Setup-<version>.exe` and run the installer. Because the installer is not yet code-signed, Windows SmartScreen may show "Windows protected your PC"—select **More info** → **Run anyway**. Future updates download automatically inside the app and apply on exit.
-- **macOS**: Download the `.dmg` matching your architecture (`arm64` for Apple Silicon, `x64` for Intel) and drag Lyrae into **Applications**. Because the build is not yet notarized, if Gatekeeper blocks the first launch, open **System Settings → Privacy & Security** and click **Open Anyway**; if macOS reports the app as damaged, run `xattr -cr /Applications/Lyrae.app` in Terminal and launch again. When a newer version is available, the app will prompt you to download it.
+- **macOS**: Download the `.dmg` matching your architecture (`arm64` for Apple Silicon, `x64` for Intel), open it, drag Lyrae into **Applications**, and launch it from there (do not open it directly inside the disk image). Because the build is not yet notarized, if macOS blocks the first launch, click **Done** (not Move to Trash), open **System Settings → Privacy & Security**, scroll down, click **Open Anyway**, and confirm with Touch ID or your password; if macOS reports the app as damaged, run `xattr -cr /Applications/Lyrae.app` in Terminal and launch again. When a newer version is available, the app will prompt you to download it.
 - **Linux** *(Experimental)*: Download the `.AppImage`, mark it executable, and run it directly.
 
 ## Notice

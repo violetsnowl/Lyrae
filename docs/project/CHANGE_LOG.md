@@ -6,6 +6,22 @@
 
 ---
 
+## #438 — 2026-12-10 — 补齐 Mac DMG 安装窗口背景图（1x / @2x）并修正中英文 Mac 安装与放行指引
+
+- 目标：首次在真实 M 芯片 Mac（0.9.3）上安装测试时发现两个体验痛点：① DMG 窗口纯白无引导，朋友直接在安装包里双击软件、误以为无法安装；② 现行 Mac 未公证拦截提示需要“先拖进应用程序 → 点完成 → 系统设置 › 隐私与安全性 › 仍要打开 → 用指纹或密码确认”，原指引少了拖放前提和确认动作，容易让新手迷惑。用户拍板同时修正官网与主仓文档，并为 DMG 补上引导背景图。
+- 改动点：
+  - `build/dmg-background.png`（540×380）与 `build/dmg-background@2x.png`（1080×760）：按 Lyrae 深色黑曜石 + 紫调环境光风格制作（HTML 源留存于被忽略的 `outputs/installer/dmg-background.html`）。顶部写明中英文拖放提示，底部附 `隐私与安全性 → 仍要打开` 提示；中间左/右两格 `(140, 190)` 与 `(400, 190)` 落在一块烟熏中性银灰玻璃托盘上，保证 macOS 浅色模式黑字与深色模式白字标签均清晰可读。
+  - `scripts/package-app.mjs`：复制 `build/` 到暂存目录时新增带上 `dmg-background@2x.png`，配合 `dmg-builder` 的 `tiffutil -cathidpicheck` 在 macOS 上自动合成 Retina 背景。
+  - `scripts/native-regression.cjs`：新增 DMG 1x / @2x 尺寸校验与暂存复制断言（22/22）。
+  - `README.md`、`README.en.md`、`docs/project/RELEASE_NATIVE.md`：更新 macOS 下载安装步骤（补全先拖进应用程序、点「完成」不点废纸篓、再指纹/密码放行）与 DMG 现状。
+  - 关联仓库 `lyrae-website` 同步修改并发布（`index.html`、`src/scenes/finale.ts`、`public/fonts/lyrae-sans-sc.woff2`）。
+- 验证：
+  - 无头 Chrome 分别按 1x / @2x 渲染背景图，并在浅/深色 Finder 模拟叠加下目检图标与标签对齐及可读性。
+  - 主仓（本机全局 `pnpm.mjs` 暂缺，按 `package.json` 原样以 `node` 执行）：`tsc --noEmit` + `vite build`、`check-arch` + `ui-playback-regression` + `sections-regression` + `qa.cjs`（控制台错误 0）、`esbuild` + `qa:backend` 全部 40 套回归全绿。
+  - 官网仓：`python tools/build-sans-font.py`（592 字，145 KB）、`tsc --noEmit`、`vite build`、`node tools/inspect.cjs` 全绿（仅预期的 2 条 `update.lyrae.top` 404）。
+- 遗留与风险：
+  - `build/dmg-background*.png` 会在**下一次**打标签发版时随 CI macOS 打包进 `.dmg`（已发布的 0.9.3 不变）；届时需在真实 Mac 上双击新 `.dmg` 看一眼图标与背景贴合度。
+
 ## #437 — 2026-12-10 — 发布 0.9.3：新手引导、设置「通用」页、更新说明卡、Spotify 登录自检与单平台如实说明
 
 - 目标：用户在 `spotify-only-test` 开发副本里验收完新手引导（#432–#434）、设置「通用」页（#435）、更新说明卡（#436）后，要求把更新说明卡的「好的」改成「关闭」，并走 CI 正式打包发布 0.9.3。本版包含 #428–#436。

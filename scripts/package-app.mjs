@@ -243,11 +243,11 @@ copyInto('build', (src) => {
   // 任务栏缩略图按钮的图标 build/thumbar/*.png（electron/thumbar.cjs 运行时读）
   if (src === path.join(root, 'build', 'thumbar')) return true;
   if (path.dirname(src) === path.join(root, 'build', 'thumbar')) return /\.png$/.test(src);
-  // Windows 安装器资源（#415）：向导完成页侧图、自定义安装脚本（跳过「为所有用户 / 仅为我」那页）
+  // Windows / macOS 安装器资源（#415、#438）：向导完成页侧图、自定义安装脚本、Mac DMG 背景图（含 @2x Retina）
   const name = path.basename(src);
   return (
     path.basename(path.dirname(src)) === 'build' &&
-    (/^icon\.[^.]+$/.test(name) || ['dmg-background.png', 'installerSidebar.bmp', 'installer.nsh'].includes(name))
+    (/^icon\.[^.]+$/.test(name) || ['dmg-background.png', 'dmg-background@2x.png', 'installerSidebar.bmp', 'installer.nsh'].includes(name))
   );
 });
 
