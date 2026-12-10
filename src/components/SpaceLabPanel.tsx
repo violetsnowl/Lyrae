@@ -104,7 +104,7 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
           ))}
         </div>
         <button type="button" className="sl-row sl-tg" aria-pressed={onboarding.enabled} onClick={() => setOnboardingEnabled(!onboarding.enabled)}>
-          <span>新手引导（开发中，打开后没看过就立刻播）</span>
+          <span>新手引导（关掉后引导和相关提示都不出现）</span>
           <i aria-hidden="true" />
         </button>
         <div className="sl-actions">

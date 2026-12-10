@@ -2,7 +2,7 @@ import { useSyncExternalStore } from 'react';
 
 /**
  * 新手引导的状态（NEBULA_UI_SYSTEM §9.12）。
- *   - enabled：开发者开关（舞台实验室 Ctrl+Shift+M），用户验收前默认关；关着时引导、门厅注释、一次性提示都不出现。
+ *   - enabled：总开关，默认开（#433 用户验收后转正）；舞台实验室 Ctrl+Shift+M 里可关，关着时引导、门厅注释、一次性提示都不出现。
  *   - done：播完或跳过后记下，之后只在「设置 › 外观」最底下手动重播。0.9.2 的内测用户没有这个标记，升级后同样播一次。
  *   - foyerNotes：引导完成后门厅出现过几次（前 3 次给「进入星流 / 进入星云」加注释）。
  *   - tips：一次性提示是否已出现过（第一次放歌、第一次进入聆听）。
@@ -19,7 +19,7 @@ export interface OnboardingState {
 const KEY = 'lyrae.onboarding.v1';
 /** 门厅注释显示的次数（用户 12-08 定：三次打开之后再隐去）。 */
 export const FOYER_NOTE_TIMES = 3;
-const DEFAULTS: OnboardingState = { enabled: false, done: false, foyerNotes: 0, tips: { cover: false, listen: false }, run: 0 };
+const DEFAULTS: OnboardingState = { enabled: true, done: false, foyerNotes: 0, tips: { cover: false, listen: false }, run: 0 };
 
 function load(): OnboardingState {
   try {
@@ -27,7 +27,7 @@ function load(): OnboardingState {
     if (!raw) return DEFAULTS;
     const v = JSON.parse(raw) as Partial<OnboardingState>;
     return {
-      enabled: v.enabled === true,
+      enabled: v.enabled !== false,
       done: v.done === true,
       foyerNotes: typeof v.foyerNotes === 'number' && v.foyerNotes >= 0 ? Math.floor(v.foyerNotes) : 0,
       tips: { cover: v.tips?.cover === true, listen: v.tips?.listen === true },
@@ -78,9 +78,9 @@ export function markTip(tip: keyof OnboardingState['tips']): void {
   if (!state.tips[tip]) setOnboarding({ tips: { ...state.tips, [tip]: true } });
 }
 
-/** 启动时是否该自动播：开关开着、还没播过、不是演示星云。 */
-export function shouldAutoStart(demo: boolean): boolean {
-  return state.enabled && !state.done && !demo;
+/** 启动时是否该自动播：开关开着、还没播过、这次启动有门厅（演示星云和跳过门厅的脚本启动都不播）。 */
+export function shouldAutoStart(noIntro: boolean): boolean {
+  return state.enabled && !state.done && !noIntro;
 }
 
 /**

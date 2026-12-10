@@ -117,9 +117,15 @@ async function main() {
   // ---------- 0) 首次启动空状态（不带 demo 开关、全新存储）----------
   let emptyOk = false;
   let foyerFirstOk = false;
-  // 门厅转正（#377）：全新存储、空曲库首次启动先看到门厅（问候 + 导入音乐 / 连接音乐平台），空状态在门厅后面不露
+  // 门厅转正（#377）：空曲库启动先看到门厅（问候 + 导入音乐 / 连接音乐平台），空状态在门厅后面不露。
+  // 引导转正（#433）后全新存储先播引导（下面「新手引导」一节单测），这里记为已看过，测引导之后的门厅
   {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    await ctx.addInitScript(() => {
+      try {
+        if (!localStorage.getItem('lyrae.onboarding.v1')) localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ done: true, foyerNotes: 3 }));
+      } catch {}
+    });
     const first = await ctx.newPage();
     first.on('pageerror', (err) => errors.push(`pageerror(first-run-foyer): ${String(err)}`));
     await first.goto(APP_URL, { waitUntil: 'load' });
@@ -183,8 +189,8 @@ async function main() {
   }
 
   // ---------- 0b) 新手引导（NEBULA_UI_SYSTEM §9.12，#432）----------
-  // 开发者开关打开、全新存储：第一帧就是开场夜空（门厅不出现）；跳过要点两下（先弹确认）；跳过后记完成、重开不再播。
-  // 另走一遍四步：账号页 → 歌单 / 导入页 → 藏在边上 → 收尾「去连接」打开账号列表。开关默认关，上面两个首次启动用例即「默认体验不变」。
+  // 全新存储（#433 起引导默认开）：第一帧就是开场夜空（门厅不出现）；跳过要点两下（先弹确认）；跳过后记完成、重开不再播、回到门厅。
+  // 另走一遍四步：账号页 → 歌单 / 导入页 → 藏在边上 → 收尾「去连接」打开账号列表。
   let onboardingOk = false;
   {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
@@ -192,7 +198,7 @@ async function main() {
       if (sessionStorage.getItem('qa-ob')) return;
       sessionStorage.setItem('qa-ob', '1');
       try {
-        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ enabled: true }));
+        localStorage.removeItem('lyrae.onboarding.v1'); // 全新存储：靠默认值（#433 起默认开）
       } catch {}
     });
     const p = await ctx.newPage();
@@ -233,7 +239,7 @@ async function main() {
       if (sessionStorage.getItem('qa-ob')) return;
       sessionStorage.setItem('qa-ob', '1');
       try {
-        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ enabled: true }));
+        localStorage.removeItem('lyrae.onboarding.v1'); // 全新存储：靠默认值（#433 起默认开）
       } catch {}
     });
     const w = await ctx2.newPage();

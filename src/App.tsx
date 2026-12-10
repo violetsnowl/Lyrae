@@ -123,7 +123,8 @@ export default function App() {
   // 新手引导（NEBULA_UI_SYSTEM §9.12）：第一次打开就播；开发期挂在舞台实验室的开关后面。
   // 要自动播时第一帧就算「引导中」，门厅不会先闪出来
   const onboarding = useOnboarding();
-  const [obAuto] = useState(() => (shouldAutoStart(demoNebula) ? 1 : 0));
+  // 跳过门厅的启动（性能 / 回归脚本的 noFoyer）同样不自动播引导，与演示星云一样只能手动重播
+  const [obAuto] = useState(() => (shouldAutoStart(!foyerEnabled) ? 1 : 0));
   const obRun = onboarding.enabled && !demoNebula ? onboarding.run + obAuto : 0;
   const [obActive, setObActive] = useState(obAuto === 1);
 

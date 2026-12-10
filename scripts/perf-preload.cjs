@@ -10,6 +10,11 @@ contextBridge.executeInMainWorld({ args: [config.renderer], func: (settings) => 
   };
   const lab = { ...read('stage-space.v3'), layout: 'chroma', stageMode: settings.stageMode, noFoyer: !settings.foyer, open: false };
   set('stage-space.v3', lab);
+  // 新手引导转正（#433）后全新存储会先播引导；性能测的是引导之后的日常启动，记为已看过、门厅注释已用完
+  try {
+    const ob = JSON.parse(localStorage.getItem('lyrae.onboarding.v1')) || {};
+    localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ ...ob, done: true, foyerNotes: 3 }));
+  } catch {}
   set('bg', { type: 'cover' });
   set('lyric-settings', { ...read('lyric-settings'), listenHandoff: settings.handoff, listenDelay: 3,
     listenStyle: settings.listenStyle, listenPin: false });
