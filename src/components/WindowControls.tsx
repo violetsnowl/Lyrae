@@ -98,6 +98,15 @@ export const WindowControls = memo(function WindowControls({
     hoverTimerRef.current = 0;
   };
 
+  const clickSensor = () => {
+    const appEl = document.querySelector('.app');
+    const inListen = !!appEl?.hasAttribute('data-listen') && !appEl.hasAttribute('data-listen-pin');
+    if (searchOpen || inListen) return;
+    window.clearTimeout(hoverTimerRef.current);
+    hoverTimerRef.current = 0;
+    onOpenSearch(true);
+  };
+
   return (
     <div
       className="wb-root"
@@ -109,6 +118,7 @@ export const WindowControls = memo(function WindowControls({
         className={`wb-sensor${searchOpen ? ' is-hidden is-suppressed' : ''}`}
         onPointerEnter={enterSensor}
         onPointerLeave={leaveSensor}
+        onClick={clickSensor}
       >
         <div className="wb-seam" />
       </div>

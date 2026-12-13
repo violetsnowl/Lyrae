@@ -6,6 +6,23 @@
 
 ---
 
+## #439 — 2026-12-13 — 顶部搜索落位避让 36px 拖拽顶带与 macOS 全屏菜单栏，修复滑出断触与清空按钮手感
+
+- 目标：解决内测反馈与实测暴露的顶部搜索手感问题：① 原落位 `y = 8px` 与 36px 透明拖拽顶带重叠 70%（macOS 全屏下还会被系统顶部白色菜单栏直接盖住），导致鼠标常抓不住搜索控件、输入后也点不到 `×` 清空；② 感应区偏小且紧贴顶边，唤出瞬间即禁用鼠标响应，滑出动画途中或缝隙内稍一移动就触发 300ms 收起倒计时反复缩回；③ `SearchBar` 外层 `<button>` 非法嵌套 `<input>` 与清空 `<button>`，且 `×` 命中区仅 20×20px。用户拍板采用方案 1A + 2：保持顶带视觉全透明、将搜索栏停靠在 36px 顶带之下、以隐形鼠标通道无缝承接顶部滑出动画，并微放大/微下沉感应区。
+- 改动点：
+  - `src/components/window-controls.css`、`src/components/WindowControls.tsx`：正中感应区 `.wb-sensor` 扩至 `180 × 30px`（最大化时 `top: 0` 高 `34px`），光痕落在 `y = 16px`（留在 36px 顶带内、不贴死屏幕顶边以减少 macOS 全屏误触菜单栏）；支持直接点击光痕立即滑出并聚焦输入框（悬停 80ms 仍滑出不抢焦点）。
+  - `src/styles.css`：`html[data-native-shell] .edge-top` 改为 `top: 0; min-width: 180px; padding-top: 44px;`，搜索胶囊与本地导入球稳落于 `y = 44–84px`（与 36px 拖拽顶带零重叠，macOS 全屏菜单栏滑下也压不到），上方 0–44px 为视觉全透明、`no-drag` 的隐形鼠标通道；`.gooey-clear` 命中区扩至 `28 × 28px`（图标仍为 14px，悬停仅自身提亮放大）。
+  - `src/hooks/edgePanels/useEdgePanels.ts`：`pointerStillIn('top')` 识别整个 `.topbar`（含透明通道与下拉框）；新增 420ms 滑出保护窗覆盖 380ms 滑入动画，杜绝刚探头就缩回；下拉结果展开期间不自动收起；新增外部点击与焦点移出后的一帧延迟评估，修复失焦后鼠标不动导致顶栏僵在顶部的问题。
+  - `src/components/SearchBar.tsx`、`src/App.tsx`：拆除外层 `<button>` 对 `<input>` / 清空 `<button>` 的非法嵌套（改用 `<div>`，折叠态保持 `role="button"` 与键盘回车/空格展开，展开态点空白区聚焦输入框）；清空键 `onPointerDown` 阻止默认 blur，点击后稳定清空并保持焦点与展开。
+  - `src/components/onboarding/onboarding.css`：原生外壳下同步调整第 3 步顶部边缘标签位置（`top: 26px`，推开位移 `72px`），避免与新光痕及 `y = 44–84px` 搜索栏重叠。
+  - `scripts/qa.cjs`：新增 `nativeTopSearch` 端到端回归，校验原生壳下感应区尺寸、`pillTop >= 40`、`×` 落位与 `>= 26px` 热区、穿过 36px 透明顶带不断触、无嵌套 `<button>`、失焦自动收起、重开直点 `×` 清空并保焦点、以及直接点击光痕聚焦。
+  - `docs/design/NEBULA_UI_SYSTEM.md`：同步更新 §9.10「顶部搜索触发」。
+- 验证：
+  - `tsc --noEmit` + `vite build` + `vite build --outDir dist` 全绿；
+  - `check-arch` + `ui-playback-regression`（6/6）+ `sections-regression`（12/12）+ `native-regression`（22/22）+ `qa.cjs` 全套通过（含新增 `nativeTopSearch` 用例，控制台错误 0）。
+- 遗留与风险：
+  - 需由用户在 Windows 桌面版（`dist/` 已同步编好）亲自上手验收滑出、穿过顶带、输入清空与拖窗口的手感，及下次发版后在 macOS 全屏复核误触改善情况。
+
 ## #438 — 2026-12-10 — 补齐 Mac DMG 安装窗口背景图（1x / @2x）并修正中英文 Mac 安装与放行指引
 
 - 目标：首次在真实 M 芯片 Mac（0.9.3）上安装测试时发现两个体验痛点：① DMG 窗口纯白无引导，朋友直接在安装包里双击软件、误以为无法安装；② 现行 Mac 未公证拦截提示需要“先拖进应用程序 → 点完成 → 系统设置 › 隐私与安全性 › 仍要打开 → 用指纹或密码确认”，原指引少了拖放前提和确认动作，容易让新手迷惑。用户拍板同时修正官网与主仓文档，并为 DMG 补上引导背景图。

@@ -4464,7 +4464,7 @@ html[data-tray-menu] #root {
   border-radius: 999px;
   border: none;
   background: none;
-  cursor: pointer;
+  cursor: text;
   color: var(--fg);
   font-size: 14px;
   text-align: left;
@@ -4477,6 +4477,7 @@ html[data-tray-menu] #root {
   padding: 0;
   justify-content: center;
   gap: 0;
+  cursor: pointer;
 }
 
 .gooey-pill input {
@@ -4538,6 +4539,9 @@ html[data-tray-menu] #root {
 
 .gooey-clear {
   flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: -6px;
 }
 
 /* 顶部搜索栏：去掉整条背景层，仅保留搜索胶囊 / 按钮 / 徽章本身悬浮 */
@@ -4993,11 +4997,17 @@ html[data-tray-menu] #root {
     --tint-l 0.8s ease;
 }
 
-/* 第 2 批原生外壳（LYRAE_NATIVE_SHELL=1）：关闭键 / 顶带搜歌胶囊 / 贴顶浮层让出 36px 顶带 + 12px 间距 */
+/* 第 2 批原生外壳（LYRAE_NATIVE_SHELL=1）：关闭键 / 顶带搜歌胶囊 / 贴顶浮层让出 36px 顶带 + 8–12px 间距。
+   顶部搜索停靠在 36px 顶带之下（y = 44px），0–44px 由 .edge-top 自身透明 padding-top 承接，
+   形成与正中 180px 光痕感应区等宽的隐形鼠标通道：视觉全透明不加底栏，下拉路径不断触、不压拖拽带。 */
 html[data-native-shell] .edge-top {
-  top: 8px;
+  top: 0;
   z-index: 90;
-  transform: translate(-50%, calc(-100% - 24px));
+  min-width: 180px;
+  padding-top: 44px;
+  display: flex;
+  justify-content: center;
+  transform: translate(-50%, calc(-100% - 16px));
 }
 
 html[data-native-shell] .edge-top:not(.is-open) {
@@ -5006,6 +5016,7 @@ html[data-native-shell] .edge-top:not(.is-open) {
 
 html[data-native-shell] .edge-top.is-open {
   transform: translate(-50%, 0);
+  -webkit-app-region: no-drag;
 }
 
 html[data-native-shell] .edge-top .top-bar {

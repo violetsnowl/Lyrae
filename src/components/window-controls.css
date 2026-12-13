@@ -16,20 +16,27 @@
   height: 36px;
 }
 
-/* 顶部正中横向光痕 + 140×20px no-drag 感应区（替代全宽触顶滑出） */
+/* 顶部正中横向光痕 + 180×30px no-drag 感应区（略低于顶边，兼顾拖窗口与减少 macOS 全屏误触菜单栏） */
 .wb-sensor {
   position: fixed;
   top: 4px;
   left: 50%;
   transform: translateX(-50%);
-  width: 140px;
-  height: 20px;
+  width: 180px;
+  height: 30px;
   z-index: 92;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding-top: 6px;
+  padding-top: 12px;
+  cursor: pointer;
   -webkit-app-region: no-drag;
+}
+
+.wb-root[data-maximized] .wb-sensor {
+  top: 0;
+  height: 34px;
+  padding-top: 16px;
 }
 
 .wb-sensor.is-suppressed {

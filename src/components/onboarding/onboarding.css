@@ -517,6 +517,12 @@
 .ob-label--top.is-on.is-pushed {
   transform: translate(-50%, 48px);
 }
+html[data-native-shell] .ob-label--top {
+  top: 26px;
+}
+html[data-native-shell] .ob-label--top.is-on.is-pushed {
+  transform: translate(-50%, 72px);
+}
 
 /* ---------- 第 2 步：歌单封面飞进星云 ---------- */
 .ob-flyer {

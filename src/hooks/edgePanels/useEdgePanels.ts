@@ -8,6 +8,8 @@ const EDGE_HOTSPOT = 16;
 /** 移出面板后的收起延迟（防抖）。左右侧按样张 F 用 600ms，顶部沿用 300ms。 */
 const EDGE_HIDE_DELAY = 300;
 const SIDE_HIDE_DELAY = 600;
+/** 顶部搜索滑出动画（380ms）期间的防误收保护窗口，避免刚滑出时鼠标微动误判离场。 */
+const TOP_OPEN_GUARD_MS = 420;
 /** 提示光痕变亮的距离（NEBULA_UI_SYSTEM §9.2，样张 F）。 */
 const SEAM_NEAR = 120;
 
@@ -25,6 +27,8 @@ interface UseEdgePanelsOptions {
  */
 export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePanelsOptions) {
   const [edge, setEdge] = useState<Record<EdgeKey, boolean>>({ top: false, right: false, left: false });
+  const topOpenRef = useRef(false);
+  const topOpenedAtRef = useRef(0);
   const edgeHoverRef = useRef<Record<EdgeKey, boolean>>({ top: false, right: false, left: false });
   const edgeTimerRef = useRef<Record<EdgeKey, number>>({ top: 0, right: 0, left: 0 });
   /** 钉住：侧面板点开后常驻，鼠标离开也不收起（样张 F：点外面 / Esc / 再点小球才关）。 */
@@ -46,7 +50,7 @@ export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePa
       if (k === 'top') {
         if (!nativeShell) return p.y <= EDGE_HOTSPOT;
         const el = document.elementFromPoint(p.x, p.y);
-        return !!el?.closest('.topbar .top-bar, .wb-sensor');
+        return !!el?.closest('.topbar, .wb-sensor');
       }
       if (k === 'right') {
         if (p.x >= window.innerWidth - EDGE_HOTSPOT && (!nativeShell || p.y >= 48)) return true;
@@ -65,6 +69,10 @@ export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePa
       window.clearTimeout(edgeTimerRef.current[k]);
       edgeTimerRef.current[k] = 0;
     }
+    if (k === 'top' && !topOpenRef.current) {
+      topOpenRef.current = true;
+      topOpenedAtRef.current = performance.now();
+    }
     setEdge((prev) => (prev[k] ? prev : { ...prev, [k]: true }));
   }, []);
 
@@ -73,24 +81,34 @@ export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePa
       window.clearTimeout(edgeTimerRef.current[k]);
       edgeTimerRef.current[k] = 0;
     }
+    if (k === 'top') topOpenRef.current = false;
     setEdge((prev) => (prev[k] ? { ...prev, [k]: false } : prev));
   }, []);
 
   const scheduleHidePanel = useCallback(
     (k: EdgeKey) => {
       if (contextMenuRef.current) return;
-      // 搜索框聚焦期间不收回顶部面板（输入法弹出/打字）
+      // 搜索框聚焦或结果下拉展开期间不收回顶部面板（输入法弹出 / 浏览结果）
       if (k === 'top') {
         const active = document.activeElement as HTMLElement | null;
-        if (active?.closest?.('.topbar')) return;
+        if (active?.closest?.('.topbar') || document.querySelector('.topbar .search-drop')) return;
       }
       if (pinnedRef.current[k] || edgeHoverRef.current[k] || edgeTimerRef.current[k]) return;
+      const delay =
+        k === 'top'
+          ? Math.max(EDGE_HIDE_DELAY, Math.ceil(TOP_OPEN_GUARD_MS - (performance.now() - topOpenedAtRef.current)))
+          : SIDE_HIDE_DELAY;
       edgeTimerRef.current[k] = window.setTimeout(() => {
         edgeTimerRef.current[k] = 0;
         if (pinnedRef.current[k]) return;
+        if (k === 'top') {
+          const active = document.activeElement as HTMLElement | null;
+          if (active?.closest?.('.topbar') || document.querySelector('.topbar .search-drop')) return;
+        }
         if (pointerStillIn(k)) return;
+        if (k === 'top') topOpenRef.current = false;
         setEdge((prev) => (prev[k] ? { ...prev, [k]: false } : prev));
-      }, k === 'top' ? EDGE_HIDE_DELAY : SIDE_HIDE_DELAY);
+      }, delay);
     },
     [contextMenuRef, pointerStillIn],
   );
@@ -140,10 +158,30 @@ export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePa
       pointerRef.current = null;
       (['top', 'right', 'left'] as const).forEach((k) => scheduleHidePanel(k));
     };
+    // 焦点离开顶栏或点击顶栏外部后，等一帧让下拉关闭与 blur 完成再评估收起，避免点外面不动鼠标时顶栏一直僵在顶部
+    const onOutsideDown = (e: PointerEvent) => {
+      if (!topOpenRef.current) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('.topbar, .wb-sensor')) return;
+      edgeHoverRef.current.top = false;
+      window.requestAnimationFrame(() => scheduleHidePanel('top'));
+    };
+    const onFocusOut = (e: FocusEvent) => {
+      if (!topOpenRef.current) return;
+      const from = e.target as HTMLElement | null;
+      const to = e.relatedTarget as HTMLElement | null;
+      if (from?.closest?.('.topbar') && !to?.closest?.('.topbar')) {
+        window.requestAnimationFrame(() => scheduleHidePanel('top'));
+      }
+    };
     document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerdown', onOutsideDown);
+    document.addEventListener('focusout', onFocusOut);
     document.documentElement.addEventListener('pointerleave', onLeaveWindow);
     return () => {
       document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerdown', onOutsideDown);
+      document.removeEventListener('focusout', onFocusOut);
       document.documentElement.removeEventListener('pointerleave', onLeaveWindow);
     };
   }, [showPanel, scheduleHidePanel, contextMenuRef, nativeShell]);

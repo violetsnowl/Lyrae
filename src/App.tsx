@@ -232,7 +232,7 @@ export default function App() {
       showPanel('top');
       if (!focusInput) return;
       requestAnimationFrame(() => {
-        const pill = document.querySelector<HTMLButtonElement>('.topbar .gooey-pill.is-collapsed');
+        const pill = document.querySelector<HTMLElement>('.topbar .gooey-pill.is-collapsed');
         if (pill) pill.click();
         window.setTimeout(() => {
           document.querySelector<HTMLInputElement>('.topbar input[type="search"]')?.focus();

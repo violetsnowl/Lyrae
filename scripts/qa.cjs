@@ -359,6 +359,133 @@ async function main() {
     log('更新说明卡：全新不弹 / 老用户弹一次 / 播引导时留到下次（#436）', JSON.stringify({ version, expectItems, fresh, upgrade, deferred }));
   }
 
+  // ---------- 0d) 原生壳顶部搜索：落位在 36px 顶带之下、穿过透明顶带不断触、清空 × 可点且无嵌套 button ----------
+  let nativeTopSearchOk = false;
+  {
+    const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+    await ctx.addInitScript(() => {
+      window.nebulaAPI = {
+        nativeShell: true,
+        platform: 'win32',
+        windowState: () => Promise.resolve({ maximized: false, focused: true }),
+        onWindowState: () => () => {},
+        windowMinimize: () => {},
+        windowToggleMaximize: () => {},
+        windowClose: () => {},
+      };
+      try {
+        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ enabled: true, done: true, foyerNotes: 3, hints: { cover: true, listen: true }, replays: 0 }));
+      } catch {}
+    });
+    const p = await ctx.newPage();
+    p.on('pageerror', (err) => errors.push(`pageerror(nativeTopSearch): ${String(err)}`));
+    await p.goto(`${APP_URL}?demo=1`, { waitUntil: 'load' });
+    await p.waitForSelector('.wb-sensor', { timeout: 10000 });
+    await p.waitForTimeout(300);
+
+    const geom = await p.evaluate(() => {
+      const s = document.querySelector('.wb-sensor')?.getBoundingClientRect();
+      const d = document.querySelector('.wb-drag')?.getBoundingClientRect();
+      return {
+        nativeAttr: document.documentElement.hasAttribute('data-native-shell'),
+        sensor: s ? { top: Math.round(s.top), bottom: Math.round(s.bottom), width: Math.round(s.width), height: Math.round(s.height) } : null,
+        dragBottom: d ? Math.round(d.bottom) : null,
+      };
+    });
+
+    // 1) 悬停正中光痕 → 动画中途微动 → 缓慢穿过 36px 透明顶带进入搜索球，全程不能缩回
+    await p.mouse.move(800, 16);
+    await p.waitForTimeout(140);
+    await p.mouse.move(802, 22);
+    await p.waitForTimeout(100);
+    await p.mouse.move(800, 32);
+    await p.waitForTimeout(120);
+    await p.mouse.move(800, 58);
+    await p.waitForTimeout(450);
+
+    const opened = await p.evaluate(() => {
+      const top = document.querySelector('.edge-top');
+      const pill = document.querySelector('.topbar .gooey-pill');
+      const pr = pill?.getBoundingClientRect();
+      const bridgeEl = document.elementFromPoint(800, 24);
+      return {
+        isOpen: !!top?.classList.contains('is-open'),
+        pillTop: pr ? Math.round(pr.top) : null,
+        bridgeTopbar: !!bridgeEl?.closest('.topbar'),
+      };
+    });
+
+    // 2) 点开输入文字 → 检查无非法嵌套 button → 检查 × 位于顶带之下且热区 >= 26px
+    await p.locator('.topbar .gooey-pill.is-collapsed').click();
+    await p.waitForTimeout(450);
+    await p.keyboard.type('folded');
+    await p.waitForTimeout(120);
+    const typed = await p.evaluate(() => {
+      const clr = document.querySelector('.topbar .search-clear');
+      const cr = clr?.getBoundingClientRect();
+      return {
+        nestedButtons: document.querySelectorAll('.topbar button button').length,
+        clearRect: cr ? { top: Math.round(cr.top), width: Math.round(cr.width), height: Math.round(cr.height), cx: cr.left + cr.width / 2, cy: cr.top + cr.height / 2 } : null,
+      };
+    });
+
+    // 3) 点空白失焦后自然收起 → 再从光痕唤起，滑到 × 点清空（模拟用户真实重开清空场景）
+    await p.mouse.click(800, 420);
+    await p.waitForTimeout(500);
+    const closedAfterBlur = await p.evaluate(() => !document.querySelector('.edge-top')?.classList.contains('is-open'));
+
+    await p.mouse.move(800, 16);
+    await p.waitForTimeout(220);
+    await p.mouse.move(800, 32);
+    await p.waitForTimeout(220);
+    const clearPos = await p.evaluate(() => {
+      const clr = document.querySelector('.topbar .search-clear');
+      const cr = clr?.getBoundingClientRect();
+      if (!cr) return null;
+      const cx = cr.left + cr.width / 2;
+      const cy = cr.top + cr.height / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      return { cx, cy, hitClear: !!hit?.closest('.search-clear') };
+    });
+    if (clearPos) {
+      await p.mouse.move(clearPos.cx, clearPos.cy);
+      await p.waitForTimeout(60);
+      await p.mouse.click(clearPos.cx, clearPos.cy);
+      await p.waitForTimeout(150);
+    }
+    const afterClear = await p.evaluate(() => {
+      const input = document.querySelector('.topbar input[type="search"]');
+      return {
+        val: input ? input.value : null,
+        focused: document.activeElement === input,
+        isOpen: !!document.querySelector('.edge-top')?.classList.contains('is-open'),
+      };
+    });
+
+    // 4) Esc 收起 → 直接点击光痕立即滑出并聚焦输入框
+    await p.keyboard.press('Escape');
+    await p.waitForTimeout(250);
+    const closedByEsc = await p.evaluate(() => !document.querySelector('.edge-top')?.classList.contains('is-open'));
+    await p.mouse.click(800, 16);
+    await p.waitForTimeout(260);
+    const clickSensorOk = await p.evaluate(() => {
+      const input = document.querySelector('.topbar input[type="search"]');
+      return !!document.querySelector('.edge-top')?.classList.contains('is-open') && document.activeElement === input;
+    });
+
+    await ctx.close();
+    nativeTopSearchOk =
+      geom.nativeAttr &&
+      !!geom.sensor && geom.sensor.width >= 176 && geom.sensor.height >= 28 && geom.sensor.bottom <= 36 &&
+      geom.dragBottom === 36 &&
+      opened.isOpen && opened.pillTop !== null && opened.pillTop >= 40 && opened.bridgeTopbar &&
+      typed.nestedButtons === 0 && !!typed.clearRect && typed.clearRect.top >= 40 && typed.clearRect.width >= 26 && typed.clearRect.height >= 26 &&
+      closedAfterBlur && !!clearPos && clearPos.hitClear &&
+      afterClear.val === '' && afterClear.focused && afterClear.isOpen &&
+      closedByEsc && clickSensorOk;
+    log('原生壳顶部搜索：落位顶带下 / 透明通道不断触 / × 可点无嵌套', JSON.stringify({ geom, opened, typed, closedAfterBlur, clearPos, afterClear, closedByEsc, clickSensorOk }));
+  }
+
   // ---------- 1) 密度与虚拟化 ----------
   const stats = await page.evaluate(() => {
     const vw = innerWidth;
@@ -3151,6 +3278,7 @@ async function main() {
     !foyerFirstOk ||
     !onboardingOk ||
     !whatsNewOk ||
+    !nativeTopSearchOk ||
     !edgeHideOk ||
     !panelStays ||
     !shuffleOk ||
@@ -3225,6 +3353,7 @@ async function main() {
     firstRunFoyer: !foyerFirstOk,
     onboarding: !onboardingOk,
     whatsNew: !whatsNewOk,
+    nativeTopSearch: !nativeTopSearchOk,
     edgeHide: !edgeHideOk,
     panelStays: !panelStays,
     shuffle: !shuffleOk,

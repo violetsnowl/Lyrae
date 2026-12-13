@@ -115,7 +115,7 @@ export function SearchBar({
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // 搜索胶囊 = G1，展开后的放大镜小球 = G2（NEBULA_UI_SYSTEM §9.3 / §3.3）
-  const pillRef = useRef<HTMLButtonElement>(null);
+  const pillRef = useRef<HTMLDivElement>(null);
   const bubbleRef = useRef<HTMLDivElement>(null);
   useGlass(pillRef, 'g1');
   useGlass(bubbleRef, 'g2');
@@ -259,11 +259,21 @@ export function SearchBar({
           }}
           transition={GOOEY_TRANSITION}
         >
-          <button
+          <div
             ref={pillRef}
-            type="button"
+            role={isExpanded ? undefined : 'button'}
+            tabIndex={isExpanded ? undefined : 0}
             className={`gooey-pill glass-g1${isExpanded ? '' : ' is-collapsed'}`}
-            onClick={handleExpand}
+            onClick={() => {
+              if (!isExpanded) handleExpand();
+              else inputRef.current?.focus();
+            }}
+            onKeyDown={(e) => {
+              if (!isExpanded && (e.key === 'Enter' || e.key === ' ')) {
+                e.preventDefault();
+                handleExpand();
+              }
+            }}
             data-tip={isExpanded ? undefined : '搜索歌曲 / 歌手'}
             aria-label={isExpanded ? undefined : '搜索歌曲 / 歌手'}
           >
@@ -288,8 +298,12 @@ export function SearchBar({
                 type="button"
                 className="search-clear gooey-clear"
                 aria-label="清空搜索"
-                onPointerDown={(e) => e.stopPropagation()}
-                onClick={() => {
+                onPointerDown={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
                   setQuery('');
                   setOpen(false);
                   inputRef.current?.focus();
@@ -298,7 +312,7 @@ export function SearchBar({
                 <IconClose size={14} />
               </button>
             )}
-          </button>
+          </div>
         </motion.div>
 
         <motion.div
