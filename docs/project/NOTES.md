@@ -2,6 +2,11 @@
 
 ## 已知坑（遇事优先查这里）
 
+- **顶部搜索与玻璃过渡踩坑（2026-12-13，#439–#440）**：
+  - **含玻璃（`backdrop-filter`）子元素的容器不要做 `opacity: 0 → 1` 过渡**：Chromium 合成器中，祖先 `opacity < 1` 会建 Backdrop Filter Root 阻断背景采样；`.edge-top`（顶栏滑落）和 `.gooey-bubble`（展开左侧放大镜泡泡）此前做 `opacity` 淡入，导致滑入/展开途中显得完全通透、到达终点 `opacity` 归 1 那一帧才“啪”地接通模糊与折射（肉眼像突然雾成磨砂）。解法：外层始终保持 `opacity: 1`，收起态靠移出视口外 / `scale: 0` + `visibility: hidden` 收藏；`TopBar` 本地导入球的 `useGlass` 也改为常驻注册（隐藏时不绘制）。
+  - **原生自绘壳顶部浮层不可叠在 36px 拖拽顶带上**：原 `y = 8px` 落位有 70% 与 `.wb-drag` 重合，既易在拖拽带边缘丢失点击 / 点不到 `×`，在 macOS 全屏下还会被系统顶部白菜单栏直接盖死；且 `.wb-sensor` 唤起瞬间立刻 `pointer-events: none` 会导致滑出途中鼠标微动掉进 `.wb-drag` 触发 300ms 误收。现行做法：`.edge-top` 用 `top: 0; padding-top: 44px; min-width: 180px; -webkit-app-region: no-drag` 形成视觉全透明的隐形鼠标通道，配合 420ms 滑出保护窗与外部 `pointerdown` / `focusout` 一帧后评估收起（防止点击外部后鼠标不动导致顶栏僵住）。
+  - **搜索胶囊外层不可用 `<button>` 嵌套 `<input>` 与清空 `<button>`**：非法嵌套会引发点击与焦点冲突；外层改 `<div>`（折叠态 `role="button"` + 回车/空格展开），清空按钮与下拉的「展开全部」按钮均须在 `onPointerDown` 调 `preventDefault()` 避免点击瞬间令输入框先失焦。
+
 - **海外 / 车机出声真机实测（2026-12-08，#428）**：
   - **Spotify 拒发音频密钥（`audio key unavailable … AesKey`）是账号级限制**：会话 3–6 秒能建好，但每首要密钥都被拒；librespot 上游 #1649 未解，社区报告多见于 2024 年底后注册与家庭 / Duo 共享账号，Folia 用同一个号登录后自检给出同样结论。别再当网络抖动重连（以前就是这样把 7 秒主源预算耗光，才退成网易云游客试听）。现在登录后自检一次（`SpotifyAudioService.checkDirectPlay`，三首公开曲目轮流要一次密钥、不读音频），`refused` 记 30 分钟、播放立刻转兜底。**#426 至今没有用任何能出声的真实 Premium 号验收过**。
   - **汽水车机 `/media/mget/` 现在对所有曲目都不返回 `player_info`**：新授权号、用户真实授权副本、随机设备匿名三种身份，连 `commerce_info.playable_condition` 为 `1 == 1` 的免费歌都没有，`risk_info.risk_result` 均为 2；参考实现 qishui-music-api 的请求（公共令牌读、同样 body）与我们一致，签名读对这个接口回 28001003。11-29 验收时还能出声，原因待查（服务端改动或按出口 IP 风控都有可能）。用户同号在 Folia 里也全部失败（「汽水未返回音频」）。**#430 结案**：用户把账号升到 SVIP、重新登录后复测（日志 13:02 起每首仍 `NO_SOURCE`；主对话用升级后的号直接请求，免费歌与 SVIP 歌都没有 `player_info`），判定为汽水服务端收紧了车机出声。注意车机授权里存的会员快照仍是「非会员」（授权那一刻存的，重新登录汽水账号不会刷新它，要重扫车机授权），但免费歌也拿不到，所以与会员无关。以后汽水用户反馈能放了，先用 `[QishuiCar] 取链失败` 日志和单曲 `/media/mget/` 看 `player_info` 是否回来。
