@@ -20,9 +20,9 @@ export const TopBar = memo(function TopBar({
   onLeave,
   onOpenLocal,
 }: TopBarProps) {
-  // 本地导入 = G2 透镜圆按钮（NEBULA_UI_SYSTEM §3.3）；顶栏收起时不注册折射
+  // 本地导入 = G2 透镜圆按钮（NEBULA_UI_SYSTEM §3.3）；顶栏收起时已 visibility:hidden 不绘制，常驻注册避免滑出首帧材质跳变
   const localRef = useRef<HTMLButtonElement>(null);
-  useGlass(localRef, 'g2', visible);
+  useGlass(localRef, 'g2');
   return (
     <header
       className={`edge-panel edge-top topbar${visible ? ' is-open' : ''}`}

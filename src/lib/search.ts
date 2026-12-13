@@ -120,7 +120,99 @@ export function foldCjkVariants(s: string): string {
   return out;
 }
 
-const norm = (s: string): string => foldCjkVariants(s.normalize('NFKC')).trim().toLowerCase();
+const norm = (s: string): string =>
+  foldCjkVariants(s.normalize('NFKC')).normalize('NFD').replace(/[\u0300-\u036f]/g, '').normalize('NFC').trim().toLowerCase();
+
+const PAREN_NOTE_RE = /\s*(?:\([^()]*\)|（[^（）]*）|\[[^\[\]]*\]|【[^【】]*】)\s*/g;
+const COMPACT_STRIP_RE = /[\s·•.\-_'"’‘`~!?！？，,、/\\&]+/g;
+
+function stripParen(s: string): string {
+  return s.replace(PAREN_NOTE_RE, ' ').trim();
+}
+
+function compactKey(s: string): string {
+  return norm(s).replace(COMPACT_STRIP_RE, '');
+}
+
+const CJK_CHAR_RE = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/;
+
+function artistMatchLevel(query: string, name: string): 0 | 1 | 2 | 3 {
+  const q = norm(query);
+  const qCompact = compactKey(query);
+  if (!q || !qCompact) return 0;
+  const n = norm(name);
+  const bare = norm(stripParen(name));
+  const nCompact = compactKey(name);
+  const bareCompact = compactKey(stripParen(name));
+  if (n === q || (bare && bare === q) || nCompact === qCompact || (bareCompact && bareCompact === qCompact)) return 3;
+  if (n.startsWith(q) || (bare && bare.startsWith(q)) || nCompact.startsWith(qCompact)) return 2;
+  if (n.includes(q) || nCompact.includes(qCompact) || (nCompact.length >= 2 && qCompact.length >= 2 && qCompact.includes(nCompact))) {
+    return 1;
+  }
+  return 0;
+}
+
+/**
+ * 全网歌手按与关键词贴合度重排：
+ * - 若有至少一位字面命中的歌手，过滤掉完全不沾边的噪声并按贴合度稳定排序（同分保持原平台交错序）；
+ * - 若全部字面未命中（如搜别名「霉霉」平台返回「Taylor Swift」），保留原序避免误杀，由意图决策放到歌曲下方。
+ */
+export function rankNetArtists<T extends { name: string; platform: string }>(query: string, artists: readonly T[]): T[] {
+  if (!artists.length) return [];
+  const scored = artists.map((artist, i) => ({ artist, i, level: artistMatchLevel(query, artist.name) }));
+  const hasAny = scored.some((x) => x.level > 0);
+  const kept = hasAny ? scored.filter((x) => x.level > 0) : scored;
+  return kept.sort((a, b) => b.level - a.level || a.i - b.i).map((x) => x.artist);
+}
+
+/**
+ * 判断全网结果里「全网歌手」是否应该排在「全网歌曲」之前：
+ * - 搜歌手名（如 Taylor Swift / 周杰伦）→ 歌手在前；
+ * - 搜歌名或「歌名 歌手」（如 Folded / 晴天 / 晴天 周杰伦）→ 歌曲在前；
+ * - 撞名场景（某小透明歌手与热门歌曲同名）按跨平台共识比较，避免孤本歌手压过全网热歌。
+ */
+export function shouldPutArtistsFirst(
+  query: string,
+  artists: ReadonlyArray<{ name: string; platform: string }>,
+  songs: ReadonlyArray<{ primary: { title: string; artist: string }; sources: ReadonlyArray<unknown> }>,
+): boolean {
+  if (!artists.length) return false;
+  if (!songs.length) return true;
+  const qCompact = compactKey(query);
+  if (!qCompact) return false;
+
+  const exactArtistPlatforms = new Set<string>();
+  const prefixArtistPlatforms = new Set<string>();
+  for (const a of artists) {
+    const lv = artistMatchLevel(query, a.name);
+    if (lv === 3) exactArtistPlatforms.add(a.platform);
+    if (lv >= 2) prefixArtistPlatforms.add(a.platform);
+  }
+
+  let exactSongSources = 0;
+  for (const g of songs) {
+    const tFull = compactKey(g.primary.title);
+    const tBare = compactKey(stripParen(g.primary.title));
+    if (tFull === qCompact || (tBare && tBare === qCompact)) {
+      if (g.sources.length > exactSongSources) exactSongSources = g.sources.length;
+    }
+  }
+
+  if (exactArtistPlatforms.size > 0) {
+    if (exactSongSources === 0) return true;
+    return exactArtistPlatforms.size >= 2 && exactArtistPlatforms.size >= exactSongSources;
+  }
+
+  // 搜歌手前缀（如 Taylor / 周杰）：多平台命中前缀歌手、没有精确同名歌，且前几首全网歌几乎都来自该前缀歌手
+  const longEnoughPrefix = CJK_CHAR_RE.test(qCompact) ? qCompact.length >= 2 : qCompact.length >= 3;
+  if (longEnoughPrefix && exactSongSources === 0 && prefixArtistPlatforms.size >= 2) {
+    const sample = songs.slice(0, 4);
+    const artistSongs = sample.filter((g) => artistMatchLevel(query, g.primary.artist) >= 2).length;
+    if (artistSongs >= Math.ceil(sample.length / 2)) return true;
+  }
+
+  return false;
+}
 
 /** 实时匹配：query 为空返回 []。 */
 export function matchSongs(query: string, songs: SearchableSong[]): SearchMatch[] {

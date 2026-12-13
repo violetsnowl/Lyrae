@@ -359,11 +359,12 @@ async function main() {
     log('更新说明卡：全新不弹 / 老用户弹一次 / 播引导时留到下次（#436）', JSON.stringify({ version, expectItems, fresh, upgrade, deferred }));
   }
 
-  // ---------- 0d) 原生壳顶部搜索：落位在 36px 顶带之下、穿过透明顶带不断触、清空 × 可点且无嵌套 button ----------
+  // ---------- 0d) 原生壳顶部搜索：落位在 36px 顶带之下、无玻璃 opacity 跳变、展开全部与意图动态排序 ----------
   let nativeTopSearchOk = false;
   {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
     await ctx.addInitScript(() => {
+      const mkTrack = (platform, id, title, artist) => ({ id: `${platform}:${id}`, platform, sourceId: id, title, artist, album: '', cover: '', duration: 210 });
       window.nebulaAPI = {
         nativeShell: true,
         platform: 'win32',
@@ -372,6 +373,48 @@ async function main() {
         windowMinimize: () => {},
         windowToggleMaximize: () => {},
         windowClose: () => {},
+        searchSongs: async (kw) => {
+          const q = String(kw).trim().toLowerCase();
+          if (q === 'taylor swift') {
+            const list = Array.from({ length: 8 }, (_, i) => {
+              const p = mkTrack('netease', `ts-${i}`, `TS Song ${i + 1}`, 'Taylor Swift');
+              return { primary: p, sources: [p, mkTrack('qq', `ts-${i}`, `TS Song ${i + 1}`, 'Taylor Swift')] };
+            });
+            return { ok: true, data: list };
+          }
+          if (q === 'folded') {
+            const p = mkTrack('netease', 'f1', 'Folded', 'Kehlani');
+            const g1 = { primary: p, sources: [p, mkTrack('qq', 'f1', 'Folded', 'Kehlani'), mkTrack('kugou', 'f1', 'Folded', 'Kehlani')] };
+            const p2 = mkTrack('qq', 'f2', 'Folded (Acoustic)', 'Kehlani');
+            return { ok: true, data: [g1, { primary: p2, sources: [p2] }] };
+          }
+          return { ok: true, data: [] };
+        },
+        searchArtists: async (kw) => {
+          const q = String(kw).trim().toLowerCase();
+          if (q === 'taylor swift') {
+            return {
+              ok: true,
+              data: ['netease', 'qq', 'kugou', 'kuwo', 'spotify', 'applemusic'].map((platform, i) => ({
+                platform,
+                id: `a-${i}`,
+                name: 'Taylor Swift',
+                avatar: '',
+              })),
+            };
+          }
+          if (q === 'folded') {
+            return {
+              ok: true,
+              data: [
+                { platform: 'kugou', id: 'f-a1', name: 'Folded', avatar: '' },
+                { platform: 'kuwo', id: 'f-a2', name: '无关路人甲', avatar: '' },
+                { platform: 'qq', id: 'f-a3', name: '无关路人乙', avatar: '' },
+              ],
+            };
+          }
+          return { ok: true, data: [] };
+        },
       };
       try {
         localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ enabled: true, done: true, foyerNotes: 3, hints: { cover: true, listen: true }, replays: 0 }));
@@ -393,9 +436,10 @@ async function main() {
       };
     });
 
-    // 1) 悬停正中光痕 → 动画中途微动 → 缓慢穿过 36px 透明顶带进入搜索球，全程不能缩回
+    // 1) 悬停正中光痕 → 动画中途检查 .edge-top 保持 opacity=1（不建 Backdrop Root）→ 穿过 36px 透明顶带不断触
     await p.mouse.move(800, 16);
     await p.waitForTimeout(140);
+    const midSlideOp = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.edge-top')).opacity));
     await p.mouse.move(802, 22);
     await p.waitForTimeout(100);
     await p.mouse.move(800, 32);
@@ -412,24 +456,31 @@ async function main() {
         isOpen: !!top?.classList.contains('is-open'),
         pillTop: pr ? Math.round(pr.top) : null,
         bridgeTopbar: !!bridgeEl?.closest('.topbar'),
+        midSlideOp: true,
       };
     });
 
-    // 2) 点开输入文字 → 检查无非法嵌套 button → 检查 × 位于顶带之下且热区 >= 26px
+    // 2) 点开检查 .gooey-bubble 展开途中同样 opacity=1 → 输入 'folded' 检查无嵌套 button、× 落位、全网歌曲排歌手前面且滤掉无关噪声歌手
     await p.locator('.topbar .gooey-pill.is-collapsed').click();
-    await p.waitForTimeout(450);
-    await p.keyboard.type('folded');
     await p.waitForTimeout(120);
+    const midBubbleOp = await p.evaluate(() => parseFloat(getComputedStyle(document.querySelector('.topbar .gooey-bubble')).opacity));
+    await p.waitForTimeout(350);
+    await p.keyboard.type('folded');
+    await p.waitForTimeout(550);
     const typed = await p.evaluate(() => {
       const clr = document.querySelector('.topbar .search-clear');
       const cr = clr?.getBoundingClientRect();
+      const sections = [...document.querySelectorAll('.topbar .search-divider')].map((el) => el.getAttribute('data-section'));
+      const artistNames = [...document.querySelectorAll('.topbar .search-results .search-net-item .search-title')].map((el) => el.textContent);
       return {
         nestedButtons: document.querySelectorAll('.topbar button button').length,
         clearRect: cr ? { top: Math.round(cr.top), width: Math.round(cr.width), height: Math.round(cr.height), cx: cr.left + cr.width / 2, cy: cr.top + cr.height / 2 } : null,
+        sections,
+        hasNoiseArtist: artistNames.some((n) => /无关路人/.test(n || '')),
       };
     });
 
-    // 3) 点空白失焦后自然收起 → 再从光痕唤起，滑到 × 点清空（模拟用户真实重开清空场景）
+    // 3) 点空白失焦后自然收起 → 再从光痕唤起，滑到 × 点清空
     await p.mouse.click(800, 420);
     await p.waitForTimeout(500);
     const closedAfterBlur = await p.evaluate(() => !document.querySelector('.edge-top')?.classList.contains('is-open'));
@@ -462,7 +513,42 @@ async function main() {
       };
     });
 
-    // 4) Esc 收起 → 直接点击光痕立即滑出并聚焦输入框
+    // 4) 本歌单多结果折叠 + 点击「展开全部」显示全部且不失焦
+    await p.keyboard.type('a');
+    await p.waitForTimeout(160);
+    const localBefore = await p.evaluate(() => ({
+      items: document.querySelectorAll('.topbar .search-local-item').length,
+      moreText: document.querySelector('.topbar [data-search-more="local"]')?.textContent?.trim() ?? null,
+    }));
+    await p.locator('.topbar [data-search-more="local"]').click();
+    await p.waitForTimeout(120);
+    const localAfter = await p.evaluate(() => ({
+      items: document.querySelectorAll('.topbar .search-local-item').length,
+      focused: document.activeElement === document.querySelector('.topbar input[type="search"]'),
+      moreText: document.querySelector('.topbar [data-search-more="local"]')?.textContent?.trim() ?? null,
+    }));
+
+    // 5) 搜知名歌手 'Taylor Swift' → 全网歌手排在全网歌曲前、默认折叠为 2 位 + 6 首歌，点击展开更多生效
+    await p.locator('.topbar .search-clear').click();
+    await p.waitForTimeout(100);
+    await p.keyboard.type('Taylor Swift');
+    await p.waitForTimeout(550);
+    const artistBefore = await p.evaluate(() => ({
+      sections: [...document.querySelectorAll('.topbar .search-divider')].map((el) => el.getAttribute('data-section')),
+      artists: document.querySelectorAll('.topbar .search-net-item .search-kind.is-artist').length,
+      songs: document.querySelectorAll('.topbar .search-net-group').length,
+      hasMoreArtists: !!document.querySelector('.topbar [data-search-more="net-artists"]'),
+      hasMoreSongs: !!document.querySelector('.topbar [data-search-more="net-songs"]'),
+    }));
+    await p.locator('.topbar [data-search-more="net-artists"]').click();
+    await p.locator('.topbar [data-search-more="net-songs"]').click();
+    await p.waitForTimeout(120);
+    const artistAfter = await p.evaluate(() => ({
+      artists: document.querySelectorAll('.topbar .search-net-item .search-kind.is-artist').length,
+      songs: document.querySelectorAll('.topbar .search-net-group').length,
+    }));
+
+    // 6) Esc 收起 → 直接点击光痕立即滑出并聚焦输入框
     await p.keyboard.press('Escape');
     await p.waitForTimeout(250);
     const closedByEsc = await p.evaluate(() => !document.querySelector('.edge-top')?.classList.contains('is-open'));
@@ -478,12 +564,22 @@ async function main() {
       geom.nativeAttr &&
       !!geom.sensor && geom.sensor.width >= 176 && geom.sensor.height >= 28 && geom.sensor.bottom <= 36 &&
       geom.dragBottom === 36 &&
+      midSlideOp === 1 && midBubbleOp === 1 &&
       opened.isOpen && opened.pillTop !== null && opened.pillTop >= 40 && opened.bridgeTopbar &&
       typed.nestedButtons === 0 && !!typed.clearRect && typed.clearRect.top >= 40 && typed.clearRect.width >= 26 && typed.clearRect.height >= 26 &&
+      typed.sections[0] === 'net-songs' && typed.sections[1] === 'net-artists' && !typed.hasNoiseArtist &&
       closedAfterBlur && !!clearPos && clearPos.hitClear &&
       afterClear.val === '' && afterClear.focused && afterClear.isOpen &&
+      localBefore.items === 6 && !!localBefore.moreText?.startsWith('展开全部') &&
+      localAfter.items > 10 && localAfter.focused && localAfter.moreText === '收起' &&
+      artistBefore.sections[0] === 'net-artists' && artistBefore.sections[1] === 'net-songs' &&
+      artistBefore.artists === 2 && artistBefore.songs === 6 && artistBefore.hasMoreArtists && artistBefore.hasMoreSongs &&
+      artistAfter.artists === 6 && artistAfter.songs === 8 &&
       closedByEsc && clickSensorOk;
-    log('原生壳顶部搜索：落位顶带下 / 透明通道不断触 / × 可点无嵌套', JSON.stringify({ geom, opened, typed, closedAfterBlur, clearPos, afterClear, closedByEsc, clickSensorOk }));
+    log(
+      '原生壳顶部搜索：落位顶带下 / 无玻璃跳变 / 展开全部 / 意图排序',
+      JSON.stringify({ geom, midSlideOp, midBubbleOp, opened, typed, closedAfterBlur, clearPos, afterClear, localBefore, localAfter, artistBefore, artistAfter, closedByEsc, clickSensorOk }),
+    );
   }
 
   // ---------- 1) 密度与虚拟化 ----------

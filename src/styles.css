@@ -1164,7 +1164,7 @@ html[data-tray-menu] #root {
   left: 0;
   right: 0;
   z-index: 120;
-  max-height: 380px;
+  max-height: min(520px, calc(100vh - 200px));
   overflow: hidden auto;
   padding: 8px;
   /* §9.3：结果下拉 = G3，圆角 r-lg */
@@ -1305,6 +1305,45 @@ html[data-tray-menu] #root {
 }
 
 /* 全网搜索：分隔线 / 网络结果计数（P4 清理时从旧 Dock 原型块里搬出） */
+/* 展开全部 / 收起行：纯文字弱按钮，悬停仅自身提亮（§6） */
+.search-more-item {
+  padding-top: 2px;
+}
+
+.search-more {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-3s);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    color 0.18s var(--ease-std),
+    background 0.12s var(--ease-std);
+}
+
+.search-more:hover {
+  color: var(--fg);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.search-more-icon {
+  display: inline-grid;
+  place-items: center;
+  transform: rotate(90deg);
+  transition: transform 0.2s var(--ease-std);
+}
+
+.search-more.is-expanded .search-more-icon {
+  transform: rotate(-90deg);
+}
+
 .search-divider {
   display: flex;
   align-items: center;
@@ -3395,16 +3434,26 @@ html[data-tray-menu] #root {
     opacity 0.28s ease;
 }
 
+/* 顶栏不做 opacity 过渡：Chromium 中祖先 opacity < 1 会建 Backdrop Root 阻断子元素玻璃采样，
+   导致滑落途中显得清透、到位归 1 那一帧突然“雾一下”。改为始终 opacity: 1，靠移出顶边外 + visibility 收藏。 */
 .edge-top {
   top: 0;
   left: 50%;
-  transform: translate(-50%, -120%);
-  opacity: 0;
+  transform: translate(-50%, calc(-100% - 48px));
+  opacity: 1;
+  visibility: hidden;
+  transition:
+    transform 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0.38s;
 }
 
 .edge-top.is-open {
   transform: translate(-50%, 0);
   opacity: 1;
+  visibility: visible;
+  transition:
+    transform 0.38s cubic-bezier(0.16, 1, 0.3, 1),
+    visibility 0s linear 0s;
 }
 
 .edge-right {
@@ -5007,7 +5056,7 @@ html[data-native-shell] .edge-top {
   padding-top: 44px;
   display: flex;
   justify-content: center;
-  transform: translate(-50%, calc(-100% - 16px));
+  transform: translate(-50%, calc(-100% - 48px));
 }
 
 html[data-native-shell] .edge-top:not(.is-open) {

@@ -303,4 +303,37 @@ await test('搜歌与搜歌手：YouTube Music 参与全网搜歌，酷我 / Spo
   assert.ok(plats.has('kuwo') && plats.has('spotify') && plats.has('applemusic'), '酷我 / Spotify / Apple Music 应参与全网搜歌手');
 });
 
+await test('搜歌排序：多平台共识原版压过单平台翻唱 / Live / 伴奏；主动搜 Live 时不降权', async () => {
+  const tracks = [
+    song('kugou', { sourceId: 'k-live', title: '晴天 (Live)', artist: '周杰伦', duration: 280 }),
+    song('kuwo', { sourceId: 'u-inst', title: '晴天 (伴奏)', artist: '周杰伦', duration: 269 }),
+    song('bodian', { sourceId: 'b-cover', title: '晴天', artist: '某翻唱', duration: 240 }),
+    song('netease', { sourceId: 'n-orig', title: '晴天', artist: '周杰伦', duration: 269 }),
+    song('qq', { sourceId: 'q-orig', title: '晴天', artist: '周杰伦', duration: 269 }),
+    song('kugou', { sourceId: 'k-orig', title: '晴天', artist: '周杰伦', duration: 269 }),
+  ];
+  const byTitle = b.groupSearchResults(tracks, 10, '晴天');
+  assert.equal(byTitle[0].primary.artist, '周杰伦', '三家共识原版必须排第一');
+  assert.equal(byTitle[0].primary.title, '晴天');
+  assert.equal(byTitle[0].sources.length, 3);
+  const idxCover = byTitle.findIndex((g) => g.primary.artist === '某翻唱');
+  const idxLive = byTitle.findIndex((g) => /Live/.test(g.primary.title));
+  const idxInst = byTitle.findIndex((g) => /伴奏/.test(g.primary.title));
+  assert.ok(idxCover < idxLive && idxCover < idxInst, '未搜 Live/伴奏 时衍生版应退后');
+
+  const byLive = b.groupSearchResults(tracks, 10, '晴天 live');
+  assert.match(byLive[0].primary.title, /Live/i, '主动搜 live 时 Live 版应排第一');
+});
+
+await test('搜歌排序：组合搜「歌名 歌手」优先命中双匹配原版', async () => {
+  const tracks = [
+    song('kugou', { sourceId: 'k1', title: '晴天', artist: '其他歌手', duration: 210 }),
+    song('qq', { sourceId: 'q1', title: '稻香', artist: '周杰伦', duration: 223 }),
+    song('netease', { sourceId: 'n1', title: '晴天', artist: '周杰伦', duration: 269 }),
+  ];
+  const groups = b.groupSearchResults(tracks, 10, '晴天 周杰伦');
+  assert.equal(groups[0].primary.title, '晴天');
+  assert.equal(groups[0].primary.artist, '周杰伦');
+});
+
 console.log(`在线搜索回归 ${n}/${n}`);

@@ -960,7 +960,7 @@ export class LyricService {
         if (t) push(t);
       }
     }
-    return groupSearchResults(out, pageSize);
+    return groupSearchResults(out, pageSize, keyword);
   }
 
   /**

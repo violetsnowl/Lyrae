@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react';
 import { useGlass } from '../lib/glass';
 import { useOverlayScrollbar } from '../lib/overlayScrollbar';
-import { matchSongs, type SearchMatch } from '../lib/search';
+import { matchSongs, rankNetArtists, shouldPutArtistsFirst, type SearchMatch } from '../lib/search';
 import { placeholderFill } from '../lib/coverPlaceholder';
 import type { Track } from '../lib/catalog';
 import { toFrontendTrack, type DesktopArtistHit } from '../lib/playlist/ipcClient';
@@ -40,10 +40,18 @@ const COLLAPSED_W = 44;
 const EXPANDED_W = 252;
 const BUBBLE_OFFSET = 48;
 const GOOEY_BLUR = 6;
+/** 下拉框各区块默认首屏条数，超出后提供「展开全部」按钮就地展开。 */
+const LOCAL_COLLAPSED_LIMIT = 6;
+const NET_ARTIST_LIMIT = 2;
+const NET_SONG_LIMIT = 6;
 
+/**
+ * 去掉外层 opacity 过渡：Chromium 中祖先 opacity < 1 会建 Backdrop Root 阻断 .gooey-bubble-surface
+ * 的玻璃采样，导致展开结束瞬间材质突然“雾一下”。改用纯 scale + visibility 收藏。
+ */
 const bubbleVariants = {
-  collapsed: { scale: 0, opacity: 0 },
-  expanded: { scale: 1, opacity: 1 },
+  collapsed: { scale: 0, pointerEvents: 'none' as const, transitionEnd: { visibility: 'hidden' as const } },
+  expanded: { scale: 1, visibility: 'visible' as const, pointerEvents: 'auto' as const },
 };
 
 /** gooey 滤镜：高斯模糊 + 色阶矩阵，把胶囊与泡泡“融化”粘连。 */
@@ -112,6 +120,9 @@ export function SearchBar({
   const [openSrc, setOpenSrc] = useState<string | null>(null);
   const [netArtists, setNetArtists] = useState<DesktopArtistHit[]>([]);
   const [netSearching, setNetSearching] = useState(false);
+  const [localExpanded, setLocalExpanded] = useState(false);
+  const [netArtistsExpanded, setNetArtistsExpanded] = useState(false);
+  const [netSongsExpanded, setNetSongsExpanded] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   // 搜索胶囊 = G1，展开后的放大镜小球 = G2（NEBULA_UI_SYSTEM §9.3 / §3.3）
@@ -165,7 +176,7 @@ export function SearchBar({
     }
     setNetSearching(true);
     const timer = window.setTimeout(() => {
-      const songsP = window.nebulaAPI!.searchSongs(q, 8).catch(() => ({ ok: false as const, error: '' }));
+      const songsP = window.nebulaAPI!.searchSongs(q, 12).catch(() => ({ ok: false as const, error: '' }));
       const artistsP = window.nebulaAPI!.searchArtists(q, 6).catch(() => ({ ok: false as const, error: '' }));
       void Promise.all([songsP, artistsP]).then(([sr, ar]) => {
         if (netSeqRef.current !== seq) return;
@@ -205,10 +216,38 @@ export function SearchBar({
     else onSearchAll(matches);
   }, [matches, navigated, activeIndex, onPick, onSearchAll]);
 
+  const rankedNetArtists = useMemo(() => rankNetArtists(query, netArtists), [query, netArtists]);
+  const artistsFirst = useMemo(
+    () => shouldPutArtistsFirst(query, rankedNetArtists, netSongs),
+    [query, rankedNetArtists, netSongs],
+  );
+  const visibleLocalMatches = useMemo(
+    () => (localExpanded ? matches : matches.slice(0, LOCAL_COLLAPSED_LIMIT)),
+    [localExpanded, matches],
+  );
+  const visibleNetArtists = useMemo(
+    () => (netArtistsExpanded ? rankedNetArtists : rankedNetArtists.slice(0, NET_ARTIST_LIMIT)),
+    [netArtistsExpanded, rankedNetArtists],
+  );
+  const visibleNetSongs = useMemo(
+    () => (netSongsExpanded ? netSongs : netSongs.slice(0, NET_SONG_LIMIT)),
+    [netSongsExpanded, netSongs],
+  );
+
+  // 收起本地结果时同步夹紧高亮下标，防止方向键回车越界
+  useEffect(() => {
+    if (activeIndex >= visibleLocalMatches.length) {
+      setActiveIndex(Math.max(0, visibleLocalMatches.length - 1));
+    }
+  }, [activeIndex, visibleLocalMatches.length]);
+
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value);
     setActiveIndex(0);
     setNavigated(false);
+    setLocalExpanded(false);
+    setNetArtistsExpanded(false);
+    setNetSongsExpanded(false);
     setOpen(true);
   }, []);
 
@@ -221,12 +260,12 @@ export function SearchBar({
     (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        // 回车语义：方向键选过高亮项 -> 定位该项；否则单条命中 -> 定位该卡片；多条命中 -> 聚簇全览（不自动选中第一项）
+        // 回车语义：方向键选过高亮项 -> 定位该项；否则单条命中 -> 定位该卡片；多条命中 -> 镜头定位到命中星团/首曲
         submit();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
         setNavigated(true);
-        setActiveIndex((i) => Math.min(Math.min(matches.length, 10) - 1, i + 1));
+        setActiveIndex((i) => Math.min(Math.max(0, visibleLocalMatches.length - 1), i + 1));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
         setNavigated(true);
@@ -237,10 +276,144 @@ export function SearchBar({
         setIsExpanded(false);
       }
     },
-    [matches.length, submit],
+    [visibleLocalMatches.length, submit],
   );
 
-  const hasNet = netArtists.length > 0 || netSongs.length > 0;
+  const hasNet = rankedNetArtists.length > 0 || netSongs.length > 0;
+
+  const netArtistsBlock = rankedNetArtists.length > 0 && (
+    <>
+      <li className="search-divider" data-section="net-artists">
+        <span>全网歌手</span>
+      </li>
+      {visibleNetArtists.map((a) => (
+        <li key={`artist-${a.platform}-${a.id}`}>
+          <button
+            type="button"
+            className="search-item search-net-item"
+            onClick={() => onOpenArtist?.(a.platform, a.id, a.name)}
+          >
+            <span className="search-thumb">
+              {a.avatar ? <img src={a.avatar} alt="" loading="lazy" /> : <span className="search-initial">{a.name.slice(0, 1)}</span>}
+            </span>
+            <span className="search-info">
+              <span className="search-title">{a.name}</span>
+              <span className="search-artist">
+                {platformLabel(a.platform)}
+                <em className="search-kind is-artist">歌手</em>
+              </span>
+            </span>
+            <span className="search-go" aria-hidden="true">
+              <IconChevronRight size={14} />
+            </span>
+          </button>
+        </li>
+      ))}
+      {rankedNetArtists.length > NET_ARTIST_LIMIT && (
+        <li className="search-more-item">
+          <button
+            type="button"
+            className={`search-more${netArtistsExpanded ? ' is-expanded' : ''}`}
+            data-search-more="net-artists"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setNetArtistsExpanded((v) => !v)}
+          >
+            <span>{netArtistsExpanded ? '收起歌手' : `展开更多歌手（共 ${rankedNetArtists.length} 位）`}</span>
+            <span className="search-more-icon" aria-hidden="true">
+              <IconChevronRight size={12} />
+            </span>
+          </button>
+        </li>
+      )}
+    </>
+  );
+
+  const netSongsBlock = netSongs.length > 0 && (
+    <>
+      <li className="search-divider" data-section="net-songs">
+        <span>全网歌曲</span>
+      </li>
+      {visibleNetSongs.map((g) => {
+        const key = `${g.primary.source}-${g.primary.sourceId}`;
+        const srcOpen = openSrc === key;
+        const multi = g.sources.length > 1;
+        return (
+          <li key={`net-${key}`} className="search-net-group">
+            <div className="search-net-row">
+              <button
+                type="button"
+                className="search-item search-net-item"
+                onClick={() => onPlayNetworkSong?.(g.primary)}
+              >
+                <span className="search-thumb" style={{ background: placeholderFill(g.primary.hue1) }}>
+                  {g.primary.cover ? <img src={g.primary.cover} alt="" loading="lazy" /> : null}
+                </span>
+                <span className="search-info">
+                  <span className="search-title">{g.primary.title}</span>
+                  <span className="search-artist">
+                    {g.primary.artist}
+                    <em className="search-kind">
+                      {multi ? `${g.sources.length} 个来源` : platformLabel(g.primary.source)}
+                    </em>
+                  </span>
+                </span>
+                <span className="search-go" aria-hidden="true">
+                  <IconPlay size={12} />
+                </span>
+              </button>
+              {multi && (
+                <button
+                  type="button"
+                  className={`search-src-toggle${srcOpen ? ' is-open' : ''}`}
+                  aria-expanded={srcOpen}
+                  aria-label={srcOpen ? '收起来源' : `展开 ${g.sources.length} 个来源`}
+                  onClick={() => setOpenSrc(srcOpen ? null : key)}
+                >
+                  <IconChevronRight size={13} />
+                </button>
+              )}
+            </div>
+            {multi && (
+              <div className={`search-src-body${srcOpen ? ' open' : ''}`} aria-hidden={!srcOpen}>
+                <div>
+                  {g.sources.map((s) => (
+                    <button
+                      key={`${s.source}-${s.sourceId}`}
+                      type="button"
+                      className="search-src"
+                      onClick={() => onPlayNetworkSong?.(s)}
+                    >
+                      <span className="search-src-name">{platformLabel(s.source)}</span>
+                      {s.source === g.primary.source && <span className="search-src-tag">默认</span>}
+                      <span className="search-go" aria-hidden="true">
+                        <IconPlay size={11} />
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </li>
+        );
+      })}
+      {netSongs.length > NET_SONG_LIMIT && (
+        <li className="search-more-item">
+          <button
+            type="button"
+            className={`search-more${netSongsExpanded ? ' is-expanded' : ''}`}
+            data-search-more="net-songs"
+            onPointerDown={(e) => e.preventDefault()}
+            onClick={() => setNetSongsExpanded((v) => !v)}
+          >
+            <span>{netSongsExpanded ? '收起歌曲' : `展开全部 ${netSongs.length} 首全网歌曲`}</span>
+            <span className="search-more-icon" aria-hidden="true">
+              <IconChevronRight size={12} />
+            </span>
+          </button>
+        </li>
+      )}
+    </>
+  );
 
   return (
     <div ref={wrapRef} className="gooey-search">
@@ -335,21 +508,28 @@ export function SearchBar({
           ) : (
             <>
               <div className="search-drop-count">
-                共 {matches.length} 首匹配{matchTotalArtist(matches) > 0 ? ` · ${matchTotalArtist(matches)} 位歌手` : ''}
-                {matches.length > 1 && ' — 回车聚簇查看'}
+                {matches.length > 0 ? (
+                  <>
+                    共 {matches.length} 首匹配{matchTotalArtist(matches) > 0 ? ` · ${matchTotalArtist(matches)} 位歌手` : ''}
+                    {matches.length > 1 && ' — 回车定位'}
+                  </>
+                ) : (
+                  '当前歌单无匹配'
+                )}
                 {netSearching && <em className="search-net-searching"> · 全网搜索中…</em>}
                 {hasNet && (
                   <em className="search-net-count">
                     {' '}
-                    · 全网 {netSongs.length} 首{netArtists.length > 0 ? ` · ${netArtists.length} 位歌手` : ''}
+                    · 全网 {netSongs.length} 首{rankedNetArtists.length > 0 ? ` · ${rankedNetArtists.length} 位歌手` : ''}
                   </em>
                 )}
               </div>
               <ul className="search-results">
-                {matches.slice(0, 10).map((m, i) => (
+                {visibleLocalMatches.map((m, i) => (
                   <li key={m.index}>
                     <button
-                      className={`search-item${i === activeIndex ? ' is-active' : ''}`}
+                      type="button"
+                      className={`search-item search-local-item${i === activeIndex ? ' is-active' : ''}`}
                       onMouseEnter={() => setActiveIndex(i)}
                       onClick={() => commit(m)}
                     >
@@ -364,110 +544,38 @@ export function SearchBar({
                         </span>
                       </span>
                       <span className="search-go" aria-hidden="true">
-                        {m.kind === 'artist' ? <IconChevronRight size={14} /> : <IconPlay size={12} />}
+                        <IconPlay size={12} />
                       </span>
                     </button>
                   </li>
                 ))}
-                {netArtists.length > 0 && (
-                  <li className="search-divider">
-                    <span>全网歌手</span>
-                  </li>
-                )}
-                {netArtists.map((a) => (
-                  <li key={`artist-${a.platform}-${a.id}`}>
+                {matches.length > LOCAL_COLLAPSED_LIMIT && (
+                  <li className="search-more-item">
                     <button
                       type="button"
-                      className="search-item search-net-item"
-                      onClick={() => onOpenArtist?.(a.platform, a.id, a.name)}
+                      className={`search-more${localExpanded ? ' is-expanded' : ''}`}
+                      data-search-more="local"
+                      onPointerDown={(e) => e.preventDefault()}
+                      onClick={() => setLocalExpanded((v) => !v)}
                     >
-                      <span className="search-thumb">
-                        {a.avatar ? <img src={a.avatar} alt="" loading="lazy" /> : <span className="search-initial">{a.name.slice(0, 1)}</span>}
-                      </span>
-                      <span className="search-info">
-                        <span className="search-title">{a.name}</span>
-                        <span className="search-artist">
-                          {platformLabel(a.platform)}
-                          <em className="search-kind is-artist">歌手</em>
-                        </span>
-                      </span>
-                      <span className="search-go" aria-hidden="true">
-                        <IconChevronRight size={14} />
+                      <span>{localExpanded ? '收起' : `展开全部 ${matches.length} 首`}</span>
+                      <span className="search-more-icon" aria-hidden="true">
+                        <IconChevronRight size={12} />
                       </span>
                     </button>
                   </li>
-                ))}
-                {netSongs.length > 0 && (
-                  <li className="search-divider">
-                    <span>全网歌曲</span>
-                  </li>
                 )}
-                {netSongs.map((g) => {
-                  const key = `${g.primary.source}-${g.primary.sourceId}`;
-                  const open = openSrc === key;
-                  const multi = g.sources.length > 1;
-                  return (
-                    <li key={`net-${key}`} className="search-net-group">
-                      <div className="search-net-row">
-                        <button
-                          type="button"
-                          className="search-item search-net-item"
-                          onClick={() => onPlayNetworkSong?.(g.primary)}
-                        >
-                          <span
-                            className="search-thumb"
-                            style={{ background: placeholderFill(g.primary.hue1) }}
-                          >
-                            {g.primary.cover ? <img src={g.primary.cover} alt="" loading="lazy" /> : null}
-                          </span>
-                          <span className="search-info">
-                            <span className="search-title">{g.primary.title}</span>
-                            <span className="search-artist">
-                              {g.primary.artist}
-                              <em className="search-kind">
-                                {multi ? `${g.sources.length} 个来源` : platformLabel(g.primary.source)}
-                              </em>
-                            </span>
-                          </span>
-                          <span className="search-go" aria-hidden="true">
-                            <IconPlay size={12} />
-                          </span>
-                        </button>
-                        {multi && (
-                          <button
-                            type="button"
-                            className={`search-src-toggle${open ? ' is-open' : ''}`}
-                            aria-expanded={open}
-                            aria-label={open ? '收起来源' : `展开 ${g.sources.length} 个来源`}
-                            onClick={() => setOpenSrc(open ? null : key)}
-                          >
-                            <IconChevronRight size={13} />
-                          </button>
-                        )}
-                      </div>
-                      {multi && (
-                        <div className={`search-src-body${open ? ' open' : ''}`} aria-hidden={!open}>
-                          <div>
-                            {g.sources.map((s) => (
-                              <button
-                                key={`${s.source}-${s.sourceId}`}
-                                type="button"
-                                className="search-src"
-                                onClick={() => onPlayNetworkSong?.(s)}
-                              >
-                                <span className="search-src-name">{platformLabel(s.source)}</span>
-                                {s.source === g.primary.source && <span className="search-src-tag">默认</span>}
-                                <span className="search-go" aria-hidden="true">
-                                  <IconPlay size={11} />
-                                </span>
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
+                {artistsFirst ? (
+                  <>
+                    {netArtistsBlock}
+                    {netSongsBlock}
+                  </>
+                ) : (
+                  <>
+                    {netSongsBlock}
+                    {netArtistsBlock}
+                  </>
+                )}
               </ul>
             </>
           )}

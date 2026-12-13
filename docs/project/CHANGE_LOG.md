@@ -6,6 +6,30 @@
 
 ---
 
+## #440 — 2026-12-13 — 根治搜索栏玻璃滑出变雾跳变；本歌单与全网结果支持展开全部；升级意图排序与原版共识重排
+
+- 目标：解决用户验收 `#439` 后新提出的三项搜索体验问题：① 搜索小控件在滑出或展开到终点瞬间突然“雾一下”（Chromium 中父容器 `opacity < 1` 形成 Backdrop Root 阻断玻璃采样，归 1 那一帧才瞬间接通）；② 本歌单搜索硬截断 10 首导致大量命中（如某歌手 40 首）看不到，且残留旧文案「回车聚簇查看」；③ 全网搜索总是把 6 行歌手硬压在歌曲前面、同名歌手刷屏且单曲未按相关度与多平台共识重排。用户拍板统一优化。
+- 改动点：
+  - **消除玻璃跳变**：
+    - `src/styles.css`：`.edge-top` 去掉 `opacity: 0 → 1` 过渡，改为始终 `opacity: 1`，收起时退至顶边外 `calc(-100% - 48px)` 并延迟 `visibility: hidden`；
+    - `src/components/TopBar.tsx`：本地导入按钮 `useGlass(localRef, 'g2')` 常驻注册（收起时已 `visibility: hidden` 不绘制），滑出首帧与搜索胶囊材质同步就绪；
+    - `src/components/SearchBar.tsx`：`.gooey-bubble` 去掉 `opacity` 动画，改用纯 `scale` + `visibility` 进出，消除展开结束瞬间的材质跳变。
+  - **本歌单与全网结果可展开全部**：
+    - `src/components/SearchBar.tsx`、`src/styles.css`：本歌单默认展示前 6 首、全网歌手前 2 位、全网歌曲前 6 首（后端请求放宽至 12 组），超出后提供极克制纯文字 `.search-more` 行（「展开全部 N 首」/「展开更多歌手（共 N 位）」/「收起」），点击时 `preventDefault` 保持输入框聚焦不收起；方向键随当前可见本地条数动态适配；提示语「回车聚簇查看」改为「回车定位」，本歌单行尾统一为播放/定位图标；下拉框最大高度放宽至 `min(520px, calc(100vh - 200px))`。
+  - **意图动态排序与全网单曲共识重排**：
+    - `src/main/services/searchGroup.ts`、`src/main/services/lyricService.ts`：新增 `scoreSearchGroup()` 并在 `groupSearchResults(out, pageSize, keyword)` 中按「关键词贴合度（歌名精确 / 歌名+歌手双命中优先）+ 多平台共识来源数 + 未搜 Live / 伴奏 / 翻唱等词时原唱优先」稳定重排（同分仍保持原有平台交错序）；
+    - `src/lib/search.ts`：`norm()` 增补去拉丁重音符号；新增纯函数 `rankNetArtists()`（有字面命中时滤除低相关噪声，别名搜索全未字面命中时保底不误杀）与 `shouldPutArtistsFirst()`（精准搜歌手或强前缀搜歌手时歌手在前，搜歌名 / 组合词或孤本撞名歌手遇热门共识曲时歌曲在前）。
+  - **测试与文档**：
+    - `scripts/search-regression.mjs`：新增共识原版优先、主动搜 Live 不降权、组合搜双命中优先 2 组断言（24/24）；
+    - `scripts/qa.cjs`：扩充 `nativeTopSearch` 用例，校验滑出与泡泡展开中途 `opacity === 1`、本歌单 6 首折叠 → 点击展开全部且保持聚焦、搜 `folded` 歌曲在前且滤噪声、搜 `Taylor Swift` 歌手在前且 2/6 折叠可展开；
+    - 同步 `docs/design/NEBULA_UI_SYSTEM.md` §9.3 与 `docs/project/PLATFORM_MATRIX.md` 第五节。
+- 验证：
+  - `tsc --noEmit` + `vite build` + `vite build --outDir dist` + `esbuild` 主进程打包全绿；
+  - `qa:backend` 全部 40 套离线回归通过（40/40，含 `search-regression` 24/24）；
+  - `check-arch` + `ui-playback-regression`（6/6）+ `sections-regression`（12/12）+ `qa.cjs` 全套通过，控制台错误 0。
+- 遗留与风险：
+  - 需在重启开发版桌面端后亲自目检玻璃滑出/展开连续质感、展开全部滚动体验及真实九平台搜索排序效果。
+
 ## #439 — 2026-12-13 — 顶部搜索落位避让 36px 拖拽顶带与 macOS 全屏菜单栏，修复滑出断触与清空按钮手感
 
 - 目标：解决内测反馈与实测暴露的顶部搜索手感问题：① 原落位 `y = 8px` 与 36px 透明拖拽顶带重叠 70%（macOS 全屏下还会被系统顶部白色菜单栏直接盖住），导致鼠标常抓不住搜索控件、输入后也点不到 `×` 清空；② 感应区偏小且紧贴顶边，唤出瞬间即禁用鼠标响应，滑出动画途中或缝隙内稍一移动就触发 300ms 收起倒计时反复缩回；③ `SearchBar` 外层 `<button>` 非法嵌套 `<input>` 与清空 `<button>`，且 `×` 命中区仅 20×20px。用户拍板采用方案 1A + 2：保持顶带视觉全透明、将搜索栏停靠在 36px 顶带之下、以隐形鼠标通道无缝承接顶部滑出动画，并微放大/微下沉感应区。
