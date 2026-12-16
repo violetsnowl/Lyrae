@@ -3,6 +3,7 @@ import { audioPlayer } from '../lib/audio/AudioPlayer';
 import { useAudioPlayer } from '../lib/audio/useAudioPlayer';
 import { useInterfaceSettingsContext } from '../hooks/interfaceSettings/InterfaceSettingsContext';
 import { currentLyricIndex, type LyricLineUI } from '../lib/lyrics';
+import { stageLyricWeight } from '../lib/lyricSettings';
 import { listenBus, pokeListenFrame } from '../lib/listenMode';
 import { detectScript, songPace, toEngineLine, type EngineLine } from '../lib/listen/model';
 import { analyzeSong, stageAt, type ShapeLine } from '../lib/listen/sections';
@@ -130,9 +131,82 @@ const ANG_NEXT = [5, 9] as const;
 const ANG_NN_EXTRA = 3;
 const ANG_ENTRY = [16, 24] as const;
 const ANG_EXIT = [10, 16] as const;
-/** 长句自动收窄：当前句不超过屏宽 66%，候句不超过 58%。 */
+/**
+ * 长句（#441，2026-12-15 用户拍板「折成两行」）：当前句按「放大系数 × 开合上限」算超过屏宽 66% 时，入场就折成两行，
+ * 字号设置与当前句放大对所有句子都生效；两行还放不下才整体收窄（当前句 ≤ 屏宽 66%，候句 ≤ 58%）。
+ */
 const FIT_CUR = 0.66;
 const FIT_WAIT = 0.58;
+/** 升级模式下当前句的开合上限（1.04 + .2 × 开合）：判断要不要折行时按最大的算，副歌放大时也不被收窄吃掉。 */
+const OPEN_MAX = 1.24;
+/** 候句和它里侧那句（当前句或下一句）之间至少留的空（屏高比例）：大字号、两行的句子不再叠在一起。 */
+const BAND_GAP = 0.03;
+/** 断在它后面更自然的标点 / 不能放在行首的标点。 */
+const BREAK_AFTER = /[，。、！？；：,.!?;:…—~～）」』》)\]]$/;
+const NO_LEAD = /^[，。、！？；：,.!?;:…—~～）」』》)\]]/;
+const WIDE_CHAR = /[\u2e80-\u9fff\uf900-\ufaff\u3000-\u303f\uac00-\ud7af]/;
+
+/**
+ * 逐字句折成两行时断在哪（#441）：返回第一行最后一个字的下标，-1 = 断不开。
+ * 拉丁只在词与词之间断（同一个词的音节之间不断），中日韩每个字之间都能断；以两行等宽为基准，
+ * 标点后、词组空格、字间停顿处优先，太短的一行尽量不选。
+ */
+function pickUnitBreak(rts: UnitRt[]): number {
+  const n = rts.length;
+  if (n < 2) return -1;
+  const last = rts[n - 1]!;
+  const total = last.left + last.w;
+  if (total <= 0) return -1;
+  let best = -1;
+  let bestCost = Infinity;
+  for (let b = 0; b < n - 1; b++) {
+    const r = rts[b]!;
+    const nx = rts[b + 1]!;
+    if (!r.u.sp && !r.u.cjk && !nx.u.cjk) continue;
+    if (NO_LEAD.test(nx.u.t)) continue;
+    const w1 = r.left + r.w;
+    const w2 = total - nx.left;
+    let cost = Math.max(w1, w2) / total;
+    if (Math.min(w1, w2) / total < 0.22) cost += 0.4;
+    if (BREAK_AFTER.test(r.u.t)) cost -= 0.12;
+    if (r.u.sp && r.u.cjk) cost -= 0.1;
+    const gap = nx.u.s - r.u.e;
+    if (gap > 0.12) cost -= Math.min(0.1, gap * 0.25);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = b;
+    }
+  }
+  return best;
+}
+
+/** 没有逐字时间的整句折两行（#441）：拉丁按空格、中日韩按字，规则同 pickUnitBreak。断不开返回 null。 */
+function splitWholeText(text: string): [string, string] | null {
+  const chars = [...text];
+  const wOf = (ch: string) => (WIDE_CHAR.test(ch) ? 1 : 0.56);
+  const total = chars.reduce((a, c) => a + wOf(c), 0);
+  if (chars.length < 2 || total <= 0) return null;
+  let acc = 0;
+  let best = -1;
+  let bestCost = Infinity;
+  for (let i = 0; i < chars.length - 1; i++) {
+    const c = chars[i]!;
+    const nx = chars[i + 1]!;
+    acc += wOf(c);
+    const wide = WIDE_CHAR.test(c);
+    if (c !== ' ' && !wide && !WIDE_CHAR.test(nx)) continue;
+    if (nx === ' ' || NO_LEAD.test(nx)) continue;
+    let cost = Math.max(acc, total - acc) / total;
+    if (Math.min(acc, total - acc) / total < 0.22) cost += 0.4;
+    if (BREAK_AFTER.test(c)) cost -= 0.12;
+    if (c === ' ' && i > 0 && WIDE_CHAR.test(chars[i - 1]!)) cost -= 0.1;
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = i;
+    }
+  }
+  return best < 0 ? null : [chars.slice(0, best + 1).join(''), chars.slice(best + 1).join('')];
+}
 
 function clamp(v: number, min: number, max: number): number {
   return v < min ? min : v > max ? max : v;
@@ -152,7 +226,7 @@ function easeInOutCubic(t: number): number {
 function estimateWidth(text: string, fontSize: number): number {
   let w = 0;
   for (const ch of text) {
-    w += /[⺀-鿿豈-﫿　-〿]/.test(ch) ? 1 : 0.56;
+    w += WIDE_CHAR.test(ch) ? 1 : 0.56;
   }
   return Math.max(48, w * fontSize);
 }
@@ -178,17 +252,51 @@ interface LineDom {
   whole: Vars | null;
   measured: boolean;
   settled: boolean;
+  /** 折行与外框（#441）：量过没有、一行还是两行、整句布局盒（未缩放）、量的时候的屏宽。 */
+  laid: boolean;
+  rows: 1 | 2;
+  boxW: number;
+  boxH: number;
+  cw: number;
+  /** 每个字的中心在句子布局盒里的坐标（未缩放）：光源和「正在唱的字别贴边」用。整句只有一项（句子中心）。 */
+  ux: number[];
+  uy: number[];
+  /** 整句的原文（折行后恢复用）。 */
+  text: string;
 }
 
 /** 在一个空节点里建一句的字（逐字或整句）。 */
 function buildLineDom(host: HTMLElement, e: EngineLine): LineDom {
   host.textContent = '';
-  if (e.units) return { host, rts: renderUnits(host, e.units), whole: null, measured: false, settled: false };
+  const base = { host, settled: false, laid: false, rows: 1 as const, boxW: 0, boxH: 0, cw: 0, ux: [], uy: [], text: e.text };
+  if (e.units) return { ...base, rts: renderUnits(host, e.units), whole: null, measured: false };
   const w = document.createElement('span');
   w.className = 'fl-whole';
   w.textContent = e.text;
   host.appendChild(w);
-  return { host, rts: null, whole: new Vars(w), measured: true, settled: false };
+  return { ...base, rts: null, whole: new Vars(w), measured: true };
+}
+
+/** 把一句排成一行或两行（#441）。断不开时留在一行，由收窄兜底。 */
+function applyRows(d: LineDom, want: 1 | 2): void {
+  for (const br of d.host.querySelectorAll(':scope > br.fl-br')) br.remove();
+  if (d.whole && d.rows === 2) d.whole.el.textContent = d.text;
+  d.rows = 1;
+  if (want === 1) return;
+  if (d.rts) {
+    const b = pickUnitBreak(d.rts);
+    if (b < 0) return;
+    const br = document.createElement('br');
+    br.className = 'fl-br';
+    d.host.insertBefore(br, d.rts[b + 1]!.v.el);
+    d.rows = 2;
+  } else if (d.whole) {
+    const sp = splitWholeText(d.text);
+    if (!sp) return;
+    d.whole.el.textContent = '';
+    d.whole.el.append(sp[0], document.createElement('br'), sp[1]);
+    d.rows = 2;
+  }
 }
 
 /**
@@ -283,7 +391,8 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
 
   const playingRef = useRef(playing);
   playingRef.current = playing;
-  const relayoutKey = `${settings.currentScale}|${settings.lyricLayout}|${settings.fontSize}|${listen.font}|${settings.bold}`;
+  // 改了就重新折行、量布局盒（折不折行按当前句放大和开合上限定，所以升级开关也算）
+  const relayoutKey = `${settings.currentScale}|${settings.lyricLayout}|${settings.fontSize}|${listen.font}|${settings.bold}|${lab.lyricShape}`;
   const relayoutKeyRef = useRef(relayoutKey);
   // 前奏/纯音乐：正文（可用行）未开始时居中展示歌曲信息
   const introVisible = !uiHideLyrics && !!songTitle && (lines.length === 0 || usableCurrent(lines, currentTime * 1000) === -1);
@@ -315,7 +424,10 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
     if (relayoutKeyRef.current !== relayoutKey) {
       relayoutKeyRef.current = relayoutKey;
       settleMs = 1500;
-      for (const d of lineDoms.current.values()) d.measured = !d.rts;
+      for (const d of lineDoms.current.values()) {
+        d.measured = !d.rts;
+        d.laid = false;
+      }
       for (const fl of flights.current.values()) {
         fl.yMagNext =
           settings.lyricLayout === 'stacked'
@@ -503,50 +615,138 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       fontsDirty = true;
     });
 
-    /** 句子的自然宽度（未缩放）。 */
-    const naturalW = (lineIdx: number): number => {
-      const el = elRefs.current.get(lineIdx);
-      if (el && el.offsetWidth > 0) return el.offsetWidth;
+    /*
+     * 几何（#441 重写）：fl.sx / fl.sy 是句子「布局盒中心」的屏幕坐标，旋转与缩放都绕这个中心（.flow-lyric 的 transform-origin 默认 50% 50%），
+     * 写 transform 时再减去半个布局盒。原来 sx / sy 当成左上角、却按左上角缩放来算居中和夹边，可 CSS 实际绕中心缩放：
+     * 缩得越小的句子越往右偏（偏移 = 自然宽 × (1 − 缩放) / 2），字号一大就整句被推出屏幕右边。
+     */
+    /** 句子的布局盒（未缩放）：量过用实测，还没挂上时按字数估。 */
+    const dims = (lineIdx: number): { w: number; h: number } => {
+      const d = lineDoms.current.get(lineIdx);
+      if (d?.laid) return { w: d.boxW, h: d.boxH };
       const l = lines[lineIdx];
-      return l?.text ? estimateWidth(l.text, settings.fontSize) : 0;
+      return { w: l?.text ? estimateWidth(l.text, settings.fontSize) : 0, h: settings.fontSize * 1.25 };
     };
-    const lineWidthPx = (fl: Flight): number => naturalW(fl.lineIdx) * fl.scale;
-    /** 水平安全区：左右对称（当前句略紧），宽句被夹到中心而非偏向一侧。 */
-    const clampX = (x: number, role: Role, width: number, cw: number): number => {
+    /** 屏幕上的半宽（含缩放与倾斜，夹边和出场用）与半行高（只含缩放，上下避让用：句子只斜几度，按外接框算会把候句推得太远）。 */
+    const visHalf = (fl: Flight, s = fl.scale): { hw: number; bh: number } => {
+      const { w, h } = dims(fl.lineIdx);
+      const a = (fl.rot * Math.PI) / 180;
+      return { hw: ((w * Math.abs(Math.cos(a)) + h * Math.abs(Math.sin(a))) * s) / 2, bh: (h * s) / 2 };
+    };
+    /** 水平安全区：左右对称（当前句略紧）；比安全区还宽的句子放在正中，不再贴左。 */
+    const clampCx = (cx: number, role: Role, hw: number, cw: number): number => {
       const m = cw * (role === 'current' ? 0.08 : 0.1);
-      return clamp(x, m, Math.max(m, cw - m - width));
+      return cw - 2 * m <= 2 * hw ? cw / 2 : clamp(cx, m + hw, cw - m - hw);
     };
-    const roleTarget = (fl: Flight, role: Role, cw: number, ch: number): { x: number; y: number } => {
-      const width = lineWidthPx(fl);
-      // 以“文字中心”对齐 cw/2 + xOff
-      let x = cw / 2 - width / 2 + fl.xOff;
-      x = clampX(x, role, width, cw);
-      let y: number;
-      if (role === 'current') {
-        y = ch * MAIN_Y;
-      } else if (fl.rise) {
-        // 副歌从下往上升起：候句在当前句下方，不压到底部
-        y = ch * MAIN_Y + Math.min(role === 'next' ? fl.yMag : fl.yMagNext, ch * (role === 'next' ? RISE_NEXT_MAX : RISE_NN_MAX));
-      } else if (role === 'next') {
-        const mag = fl.yMag;
-        y = settings.lyricLayout === 'stacked' ? ch * MAIN_Y - mag : fl.side === 'above' ? ch * MAIN_Y - mag : ch * MAIN_Y + mag;
-      } else {
-        const mag = fl.yMagNext;
-        y =
-          settings.lyricLayout === 'stacked'
-            ? ch * MAIN_Y - mag
-            : fl.side === 'above'
-              ? ch * MAIN_Y + mag
-              : ch * MAIN_Y - mag;
+    const clampCy = (cy: number, bh: number, ch: number): number =>
+      ch * 0.9 <= 2 * bh ? ch / 2 : clamp(cy, ch * 0.05 + bh, ch * 0.95 - bh);
+    /** 候句在当前句的哪一侧：-1 上方、1 下方（副歌升起在下方；布局一都在上方；布局二下一句随机、下下句在它自己那侧的对面）。 */
+    const sideSign = (fl: Flight, role: Role): number => {
+      if (fl.rise) return 1;
+      if (settings.lyricLayout === 'stacked') return -1;
+      if (role === 'next') return fl.side === 'above' ? -1 : 1;
+      return fl.side === 'above' ? 1 : -1;
+    };
+    /** 候句离主带的距离（屏高比例换成像素）；副歌升起时不压到底部播放条和字幕。 */
+    const bandMag = (fl: Flight, role: Role, ch: number): number =>
+      role === 'next'
+        ? fl.rise
+          ? Math.min(fl.yMag, ch * RISE_NEXT_MAX)
+          : fl.yMag
+        : fl.rise
+          ? Math.min(fl.yMagNext, ch * RISE_NN_MAX)
+          : fl.yMagNext;
+    /**
+     * 这一帧三句的目标中心（底层法则：一起算，不各算各的）。当前句在主带；下一句、下下句先按各自的带偏移，
+     * 再和里侧那句（当前句，或同侧的下一句）按实际行高留出 BAND_GAP，字号再大、折成两行也不叠在一起。
+     */
+    const targets = new Map<Flight, { x: number; y: number }>();
+    const computeTargets = (cw: number, ch: number): void => {
+      targets.clear();
+      let curF: Flight | undefined;
+      let nextF: Flight | undefined;
+      let nnF: Flight | undefined;
+      for (const fl of flights.current.values()) {
+        if (fl.role === 'current') curF = fl;
+        else if (fl.role === 'next') nextF = fl;
+        else if (fl.role === 'nextNext') nnF = fl;
       }
-      return { x, y: clamp(y, ch * 0.06, ch * 0.94) };
+      const main = ch * MAIN_Y;
+      const gap = ch * BAND_GAP;
+      const xOf = (fl: Flight) => clampCx(cw / 2 + fl.xOff, fl.role, visHalf(fl).hw, cw);
+      const place = (fl: Flight, role: Role, inner: { y: number; bh: number } | null): number => {
+        const sg = sideSign(fl, role);
+        const bh = visHalf(fl).bh;
+        let y = main + sg * bandMag(fl, role, ch);
+        if (inner) {
+          const lim = inner.y + sg * (inner.bh + bh + gap);
+          y = sg > 0 ? Math.max(y, lim) : Math.min(y, lim);
+        }
+        return clampCy(y, bh, ch);
+      };
+      let curInner: { y: number; bh: number } | null = null;
+      if (curF) {
+        const bh = visHalf(curF).bh;
+        const t = { x: xOf(curF), y: clampCy(main, bh, ch) };
+        targets.set(curF, t);
+        curInner = { y: t.y, bh };
+      }
+      let nextT: { x: number; y: number } | null = null;
+      if (nextF) {
+        nextT = { x: xOf(nextF), y: place(nextF, 'next', curInner) };
+        targets.set(nextF, nextT);
+      }
+      if (nnF) {
+        const same = !!nextF && !!nextT && sideSign(nextF, 'next') === sideSign(nnF, 'nextNext');
+        const inner = same ? { y: nextT!.y, bh: visHalf(nextF!).bh } : curInner;
+        targets.set(nnF, { x: xOf(nnF), y: place(nnF, 'nextNext', inner) });
+      }
+    };
+    /** 折行与量布局盒（#441）：句子挂上后量一次；改字号 / 字体 / 布局、字体晚到、窗口宽变了 15% 以上时重来。 */
+    const ensureLayout = (fl: Flight, cw: number): void => {
+      const d = lineDoms.current.get(fl.lineIdx);
+      const el = elRefs.current.get(fl.lineIdx);
+      if (!d || !el || !el.isConnected) return;
+      if (d.laid && !fontsDirty && Math.abs(cw - d.cw) <= d.cw * 0.15) return;
+      let single = 0;
+      if (d.rts) {
+        if (!d.rts.length) return;
+        measureUnits(d.rts);
+        d.measured = d.rts[0]!.w > 0;
+        if (!d.measured) return;
+        single = d.rts[0]!.lineW;
+      } else if (d.whole) {
+        if (d.rows === 2) applyRows(d, 1);
+        single = d.whole.el.offsetWidth;
+        if (!single) return;
+      }
+      // 按当前句最大会放到多大来定：这一句晋升、副歌放大时都不用重排
+      const peak = settings.currentScale * (up ? OPEN_MAX : 1) * fl.baseScale;
+      const want: 1 | 2 = single * peak > FIT_CUR * cw ? 2 : 1;
+      if (want !== d.rows) applyRows(d, want);
+      el.classList.toggle('is-2row', d.rows === 2);
+      d.boxW = el.offsetWidth;
+      d.boxH = el.offsetHeight;
+      const text = d.host.parentElement;
+      const ox = d.host.offsetLeft + (text?.offsetLeft ?? 0);
+      const oy = d.host.offsetTop + (text?.offsetTop ?? 0);
+      if (d.rts) {
+        d.ux = d.rts.map((r) => ox + r.v.el.offsetLeft + r.v.el.offsetWidth / 2);
+        d.uy = d.rts.map((r) => oy + r.v.el.offsetTop + r.v.el.offsetHeight / 2);
+      } else {
+        d.ux = [d.boxW / 2];
+        d.uy = [d.boxH / 2];
+      }
+      d.cw = cw;
+      d.laid = d.boxW > 0;
     };
 
     let dtRef = 0.016;
     /** 按角色设置目标缩放 / 透明度 / 角度（含长句收窄）。 */
     const applyRoleVisuals = (fl: Flight, cw: number): void => {
       const role = fl.role;
-      const nat = naturalW(fl.lineIdx);
+      // 收窄只是兜底：长句已在 ensureLayout 里折成两行，这里按折好的布局盒宽度算
+      const nat = dims(fl.lineIdx).w;
       const fitC = nat > 0 ? (FIT_CUR * cw) / nat : 9;
       const fitW = nat > 0 ? (FIT_WAIT * cw) / nat : 9;
       const upNow = fl.flow !== 0 || fl.rise;
@@ -625,7 +825,14 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         fl.xOff = xSign * rand(0, 0.04) * cw;
         fl.angleNext = sign() * rand(0, 2);
       }
-      const target = roleTarget(fl, role, cw, ch);
+      // 生成时还没挂上、没量过：按字数估的布局盒算个大概（之后每帧的目标由 computeTargets 按实测算）
+      const est = visHalf(fl);
+      const target = {
+        x: clampCx(cw / 2 + fl.xOff, role, est.hw, cw),
+        y: clampCy(role === 'current' ? ch * MAIN_Y : ch * MAIN_Y + sideSign(fl, role) * bandMag(fl, role, ch), est.bh, ch),
+      };
+      // 从画面外进场的起点要让整句都在画面外（中心再外推半句）；估的是一行时的宽度，折行后会更窄，封顶免得飞得太远
+      const enterHw = Math.min(est.hw, cw * 0.3);
       const timeToStart = lines[lineIdx]?.timeMs != null ? lines[lineIdx]!.timeMs - t : 0;
       if (role === 'current') {
         // seek 补位：直接出现在主带，短促淡入
@@ -639,11 +846,11 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         if (vertical) {
           const fromTop = rise ? false : Math.random() < 0.5;
           fl.entryFromX = target.x;
-          fl.entryFromY = fromTop ? -MARGIN : ch + MARGIN;
+          fl.entryFromY = fromTop ? -MARGIN - est.bh : ch + MARGIN + est.bh;
           fl.rot = fl.angleNext;
         } else {
           const fromLeft = flow ? flow < 0 : Math.random() < 0.5;
-          fl.entryFromX = fromLeft ? -MARGIN : cw + MARGIN;
+          fl.entryFromX = fromLeft ? -MARGIN - enterHw : cw + MARGIN + enterHw;
           fl.entryFromY = target.y + rand(-ch * 0.06, ch * 0.06);
           // 进场带大角度：从左边来往下倾、从右边来往上倾，再收到等候角
           fl.rot = (fromLeft ? -1 : 1) * rand(ANG_ENTRY[0], ANG_ENTRY[1]);
@@ -675,7 +882,8 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       const e = engineLinesRef.current[fl.lineIdx];
       if (!d || !e) return;
       const scheme = schemeRef.current;
-      if (d.rts && (!d.measured || fontsDirty)) {
+      // 字体晚到的重量在 ensureLayout 里做（连同折行和布局盒），这里只补还没量过的
+      if (d.rts && !d.measured) {
         measureUnits(d.rts);
         d.measured = d.rts[0] ? d.rts[0].w > 0 : true;
       }
@@ -839,6 +1047,9 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         }
       }
 
+      // 先给挂上了的句子折行、量布局盒（还没挂上的新句子按估算，下一帧再量）
+      for (const fl of active.values()) ensureLayout(fl, cw);
+
       for (const fl of active.values()) {
         const w = wanted.find((x) => x.idx === fl.lineIdx);
         const newRole: Role = w ? w.role : 'leaving';
@@ -853,11 +1064,12 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
             const dir = fl.flow ? -fl.flow : sign();
             fl.exitT = 0;
             fl.exitDur = rand(1.0, 1.4);
-            const wPx = lineWidthPx(fl);
-            const exitX = fl.rise ? fl.sx + rand(-cw * 0.03, cw * 0.03) : dir > 0 ? cw + MARGIN * 2 : -MARGIN * 2 - wPx;
-            const exitY = fl.rise ? -MARGIN * 2 : fl.sy + rand(-ch * 0.1, ch * 0.08);
-            const dx = exitX - fl.sx;
-            const dy = exitY - fl.sy;
+            // 终点让整句都出画面（中心再外推半句）；离场带减速，走满时长只走到 82.5%，所以位移按比例放大
+            const { hw, bh } = visHalf(fl);
+            const exitX = fl.rise ? fl.sx + rand(-cw * 0.03, cw * 0.03) : dir > 0 ? cw + MARGIN + hw : -MARGIN - hw;
+            const exitY = fl.rise ? -MARGIN - bh : fl.sy + rand(-ch * 0.1, ch * 0.08);
+            const dx = (exitX - fl.sx) / 0.825;
+            const dy = (exitY - fl.sy) / 0.825;
             const ang = (sign() * rand(1.5, 5) * Math.PI) / 180;
             const cosA = Math.cos(ang);
             const sinA = Math.sin(ang);
@@ -868,6 +1080,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         }
         applyRoleVisuals(fl, cw);
       }
+      computeTargets(cw, ch);
 
       let lightX = 0;
       let lightY = 0;
@@ -881,20 +1094,23 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
             fl.sy += fl.exitVy * ease * dt;
           }
         } else if (playingNow || relayoutNow) {
-          const target = roleTarget(fl, fl.role, cw, ch);
+          const target = targets.get(fl) ?? { x: fl.sx, y: fl.sy };
           let tx = target.x;
           const ty = target.y;
-          // 当前句：保护性微调（最后 30% 时长冻结），防正在唱的字过度靠边
+          // 当前句：保护性微调（最后 30% 时长冻结），防正在唱的字过度靠边（字的位置按折行后的实际坐标、绕中心旋转缩放换到屏幕上）
           const d = lineDoms.current.get(lineIdx);
           const e = engineLinesRef.current[lineIdx];
-          if (fl.role === 'current' && d?.rts && e && e.e - tSec > (e.e - e.s) * 0.3) {
-            const rt = d.rts.find((r) => tSec >= r.u.s && tSec <= r.u.e) ?? d.rts.find((r) => tSec <= (r.u.s + r.u.e) / 2);
-            if (rt && rt.w > 0) {
-              const cosR = Math.abs(Math.cos((fl.rot * Math.PI) / 180)) || 1;
-              const wordX = fl.sx + (rt.left + rt.w / 2) * fl.scale * cosR;
+          if (fl.role === 'current' && d?.laid && d.rts && e && e.e - tSec > (e.e - e.s) * 0.3) {
+            let ui = d.rts.findIndex((r) => tSec >= r.u.s && tSec <= r.u.e);
+            if (ui < 0) ui = d.rts.findIndex((r) => tSec <= (r.u.s + r.u.e) / 2);
+            if (ui >= 0) {
+              const a = (fl.rot * Math.PI) / 180;
+              const lx = d.ux[ui]! - d.boxW / 2;
+              const ly = d.uy[ui]! - d.boxH / 2;
+              const wordX = fl.sx + (lx * Math.cos(a) - ly * Math.sin(a)) * fl.scale;
               if (wordX < cw * 0.12) tx += (cw * 0.12 - wordX) * 0.18;
               else if (wordX > cw * 0.88) tx -= (wordX - cw * 0.88) * 0.18;
-              tx = clampX(tx, 'current', lineWidthPx(fl), cw);
+              tx = clampCx(tx, 'current', visHalf(fl).hw, cw);
             }
           }
           if (fl.entering && fl.entryT < 1) {
@@ -953,22 +1169,26 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
           const e = engineLinesRef.current[lineIdx];
           if (e && Math.abs(e.s - pageBus.morphS) < 0.12) opM = 0;
         }
-        el.style.transform = `translate3d(${fl.sx.toFixed(1)}px, ${(fl.sy + gapDy).toFixed(1)}px, 0) rotate(${fl.rot.toFixed(2)}deg) scale(${(fl.scale * scM).toFixed(4)})`;
-        // 升级·字照亮空间：光源 = 当前句正在唱（或下一个要唱）的字，按元素中心缩放 / 旋转换到屏幕坐标（穿行与纯漫游态不读，避免紧跟 transform 写后强刷 offsetHeight 重排）
+        // 中心坐标 → 布局盒左上角：绕中心旋转缩放后，盒中心正好落在 (sx, sy)
+        const box = dims(lineIdx);
+        el.style.transform = `translate3d(${(fl.sx - box.w / 2).toFixed(1)}px, ${(fl.sy + gapDy - box.h / 2).toFixed(1)}px, 0) rotate(${fl.rot.toFixed(2)}deg) scale(${(fl.scale * scM).toFixed(4)})`;
+        // 升级·字照亮空间：光源 = 当前句正在唱（或下一个要唱）的字，用量好的字中心绕句子中心旋转缩放换到屏幕坐标（不再每帧读 offsetHeight）
         if (up && !pageMode && !travelMode && (!enabled || k > 0.001) && fl.role === 'current') {
           const d = lineDoms.current.get(lineIdx);
           const e = engineLinesRef.current[lineIdx];
-          const w = naturalW(lineIdx);
-          const h = el.offsetHeight;
-          let wx = w / 2;
-          if (d?.rts?.length) {
-            const rt = d.rts.find((r) => tSec >= r.u.s && tSec <= r.u.e) ?? d.rts.find((r) => tSec < r.u.s) ?? d.rts[d.rts.length - 1]!;
-            if (rt.w > 0) wx = rt.left + rt.w / 2;
+          let lx = 0;
+          let ly = 0;
+          if (d?.laid && d.rts?.length) {
+            let ui = d.rts.findIndex((r) => tSec >= r.u.s && tSec <= r.u.e);
+            if (ui < 0) ui = d.rts.findIndex((r) => tSec < r.u.s);
+            if (ui < 0) ui = d.rts.length - 1;
+            lx = d.ux[ui]! - d.boxW / 2;
+            ly = d.uy[ui]! - d.boxH / 2;
           }
           const a = (fl.rot * Math.PI) / 180;
-          const off = (wx - w / 2) * fl.scale * scM;
-          lightX = fl.sx + w / 2 + off * Math.cos(a);
-          lightY = fl.sy + gapDy + h / 2 + off * Math.sin(a);
+          const S = fl.scale * scM;
+          lightX = fl.sx + (lx * Math.cos(a) - ly * Math.sin(a)) * S;
+          lightY = fl.sy + gapDy + (lx * Math.sin(a) + ly * Math.cos(a)) * S;
           // 强度（样张 M）：主歌 .3、最后一次副歌 .62（= 光心处卡片从沉降的暗度往原亮度拉回的比例）；
           // 唱完这句后 0.6s 内熄掉；间奏里没有
           const sung = e ? clamp(1 - (tSec - e.e) / 0.6, 0, 1) : 1;
@@ -983,10 +1203,10 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         el.style.setProperty('--halo', fl.role === 'current' ? '1' : fl.role === 'next' ? '0.45' : '0');
         wordsFrame(fl, el, tSec);
 
-        // 回收：按出场方向判“整句”越界（左出用句尾，右出用句首）
-        const wPx = lineWidthPx(fl);
-        const offX = fl.exitVx > 0 ? fl.sx > cw + MARGIN : fl.sx + wPx < -MARGIN;
-        const offscreen = offX || fl.sy < -MARGIN || fl.sy > ch + MARGIN;
+        // 回收：按出场方向判「整句」越界（往右出看句子左缘，往左出看右缘）
+        const vh = visHalf(fl);
+        const offX = fl.exitVx > 0 ? fl.sx - vh.hw > cw : fl.sx + vh.hw < 0;
+        const offscreen = offX || fl.sy + vh.bh < 0 || fl.sy - vh.bh > ch;
         if (fl.role === 'leaving' && (offscreen || fl.exitT >= 1)) {
           consumedRef.current.add(lineIdx);
           active.delete(lineIdx);
@@ -1107,7 +1327,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
     '--lyric-size': `${settings.fontSize}px`,
     '--lc-font': typo.f,
     '--lc-ls': typo.ls,
-    '--lyric-weight': settings.bold ? 700 : typo.w,
+    '--lyric-weight': stageLyricWeight(listen.font, settings.bold, typo.w),
     '--lc-a': lcA,
   } as CSSProperties;
 

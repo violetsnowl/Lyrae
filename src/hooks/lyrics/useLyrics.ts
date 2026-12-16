@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioPlayer } from '../../lib/audio/AudioPlayer';
 import { hasDesktopAPI, streamTrack, toBackendTrack } from '../../lib/playlist/ipcClient';
 import { normalizeLyricLines, type LyricLineUI } from '../../lib/lyrics';
-import type { ListenSettingsPatch, LyricVisualSettings } from '../../lib/lyricSettings';
+import { clampLyricFont, type ListenSettingsPatch, type LyricVisualSettings } from '../../lib/lyricSettings';
 import type { Track } from '../../lib/catalog';
 import { LYRIC_RELOAD_EVENT, type LyricProvenanceItem } from '../../lib/lyricVersions';
 
@@ -28,8 +28,8 @@ const DEFAULT_LYRIC_FONT_SIZE = 44;
 const LEGACY_LYRIC_FONT_SIZE = 24;
 
 function loadLyricSettings(): LyricVisualSettings {
-  const maxFont = Math.max(28, Math.round((typeof window !== 'undefined' ? window.innerHeight : 900) / 4));
   // 衬线 Display 歌词（NEBULA_UI_SYSTEM §7）默认 44px；旧默认 24 视为"从没调过"，自动迁移到新默认，用户自己调过的值保留
+  // （#441 起滑杆固定 20–96px：以前按窗口高度放到更大或更小的值夹进范围，不再丢掉回默认）
   let fontSize = DEFAULT_LYRIC_FONT_SIZE;
   let layerMode: LyricVisualSettings['layerMode'] = 'under';
   let currentScale = 1.22;
@@ -48,8 +48,8 @@ function loadLyricSettings(): LyricVisualSettings {
     const s = typeof localStorage !== 'undefined' ? localStorage.getItem('music-nebula.lyric-settings') : null;
     if (s) {
       const p = JSON.parse(s) as Partial<LyricVisualSettings>;
-      if (typeof p.fontSize === 'number' && p.fontSize >= 14 && p.fontSize <= maxFont && p.fontSize !== LEGACY_LYRIC_FONT_SIZE) {
-        fontSize = p.fontSize;
+      if (typeof p.fontSize === 'number' && Number.isFinite(p.fontSize) && p.fontSize !== LEGACY_LYRIC_FONT_SIZE) {
+        fontSize = clampLyricFont(p.fontSize);
       }
       if (p.layerMode === 'under' || p.layerMode === 'over') layerMode = p.layerMode;
       if (typeof p.currentScale === 'number' && p.currentScale >= 1 && p.currentScale <= 1.6) currentScale = p.currentScale;
@@ -219,7 +219,7 @@ export function useLyrics() {
     [lyricSettings, persistLyricSettings],
   );
 
-  const handleLyricFontSize = useCallback((n: number) => patchSettings({ fontSize: n }), [patchSettings]);
+  const handleLyricFontSize = useCallback((n: number) => patchSettings({ fontSize: clampLyricFont(n) }), [patchSettings]);
   const handleLayerMode = useCallback(
     (m: LyricVisualSettings['layerMode']) => patchSettings({ layerMode: m }),
     [patchSettings],

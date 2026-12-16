@@ -30,6 +30,23 @@ export interface LyricVisualSettings {
   roamLyrics: 'ambient' | 'caption' | 'both';
 }
 
+/**
+ * 主舞台歌词字号滑杆的范围（#441 起固定）。原来上限是窗口高度的 1/4（两三百 px），
+ * 长句在那个字号下只能被整句收窄，滑杆后半段等于没用；长句改成折两行后，96px 已经是当前句一百二三十 px 的大字。
+ */
+export const LYRIC_FONT_MIN = 20;
+export const LYRIC_FONT_MAX = 96;
+export const clampLyricFont = (n: number): number => Math.round(Math.min(LYRIC_FONT_MAX, Math.max(LYRIC_FONT_MIN, n)));
+
+/**
+ * 主舞台歌词字重（#441）：加粗一律 700；不加粗时衬线用字体表的 600，无衬线用 500。
+ * 字体表里无衬线本来就是 700，原来「加粗」也设成 700，开不开都一样；500 在没装思源黑体、退到微软雅黑时也能和 700 分开（雅黑 600 会被画成粗体）。
+ */
+export function stageLyricWeight(font: 'serif' | 'sans', bold: boolean | undefined, typoWeight: number): number {
+  if (bold) return 700;
+  return font === 'sans' ? 500 : typoWeight;
+}
+
 /** 交接相关的设置项（设置页一次改一项）。 */
 export type ListenSettingsPatch = Partial<
   Pick<LyricVisualSettings, 'listenHandoff' | 'listenDelay' | 'listenStyle' | 'listenDimBar' | 'listenPin' | 'roamLyrics'>

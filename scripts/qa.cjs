@@ -2784,6 +2784,10 @@ async function main() {
       };
     });
     await page.waitForTimeout(900);
+    // 飞回前把进度挪到一句的开头附近（测试歌 0.5 秒起每 3.5 秒一句，7.5 秒那句到 11 秒才换）：底部字幕换句时会重建这一行的字，
+    // 飞行途中跨句的话落点元素已被换掉，探针量的是脱离页面的旧节点，误差成百上千（#441 前偶发 outErr 923，NOTES 有记）
+    await page.evaluate(() => window.__nebula.player.seek(7.8));
+    await page.waitForTimeout(300);
     await page.evaluate(() => document.querySelector('.ls-exit')?.click());
     await page.waitForTimeout(260);
     const capOut = await page.evaluate(() => {
@@ -3317,6 +3321,111 @@ async function main() {
     await ctx.close();
   }
 
+  // 漫游歌词几何（#441）：字号真的生效、长句折成两行、当前句居中不往右跑、大字号不出屏、当前句和下一句不叠、无衬线加粗有区别。
+  // 测试歌 0.3 秒起每 3.5 秒一句，四句轮换：短中文 / 长英文 / 长中文 / 短英文；每句开唱 2.5 秒后取样（候句都已进场站定）
+  const z1Geom = await (async () => {
+    const texts = ['星光落在远方的海面', 'I keep running through the night until the morning light finds me', '我们在漫长的夜里奔跑直到清晨的光把我们找到', 'Hold on'];
+    const run = async (opt, times) => {
+      const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+      await ctx.addInitScript((o) => {
+        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ done: true, foyerNotes: 3 }));
+        localStorage.setItem('music-nebula.lyric-settings', JSON.stringify({ fontSize: o.fs, currentScale: 1.22, bold: !!o.bold, listenHandoff: false, layerMode: 'over' }));
+        localStorage.setItem('music-nebula.listen-lyrics', JSON.stringify({ font: o.font || 'serif' }));
+      }, opt);
+      const p = await ctx.newPage();
+      p.on('pageerror', (err) => errors.push(`pageerror(z1Geometry): ${String(err)}`));
+      await p.goto(`${APP_URL}?demo=1`, { waitUntil: 'load' });
+      await p.waitForTimeout(1200);
+      await p.evaluate(({ audio, texts }) => {
+        window.nebulaAPI = {
+          importPlaylist: async () => ({ ok: true, data: null }),
+          resolveSong: async (t) => ({ ok: true, data: { url: audio, quality: 'standard', playable: true, fallback: false, platform: 'netease', sourceId: t.sourceId } }),
+          songQualities: async () => ({ ok: true, data: [] }),
+          fallbackSong: async () => ({ ok: false, error: 'no' }),
+          fetchComments: async () => ({ ok: false, error: 'no' }),
+          fetchLyric: async () => {
+            const lines = [];
+            let yrc = '';
+            for (let i = 0; i < 6; i++) {
+              const text = texts[i % texts.length];
+              const t = 300 + i * 3500;
+              lines.push({ timeMs: t, text });
+              const parts = /[a-z]/i.test(text) ? text.split(/(?<= )/) : [...text];
+              const per = Math.floor(3000 / parts.length);
+              yrc += `[${t},${parts.length * per}]` + parts.map((x, j) => `(${t + j * per},${per},0)${x}`).join('') + '\n';
+            }
+            return { ok: true, data: { source: 'netease', lines, yrc } };
+          },
+        };
+        const n = window.__nebula;
+        const s0 = { ...n.songsData()[1], source: 'netease', sourceId: 'qa-z1geom', audio };
+        n.player.playSong(s0, [s0]);
+      }, { audio: lyricAudio, texts });
+      const out = [];
+      for (const at of times) {
+        await p.waitForFunction((at) => window.__nebula.player.getState().currentTime >= at, at, { timeout: 20000 }).catch(() => {});
+        out.push(
+          await p.evaluate(() =>
+            [...document.querySelectorAll('.lyrics-layer .flow-lyric')].map((el) => {
+              const r = el.getBoundingClientRect();
+              const cs = getComputedStyle(el);
+              return {
+                role: el.dataset.role,
+                rows2: el.classList.contains('is-2row'),
+                text: (el.textContent || '').slice(0, 6),
+                l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom),
+                fs: cs.fontSize, fw: cs.fontWeight, op: Number(cs.opacity),
+              };
+            }),
+          ),
+        );
+      }
+      await ctx.close();
+      return out;
+    };
+    const T = [6.3, 9.8, 13.3]; // 当前句依次是长英文、长中文、短英文
+    const a44 = await run({ fs: 44 }, T);
+    const a88 = await run({ fs: 88 }, T);
+    const sans = await run({ fs: 44, font: 'sans' }, [1.5]);
+    const sansBold = await run({ fs: 44, font: 'sans', bold: true }, [1.5]);
+    const cur = (s) => s.find((l) => l.role === 'current') || null;
+    const w = (l) => (l ? l.r - l.l : 0);
+    const cx = (l) => (l ? Math.round((l.l + l.r) / 2 - 800) : 9999);
+    const overlapCN = (s) => {
+      const c = cur(s);
+      const n = s.find((l) => l.role === 'next' && l.op > 0.2);
+      if (!c || !n) return 0;
+      const ov = Math.min(c.b, n.b) - Math.max(c.t, n.t);
+      return ov / Math.min(c.b - c.t, n.b - n.t);
+    };
+    return {
+      enLong2row: !!cur(a44[0])?.rows2,
+      zhLong2row: !!cur(a44[1])?.rows2,
+      zhLongW: w(cur(a44[1])),
+      shortRatio: Math.round((w(cur(a88[2])) / Math.max(1, w(cur(a44[2])))) * 100) / 100,
+      fs: [cur(a44[2])?.fs, cur(a88[2])?.fs],
+      cxs: [...a44, ...a88].map((s) => cx(cur(s))),
+      offscreen88: a88.flat().filter((l) => l.role !== 'leaving' && l.op > 0.2 && (l.l < -4 || l.r > 1604 || (l.t + l.b) / 2 < 0 || (l.t + l.b) / 2 > 900)).length,
+      overlap: [...a44, ...a88].map((s) => Math.round(overlapCN(s) * 100) / 100),
+      fw: [cur(sans[0])?.fw, cur(sansBold[0])?.fw],
+    };
+  })();
+  const z1GeomOk =
+    z1Geom.enLong2row &&
+    z1Geom.zhLong2row &&
+    z1Geom.zhLongW > 0 &&
+    z1Geom.zhLongW <= 1120 &&
+    z1Geom.shortRatio >= 1.7 &&
+    z1Geom.shortRatio <= 2.3 &&
+    z1Geom.fs[0] === '44px' &&
+    z1Geom.fs[1] === '88px' &&
+    z1Geom.cxs.every((v) => Math.abs(v) <= 110) &&
+    z1Geom.offscreen88 === 0 &&
+    z1Geom.overlap.every((v) => v <= 0.25) &&
+    z1Geom.fw[0] === '500' &&
+    z1Geom.fw[1] === '700';
+  log('漫游歌词几何（字号生效 / 长句折两行 / 居中不右偏 / 大字不出屏 / 三句不叠 / 无衬线加粗）', JSON.stringify(z1Geom));
+
   log('演示音频由本地 WAV 代替的次数(应≥1)', demoAudioServed);
   log('控制台错误数', errors.length);
   if (errors.length) console.log(errors.join('\n'));
@@ -3324,6 +3433,7 @@ async function main() {
   await browser.close();
 
   const failed =
+    !z1GeomOk ||
     recoFails.length > 0 ||
     !noBridgeOrbOk ||
     !prefsOk ||
@@ -3459,6 +3569,7 @@ async function main() {
     volHover: !volOk,
     volSlider: !volUiOk,
     z1Words: !z1Ok,
+    z1Geometry: !z1GeomOk,
     lyricShape: !shapeOk,
     lyricPage: !pageOk,
     travelStage: !travelOk,

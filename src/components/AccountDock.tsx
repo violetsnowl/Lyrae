@@ -6,7 +6,7 @@ import { directPlayableCount, spotifyDirectBlocked, type AccountState } from '..
 import type { BackgroundSetting } from '../lib/backgrounds';
 import type { CoverBgMode } from '../lib/backgrounds';
 import type { GlassTheme } from '../lib/glass';
-import type { ListenSettingsPatch, LyricVisualSettings } from '../lib/lyricSettings';
+import { LYRIC_FONT_MAX, LYRIC_FONT_MIN, stageLyricWeight, type ListenSettingsPatch, type LyricVisualSettings } from '../lib/lyricSettings';
 import { audioPlayer } from '../lib/audio/AudioPlayer';
 import { currentLyricIndex, type LyricLineUI } from '../lib/lyrics';
 import { SideDock } from './dock/SideDock';
@@ -1500,8 +1500,8 @@ function LyricPreview({
   const schemeRef = useRef(listen.scheme);
   schemeRef.current = listen.scheme;
 
-  // 预览窗只有 104px 高：把软件里的字号（14…maxFont）按比例缩到 13–30px，再乘当前句放大
-  const ratio = clamp((settings.fontSize - 14) / Math.max(1, maxFont - 14), 0, 1);
+  // 预览窗只有 104px 高：把软件里的字号（LYRIC_FONT_MIN…maxFont）按比例缩到 13–30px，再乘当前句放大
+  const ratio = clamp((settings.fontSize - LYRIC_FONT_MIN) / Math.max(1, maxFont - LYRIC_FONT_MIN), 0, 1);
   const fs = 13 + ratio * 17;
   const k = settings.currentScale / 1.22;
   const kRef = useRef(k);
@@ -1616,7 +1616,7 @@ function LyricPreview({
         style={
           {
             fontSize: `${fs.toFixed(1)}px`,
-            fontWeight: settings.bold ? 700 : typo.w,
+            fontWeight: stageLyricWeight(listen.font, settings.bold, typo.w),
             '--k': k.toFixed(3),
           } as React.CSSProperties
         }
@@ -2119,7 +2119,7 @@ export const AccountDock = memo(function AccountDock({
   if (openRow) lastRowRef.current = openRow;
   const shownRow = openRow ?? lastRowRef.current;
 
-  const maxFont = Math.max(28, Math.round((typeof window !== 'undefined' ? window.innerHeight : 900) / 4));
+  const maxFont = LYRIC_FONT_MAX;
 
   /* ---------- 账号 ---------- */
   const loginWindow = (
@@ -2263,7 +2263,7 @@ export const AccountDock = memo(function AccountDock({
         <Slider
           label="字号"
           value={lyricSettings.fontSize}
-          min={14}
+          min={LYRIC_FONT_MIN}
           max={maxFont}
           step={1}
           format={(v) => `${v}px`}

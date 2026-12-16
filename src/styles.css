@@ -3173,6 +3173,13 @@ html[data-tray-menu] #root {
 .flow-lyric .fl-words {
   position: relative;
   display: inline-block;
+  /* 长句折成两行时（#441）两行各自居中 */
+  text-align: center;
+}
+
+/* 折成两行的长句（#441）：行距放宽一点，给逐字浮起和长音放大留出空间，下一行的字浮起时不碰上一行 */
+.flow-lyric.is-2row .fl-text {
+  line-height: 1.38;
 }
 
 /* 漫游歌词升级·大小对比（样张 M）：长音在舞台尺度上放大得更明显（听音空间是 107%，舞台上约 120%），只作用于当前句 */
