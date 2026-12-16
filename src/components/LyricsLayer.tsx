@@ -132,13 +132,14 @@ const ANG_NN_EXTRA = 3;
 const ANG_ENTRY = [16, 24] as const;
 const ANG_EXIT = [10, 16] as const;
 /**
- * 长句（#441，2026-12-15 用户拍板「折成两行」）：当前句按「放大系数 × 开合上限」算超过屏宽 66% 时，入场就折成两行，
- * 字号设置与当前句放大对所有句子都生效；两行还放不下才整体收窄（当前句 ≤ 屏宽 66%，候句 ≤ 58%）。
+ * 长句（#441 用户拍板「折成两行」；#442 用户嫌折得太勤、画面缩手缩脚，放宽）：当前句按平时的大小
+ * （放大系数 × 1.04，不算副歌开合）一行放得进当前句的水平安全区（屏宽 84%，左右各留 8%）就不折，放不进才在入场时折成两行。
+ * 副歌开合再放大、超出安全区时整体微缩兜底，不为这个改成两行；两行还放不下也是整体收窄（候句 ≤ 58%）。
+ * 真实歌词 27108 句（44px、放大 1.22）实测折行比例：1440 宽 36% → 9%，1600 宽 28% → 5%。
  */
-const FIT_CUR = 0.66;
+const CUR_MARGIN = 0.08;
+const FIT_CUR = 1 - 2 * CUR_MARGIN;
 const FIT_WAIT = 0.58;
-/** 升级模式下当前句的开合上限（1.04 + .2 × 开合）：判断要不要折行时按最大的算，副歌放大时也不被收窄吃掉。 */
-const OPEN_MAX = 1.24;
 /** 候句和它里侧那句（当前句或下一句）之间至少留的空（屏高比例）：大字号、两行的句子不再叠在一起。 */
 const BAND_GAP = 0.03;
 /** 断在它后面更自然的标点 / 不能放在行首的标点。 */
@@ -635,7 +636,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
     };
     /** 水平安全区：左右对称（当前句略紧）；比安全区还宽的句子放在正中，不再贴左。 */
     const clampCx = (cx: number, role: Role, hw: number, cw: number): number => {
-      const m = cw * (role === 'current' ? 0.08 : 0.1);
+      const m = cw * (role === 'current' ? CUR_MARGIN : 0.1);
       return cw - 2 * m <= 2 * hw ? cw / 2 : clamp(cx, m + hw, cw - m - hw);
     };
     const clampCy = (cy: number, bh: number, ch: number): number =>
@@ -720,9 +721,9 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         single = d.whole.el.offsetWidth;
         if (!single) return;
       }
-      // 按当前句最大会放到多大来定：这一句晋升、副歌放大时都不用重排
-      const peak = settings.currentScale * (up ? OPEN_MAX : 1) * fl.baseScale;
-      const want: 1 | 2 = single * peak > FIT_CUR * cw ? 2 : 1;
+      // 按当前句平时的大小来定（不算副歌开合）：一行进得了安全区就不折；这一句晋升、副歌放大时都不重排
+      const usual = settings.currentScale * (up ? 1.04 : 1) * fl.baseScale;
+      const want: 1 | 2 = single * usual > FIT_CUR * cw ? 2 : 1;
       if (want !== d.rows) applyRows(d, want);
       el.classList.toggle('is-2row', d.rows === 2);
       d.boxW = el.offsetWidth;

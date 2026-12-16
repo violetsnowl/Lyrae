@@ -3399,8 +3399,10 @@ async function main() {
       return ov / Math.min(c.b - c.t, n.b - n.t);
     };
     return {
+      // #442 放宽：一行进得了当前句安全区（屏宽 84%）就不折——21 字的中文在 44px 下留一行，88px 才折；65 个字母的英文 44px 就折
       enLong2row: !!cur(a44[0])?.rows2,
-      zhLong2row: !!cur(a44[1])?.rows2,
+      zhLong1row44: cur(a44[1])?.rows2 === false,
+      zhLong2row88: !!cur(a88[1])?.rows2,
       zhLongW: w(cur(a44[1])),
       shortRatio: Math.round((w(cur(a88[2])) / Math.max(1, w(cur(a44[2])))) * 100) / 100,
       fs: [cur(a44[2])?.fs, cur(a88[2])?.fs],
@@ -3412,9 +3414,10 @@ async function main() {
   })();
   const z1GeomOk =
     z1Geom.enLong2row &&
-    z1Geom.zhLong2row &&
+    z1Geom.zhLong1row44 &&
+    z1Geom.zhLong2row88 &&
     z1Geom.zhLongW > 0 &&
-    z1Geom.zhLongW <= 1120 &&
+    z1Geom.zhLongW <= 1380 &&
     z1Geom.shortRatio >= 1.7 &&
     z1Geom.shortRatio <= 2.3 &&
     z1Geom.fs[0] === '44px' &&
