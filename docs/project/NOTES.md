@@ -6,6 +6,7 @@
   - **`EmailAddress` 对象必须带字符串 `name`**：`infra/feedback-worker/index.js` 传 `to: [{ email: toEmail }]` 时未写 `name`，Cloudflare 运行时报错 `Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'`。传 `{ email, name: 'Lyrae' }`（非空字符串）即可。
   - **文本附件不要传 Base64 字符串**：Cloudflare Email Sending 会对 `string` 类型的 `attachment.content` 再做一层 Base64 编码；预先编码后收件人下载 `lyrae-main.log` 会变成一整行 Base64 文本（`4oCm4oCm...`）。改为直接传 `new TextEncoder().encode(logText)`（UTF-8 `Uint8Array`），收件人下载即直接可读。
 
+- **安装包冒烟要传绝对路径**（2026-12-17，0.9.4 发版）：`node scripts/package-smoke.cjs ../lyrae-build/dist/win-unpacked/Lyrae.exe` 用相对路径时，读 `app.asar` 的三项（kuromoji、解灰闸、node-librespot 加载）会失败——它们由 `package-smoke-asar.cjs` 在另一个工作目录里起的子进程执行，相对路径解析不到。传 `E:/CUFE/vibecoding/lyrae-build/dist/win-unpacked/Lyrae.exe` 即 23 项全过。
 - **音质标签必须看真实文件（2026-12-17，#448）**：
   - **酷我取链接口只回 `code / msg / url`，没有任何码率或格式字段**：拿请求档位当标签必然虚标（非会员请求 320k / flac 拿到的是同一个 128k MP3）。现在按地址扩展名 + `Content-Range` 总字节 ÷ 时长判（`kuwoActualLevel`）；旧的完整性下限「请求档位码率 × 0.4」恰好让 128k 文件混过 320k 档，改成按实际格式核对（MP3 至少 128k 的七成、FLAC 至少 360k）。
   - **酷狗网关的 Hi-Res 档叫 `high`**（和 `highbitrate` / `highfilesize` 一致），传 `hires` 四路全回 `error_code 20010`；而且每个候选 hash 要按它自己那一档要（Res → `high`、SQ → `flac`、HQ → `320`、原 hash → `128`），以前一律带请求档位，请求 Hi-Res 时整首取不到——别的平台偏好「超清母带」映射成 `hires` 兜底到酷狗时也一样。没指定档位时仍按旧行为每个 hash 都要 320，不拖慢新用户起播。
@@ -259,7 +260,7 @@
 
 - **「够好」不能一刀切要求翻译**：中文歌本来没有翻译，以前也被判「不够好」，每首都去三家搜一遍、只能缓存 6 小时。现在按正文语种判（`lyricComplete`）：中文只看逐字；外语还要翻译；日语还要罗马音。
 - **日语罗马音按「要注音的行」算**：日语歌里常夹英文句，英文句本来就没有罗马音，按全部行算八成会把这类歌永远判成不够好（试跑时发现）。只算含假名 / 汉字的行。
-- **复制正在运行的软件的配置**：软件开着时，Chromium 的 Cookies 数据库（主分区、`Partitionspplemusic-login`、汽水验证分区）被独占锁住，任何方式都读不出来；robocopy 默认对锁住的文件无限重试（每次等 30 秒），看起来像卡死。复制时加 `/R:0 /W:0`；要 Apple 的登录就得等用户关掉软件再补这几个文件。
+- **复制正在运行的软件的配置**：软件开着时，Chromium 的 Cookies 数据库（主分区、`Partitions\applemusic-login`、汽水验证分区）被独占锁住，任何方式都读不出来；robocopy 默认对锁住的文件无限重试（每次等 30 秒），看起来像卡死。复制时加 `/R:0 /W:0`；要 Apple 的登录就得等用户关掉软件再补这几个文件。
 - **Spotify 的访问令牌只有 1 小时**：副本里去掉续期令牌后，访问令牌一过期就读不了 Spotify 歌单。要用 Spotify 歌单时，趁令牌还新先把曲目列表存到本地，后面的实测只用这份列表（兜底播放、歌词都不需要 Spotify 令牌）。
 
 ### 批量实测打到真实账号的限流（2026-11-19，#203）

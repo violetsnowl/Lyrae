@@ -7,7 +7,7 @@
 <p align="center">A desktop music player that unfolds your cross-platform library into an endless nebula of album covers.</p>
 
 <p align="center">
-  0.9.0 Pre-release · Windows · macOS · Linux (Experimental) · GPL-3.0 · <a href="README.md">中文</a>
+  0.9.4 Pre-release · Windows · macOS · Linux (Experimental) · GPL-3.0 · <a href="README.md">中文</a>
 </p>
 
 <p align="center">
@@ -23,6 +23,10 @@ It sets out to do one thing well: let you listen to a complete track, without di
 <img src="docs/media/nebula.png" width="880" alt="Cover Nebula">
 
 All of your playlists unfold into a seamless, wrap-around nebula. By default, tracks arrange themselves by cover color, or you can reorganize them by artist or at random. Drag to drift, scroll to zoom; as you move in, a central optical lens gently magnifies the record beneath it. Search for a song and the camera glides straight to its cluster.
+
+## The Stream
+
+When you would rather not pick, switch to the Stream from the left edge: one song at a time, its cover resting at the center, a few lines of lyrics floating at an angle beside it. Songs come from the playlist you are listening to, or from the recommendations your services make for you—NetEase Cloud Music Personal FM, QQ Music Guess You Like, Spotify song radio, and more; some services also offer modes such as "familiar" or "explore". Switching back to the nebula never interrupts the song that is playing.
 
 ## Nine Services, One Library
 
@@ -77,7 +81,7 @@ pnpm build:desktop
 pnpm desktop
 ```
 
-Packaging, architecture, and design system documentation live in [`docs/`](docs/README.md). Bug reports and feedback are welcome in [Issues](https://github.com/violetsnowl/Lyrae/issues) or via email at [feedback@lyrae.top](mailto:feedback@lyrae.top).
+Packaging, architecture, and design system documentation live in [`docs/`](docs/README.md). To report a problem, use Settings › General › Help › Send feedback inside the app; bug reports and feedback are also welcome in [Issues](https://github.com/violetsnowl/Lyrae/issues) or via email at [feedback@lyrae.top](mailto:feedback@lyrae.top).
 
 ## License
 

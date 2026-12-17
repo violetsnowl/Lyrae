@@ -8,6 +8,15 @@
 不加粗的条目只在这里和发布页显示。读取逻辑见 src/lib/whatsNew.ts。
 -->
 
+## 0.9.4 — 2026-12-17（预发布）
+
+- **可以在设置里直接反馈问题**：设置 › 通用 › 帮助 › 反馈问题，写几句话就能发给我们。默认附上版本、系统和运行日志，方便定位问题；账号、歌单和电脑用户名都会先抹掉，发送前可以展开看一眼。也可以在 GitHub 提 Issue，或发邮件到 feedback@lyrae.top。
+- **顶部搜索更好点、更好找**：搜索栏挪到窗口顶边稍下的位置，不再和拖动窗口的区域、macOS 全屏时滑下的菜单栏抢位置；点顶部那道光痕就能直接展开。结果可以就地「展开全部」；搜歌手时歌手排在前面，搜歌名时歌曲排在前面，多个平台都有的原版排得更靠前。
+- **漫游歌词的字号和放大真正生效**：调字号、正在唱的一句放大都会按设置显示，大字号下长句不再往右跑出屏幕；一行实在放不下才折成两行。无衬线字体也能加粗了。
+- **音质标签照实显示**：酷我、酷狗按实际拿到的文件标音质。以前酷我选 320k 拿到的可能其实是 128k，酷狗的无损有时被标成 320k；现在照实显示，拿不到所选档位时会告诉你。酷狗选 Hi-Res 以前整首放不了，现在能拿到真正的 24 bit 无损。
+- 漫游歌词的字号范围定为 20–96。以前设过超出这个范围的，会自动调到最近的边界。
+- macOS 安装窗口有了背景图，提示把 Lyrae 拖进「应用程序」；安装说明补上了第一次打开时用指纹或密码放行的步骤。
+
 ## 0.9.3 — 2026-12-10（预发布）
 
 - **新手引导**：第一次打开会有一段一分钟左右的引导，从天琴座的六颗星开始，在真实界面上带你认识连平台、歌单和藏在边上的入口。可以随时跳过，之后在 设置 › 通用 里能再看一遍。从 0.9.2 升级上来的也会看到一次。
@@ -72,6 +81,15 @@
 ## English
 
 Release notes for people who use Lyrae.
+
+### 0.9.4 — 2026-12-17 (pre-release)
+
+- **Send feedback right from Settings**: Settings › General › Help › Send feedback lets you write a few lines and send them to us. By default it includes the version, system and app log to help track down problems; accounts, playlists and your computer's user name are stripped first, and you can expand it to see exactly what goes out. You can also open a GitHub issue or email feedback@lyrae.top.
+- **Top search is easier to reach**: the search bar now sits just below the top edge of the window, so it no longer fights with the window drag area or the menu bar that slides down in macOS full screen. Click the glow at the top to open it directly. Results can be expanded in place with "Show all"; artists come first when you search for an artist, songs come first when you search for a title, and the original recording that several platforms agree on ranks higher.
+- **Roaming lyrics respect size and emphasis**: the font size and the enlarged current line now show as set, and long lines no longer drift off the right edge at large sizes; a line wraps onto two only when it really doesn't fit. Bold now works for the sans-serif font too.
+- **Quality labels tell the truth**: Kuwo and Kugou now label quality by the file they actually return. Before, choosing 320k on Kuwo could quietly give you 128k, and Kugou lossless was sometimes shown as 320k; now the label is accurate and you're told when the tier you picked isn't available. Choosing Hi-Res on Kugou used to fail the whole track; it now gets genuine 24-bit lossless.
+- The roaming lyrics size range is now 20–96. If you had set a size outside that range, it moves to the nearest limit.
+- The macOS installer window now has a background that shows you to drag Lyrae into Applications, and the install guide covers approving the first launch with Touch ID or your password.
 
 ### 0.9.3 — 2026-12-10 (pre-release)
 

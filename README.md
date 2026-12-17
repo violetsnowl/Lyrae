@@ -7,7 +7,7 @@
 <p align="center">把散落在各个平台的歌，铺成一片可以漫游的封面星云。</p>
 
 <p align="center">
-  0.9.0 预发布 · Windows · macOS · Linux（实验性） · GPL-3.0 · <a href="README.en.md">English</a>
+  0.9.4 预发布 · Windows · macOS · Linux（实验性） · GPL-3.0 · <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -23,6 +23,10 @@
 <img src="docs/media/nebula.png" width="880" alt="封面星云">
 
 所有歌单汇成一片首尾相接的星云，默认按封面颜色铺开，也可以按歌手或随机排列。拖动就能漫游，滚轮缩放；拉近时，镜头中心的透镜会放大经过正中的封面。搜索一首歌，镜头会直接飞到它所在的星团。
+
+## 星流
+
+不想自己挑歌的时候，从左侧切到星流：一次只放一首，封面停在正中，几句歌词斜斜地浮在一旁。歌来自你正在听的歌单，或者各平台为你准备的推荐——网易云私人 FM、QQ 音乐猜你喜欢、Spotify 歌曲电台等；部分平台还能选「熟悉 / 探索」之类的模式和场景。切回星云不会打断正在放的歌。
 
 ## 九个平台，一个曲库
 
@@ -77,7 +81,7 @@ pnpm build:desktop
 pnpm desktop
 ```
 
-打包、架构和设计规范在 [`docs/`](docs/README.md)。欢迎在 [Issues](https://github.com/violetsnowl/Lyrae/issues) 里反馈问题，或发送邮件至 [feedback@lyrae.top](mailto:feedback@lyrae.top)。
+打包、架构和设计规范在 [`docs/`](docs/README.md)。遇到问题可以在应用里的 设置 › 通用 › 帮助 › 反馈问题 直接发给我们，也欢迎在 [Issues](https://github.com/violetsnowl/Lyrae/issues) 里反馈，或发送邮件至 [feedback@lyrae.top](mailto:feedback@lyrae.top)。
 
 ## 许可证
 
