@@ -175,7 +175,7 @@ export async function handleRequest(request, env = {}, _ctx = {}, deps = {}) {
 
   try {
     const result = await mailer.send({
-      to: [{ email: toEmail }],
+      to: [{ email: toEmail, name: 'Lyrae' }],
       from: { email: fromEmail, name: 'Lyrae 反馈' },
       subject,
       text: sections.join('\n'),

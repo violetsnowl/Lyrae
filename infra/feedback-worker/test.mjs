@@ -53,7 +53,9 @@ test('带诊断信息与中文日志时正常发信并附带 Base64 UTF-8 附件
   assert.equal(json.id, 'msg_123');
   assert.equal(sent.length, 1);
   assert.equal(sent[0].to[0].email, 'owner@example.com');
+  assert.equal(typeof sent[0].to[0].name, 'string');
   assert.equal(sent[0].from.email, 'noreply@lyrae.top');
+  assert.equal(typeof sent[0].from.name, 'string');
   assert.ok(!sent[0].subject.includes('\n'));
   assert.ok(sent[0].subject.includes('v0.9.3'));
   assert.ok(sent[0].text.includes('alice@example.com'));

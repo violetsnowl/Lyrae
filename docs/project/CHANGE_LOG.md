@@ -6,6 +6,16 @@
 
 ---
 
+## #444 — 2026-12-17 — 修复反馈 Worker 收件人 EmailAddress 缺少字符串 name 字段导致投递报错
+
+- 目标：用户真机实测部署后的 `feedback.lyrae.top` 时，Cloudflare Email Sending 返回 `Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'`。
+- 根因：`infra/feedback-worker/index.js` 传入 `to: [{ email: toEmail }]` 时未带 `name` 字段，Cloudflare Workers `send_email` 运行时对 `EmailAddress` 对象严格校验 `name` 必须为字符串。
+- 改动点：
+  - `infra/feedback-worker/index.js`：`to` 补全字符串 `name`（`[{ email: toEmail, name: 'Lyrae' }]`）。
+  - `infra/feedback-worker/test.mjs`：补充 `to[0].name` 与 `from.name` 为字符串类型断言。
+- 验证：`pnpm build`、`pnpm qa:backend`（含 `feedback-worker/test.mjs` 4/4）、`pnpm qa` 全绿。
+- 遗留与风险：需在 `infra/feedback-worker` 重新执行 `npx wrangler deploy` 后于桌面端复测投递与 Gmail 收信（客户端代码未动，无需重新打包桌面端）。
+
 ## #443 — 2026-12-17 — 设置「通用 › 帮助」新增「反馈问题」二级页、脱敏诊断收集与 Cloudflare 邮件投递 Worker
 
 - 目标：在「设置 › 通用 › 帮助」补齐预留的「反馈问题」入口（NEBULA_UI_SYSTEM §9.5），兼顾普通用户低门槛直报与开源用户公开反馈，避免 `mailto:` 无法带附件或没装桌面邮件软件时误弹系统向导的问题。
