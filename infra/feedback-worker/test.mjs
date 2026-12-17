@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRateLimiter, handleRequest, singleLine, toBase64Utf8 } from './index.js';
+import { createRateLimiter, handleRequest, singleLine } from './index.js';
 
 function makePost(body, headers = {}) {
   return new Request('https://feedback.lyrae.top/', {
@@ -21,7 +21,7 @@ test('OPTIONS 与健康检查返回 CORS 与 200', async () => {
   assert.equal(data.ok, true);
 });
 
-test('带诊断信息与中文日志时正常发信并附带 Base64 UTF-8 附件', async () => {
+test('带诊断信息与中文日志时正常发信并附带 UTF-8 字节附件', async () => {
   const sent = [];
   const env = {
     FEEDBACK_TO_EMAIL: 'owner@example.com',
@@ -62,7 +62,8 @@ test('带诊断信息与中文日志时正常发信并附带 Base64 UTF-8 附件
   assert.ok(sent[0].text.includes('Lyrae: v0.9.3'));
   assert.equal(sent[0].attachments.length, 1);
   assert.equal(sent[0].attachments[0].filename, 'lyrae-main.log');
-  assert.equal(sent[0].attachments[0].content, toBase64Utf8('2026-12-17 INFO [启动] 中文日志测试'));
+  assert.ok(sent[0].attachments[0].content instanceof Uint8Array);
+  assert.equal(new TextDecoder().decode(sent[0].attachments[0].content), '2026-12-17 INFO [启动] 中文日志测试');
 });
 
 test('关闭诊断开关时不附带环境信息与日志附件', async () => {

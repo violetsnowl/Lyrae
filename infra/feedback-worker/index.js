@@ -38,17 +38,6 @@ export function singleLine(raw, maxLen = 100) {
     .slice(0, maxLen);
 }
 
-/** UTF-8 文本转 Base64（兼容中文与大文本，不直接对多字节串调 btoa）。 */
-export function toBase64Utf8(text) {
-  const bytes = new TextEncoder().encode(String(text ?? ''));
-  const CHUNK = 0x8000;
-  let binary = '';
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    binary += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return btoa(binary);
-}
-
 /** 单实例进程内按 IP 限流（防无意连点或简单脚本刷接口）。 */
 export function createRateLimiter({ windowMs = RATE_WINDOW_MS, maxHits = RATE_MAX_HITS, maxKeys = MAX_RATE_KEYS, now = Date.now } = {}) {
   const buckets = new Map();
@@ -160,8 +149,10 @@ export async function handleRequest(request, env = {}, _ctx = {}, deps = {}) {
 
   const attachments = [];
   if (includeDiagnostics && logText) {
+    // Cloudflare Email Sending 会对 string 附件再做一层编码导致收到 Base64 文本；
+    // 直接传 UTF-8 Uint8Array，收件人下载 lyrae-main.log 即为可读明文。
     attachments.push({
-      content: toBase64Utf8(logText),
+      content: new TextEncoder().encode(logText),
       filename: 'lyrae-main.log',
       type: 'text/plain; charset=utf-8',
       disposition: 'attachment',

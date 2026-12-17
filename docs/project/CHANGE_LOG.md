@@ -6,6 +6,17 @@
 
 ---
 
+## #445 — 2026-12-17 — 修复反馈邮件附件双重编码：传 UTF-8 Uint8Array 使下载日志直出可读明文
+
+- 目标：审查首封真实反馈邮件附带的 `lyrae-main.log` 时发现文件正文是一整行 Base64 文本（`4oCm4oCm...`），需要手动解码才能阅读。
+- 根因：Cloudflare Email Sending（`env.EMAIL.send`）会对字符串类型的 `attachment.content` 再次做 Base64 编码，Worker 侧先调 `toBase64Utf8` 造成双重编码，收件人下载后只解开外层。
+- 改动点：
+  - `infra/feedback-worker/index.js`：附件 `content` 改为直接传 `new TextEncoder().encode(logText)`（`Uint8Array`），移除未再使用的 `toBase64Utf8`。
+  - `infra/feedback-worker/test.mjs`：改为断言附件 `content` 为 `Uint8Array` 且 UTF-8 解码后与原中文日志一致。
+- 顺带核对真实日志内容：脱敏完全生效（个人用户名已抹为 `<user>`，无 Cookie / token / 歌名 / 账号名泄露）。
+- 验证：`pnpm build`、`pnpm qa:backend`（含 `feedback-worker/test.mjs` 4/4）、`pnpm qa` 全绿。
+- 遗留与风险：需重新部署 `infra/feedback-worker` 后再发一封测试邮件确认下载的 `.log` 直接可读。
+
 ## #444 — 2026-12-17 — 修复反馈 Worker 收件人 EmailAddress 缺少字符串 name 字段导致投递报错
 
 - 目标：用户真机实测部署后的 `feedback.lyrae.top` 时，Cloudflare Email Sending 返回 `Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'`。
