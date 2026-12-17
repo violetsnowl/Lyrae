@@ -392,7 +392,7 @@ function FeedbackView({
     setBusy(false);
     if (res.ok) {
       setMessage('');
-      setStatus({ kind: 'ok', text: '已发送，感谢反馈；如果留了联系方式我会尽快回复。' });
+      setStatus({ kind: 'ok', text: '已发送，感谢你的反馈。' });
       onToast?.('已收到反馈，感谢你');
       return;
     }
@@ -437,7 +437,7 @@ function FeedbackView({
       <div className="win-head">
         <h2>反馈问题</h2>
       </div>
-      <p className="rp-fb-intro">遇到播放异常、界面错位或有想法，都可以直接发给我；附上版本与日志会更容易定位。</p>
+      <p className="rp-fb-intro">遇到播放异常、界面错位或其他 bug，或者有新的想法和建议，都可以直接反馈给我们；附上版本与日志会更容易定位。</p>
 
       <div className="rp-fb-form">
         <textarea
