@@ -77,7 +77,7 @@ pnpm build:desktop
 pnpm desktop
 ```
 
-打包、架构和设计规范在 [`docs/`](docs/README.md)。欢迎在 [Issues](https://github.com/violetsnowl/Lyrae/issues) 里反馈问题。
+打包、架构和设计规范在 [`docs/`](docs/README.md)。欢迎在 [Issues](https://github.com/violetsnowl/Lyrae/issues) 里反馈问题，或发送邮件至 [feedback@lyrae.top](mailto:feedback@lyrae.top)。
 
 ## 许可证
 

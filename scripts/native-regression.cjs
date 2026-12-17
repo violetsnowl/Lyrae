@@ -19,6 +19,14 @@ const {
   loadShellSettings,
   saveShellSettings,
 } = require('../electron/tray.cjs');
+const {
+  redactForFeedback,
+  buildEnvironmentSummary,
+  readRecentLogTail,
+  collectFeedbackDiagnostics,
+  isAllowedFeedbackEndpoint,
+  submitFeedback,
+} = require('../electron/feedbackDiagnostics.cjs');
 
 const cases = [];
 const test = (name, fn) => cases.push([name, fn]);
@@ -404,15 +412,90 @@ test('外壳设置读写：默认值与增量落盘', () => {
   }
 });
 
-let failed = 0;
-for (const [name, fn] of cases) {
+test('反馈诊断：路径用户名与凭据脱敏、日志尾部截断、白名单环境字段', () => {
+  const cleaned = redactForFeedback(
+    'win C:\\Users\\Alice\\AppData\\Lyrae mac /Users/bob/Library linux /home/carol/app Cookie: MUSIC_U=secret_token_123',
+  );
+  assert.ok(cleaned.includes('C:\\Users\\<user>\\AppData\\Lyrae'));
+  assert.ok(cleaned.includes('/Users/<user>/Library'));
+  assert.ok(cleaned.includes('/home/<user>/app'));
+  assert.ok(!cleaned.includes('Alice') && !cleaned.includes('bob') && !cleaned.includes('carol'));
+  assert.ok(!cleaned.includes('secret_token_123'));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyrae-diag-'));
   try {
-    fn();
-    console.log('PASS', name);
-  } catch (err) {
-    failed++;
-    console.log('FAIL', name, '\n  ', err && err.message);
+    const lines = Array.from({ length: 60 }, (_, i) => `2026-12-17 INFO line-${i} C:\\Users\\SecretUser\\music`).join('\n');
+    fs.writeFileSync(path.join(dir, 'main.log'), lines, 'utf8');
+    const tail = readRecentLogTail(dir, { maxBytes: 500 });
+    assert.equal(tail.hasLog, true);
+    assert.equal(tail.truncated, true);
+    assert.ok(tail.text.startsWith('……（已保留最近'));
+    assert.ok(tail.text.includes('line-59'));
+    assert.ok(!tail.text.includes('SecretUser'));
+
+    const bundle = collectFeedbackDiagnostics({
+      logsDir: dir,
+      appVersion: '0.9.3',
+      platform: 'win32',
+      arch: 'x64',
+      osRelease: '10.0.26100',
+      electronVersion: '43.3.0',
+      packaged: true,
+      nativeShell: true,
+      ui: { glassTheme: 'liquid', stageMode: 'roam', secretCookie: 'bad' },
+    });
+    assert.ok(bundle.envText.includes('v0.9.3'));
+    assert.ok(bundle.envText.includes('材质=liquid'));
+    assert.ok(!bundle.envText.includes('secretCookie'));
+    assert.ok(!bundle.envText.includes('bad'));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
-}
-console.log(failed ? `FAILED ${failed}/${cases.length}` : `native-regression: ${cases.length} 项全部通过`);
-process.exitCode = failed ? 1 : 0;
+});
+
+test('反馈提交：地址校验与关闭诊断时不附带日志', async () => {
+  assert.equal(isAllowedFeedbackEndpoint('https://feedback.lyrae.top'), true);
+  assert.equal(isAllowedFeedbackEndpoint('http://127.0.0.1:8787'), true);
+  assert.equal(isAllowedFeedbackEndpoint('http://evil.example/'), false);
+  assert.equal(isAllowedFeedbackEndpoint('file:///C:/a'), false);
+
+  const calls = [];
+  const fakeFetch = async (_url, opts) => {
+    calls.push(JSON.parse(opts.body));
+    return new Response(JSON.stringify({ ok: true, id: 'msg_1' }), { status: 200 });
+  };
+  const r = await submitFeedback({
+    endpoint: 'https://feedback.lyrae.top',
+    payload: {
+      message: '播放条无法拖动',
+      contact: 'hi@example.com',
+      includeDiagnostics: false,
+      envText: 'hidden-env',
+      logText: 'hidden-log',
+    },
+    fetchFn: fakeFetch,
+  });
+  assert.equal(r.ok, true);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].includeDiagnostics, false);
+  assert.equal(calls[0].envText, '');
+  assert.equal(calls[0].logText, '');
+
+  const envSummary = buildEnvironmentSummary({ appVersion: '0.9.3', platform: 'darwin', arch: 'arm64' });
+  assert.ok(envSummary.includes('macOS (arm64)'));
+});
+
+(async () => {
+  let failed = 0;
+  for (const [name, fn] of cases) {
+    try {
+      await fn();
+      console.log('PASS', name);
+    } catch (err) {
+      failed++;
+      console.log('FAIL', name, '\n  ', err && err.message);
+    }
+  }
+  console.log(failed ? `FAILED ${failed}/${cases.length}` : `native-regression: ${cases.length} 项全部通过`);
+  process.exitCode = failed ? 1 : 0;
+})();

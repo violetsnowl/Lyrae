@@ -9,6 +9,7 @@ const { createAppleMusicEngine } = require('./appleMusicEngine.cjs');
 const { resolveUserDataDir, testUserDataDirOf, testNativeShellOf } = require('./userDataLocation.cjs');
 const { createUpdater } = require('./updater.cjs');
 const { createFileLogger, mirrorConsole } = require('./logger.cjs');
+const { collectFeedbackDiagnostics, submitFeedback } = require('./feedbackDiagnostics.cjs');
 const { createThumbar } = require('./thumbar.cjs');
 const { createTrayShell, loadShellSettings, saveShellSettings, defaultShellSettings, CLOSE_TO_TRAY_NOTICE } = require('./tray.cjs');
 const {
@@ -1114,6 +1115,41 @@ app.whenReady().then(async () => {
   });
   ipcMain.handle('nebula:open-local-directory', handleOpenLocalDirectory);
   ipcMain.handle('nebula:app-version', () => app.getVersion());
+  // 反馈诊断：固定只读 <userData>/logs/main.log 并抹除凭据与个人用户名，不接受前端路径；
+  // 反馈投递由主进程直连 Cloudflare Worker，不受渲染端 file:// 跨域限制
+  const feedbackEndpoint = !app.isPackaged && process.env.LYRAE_FEEDBACK_URL ? process.env.LYRAE_FEEDBACK_URL : 'https://feedback.lyrae.top';
+  const collectDiagnosticsForFeedback = (ui) =>
+    collectFeedbackDiagnostics({
+      logsDir: path.join(app.getPath('userData'), 'logs'),
+      appVersion: app.getVersion(),
+      platform: process.platform,
+      arch: process.arch,
+      electronVersion: process.versions.electron,
+      packaged: app.isPackaged,
+      nativeShell: NATIVE_SHELL,
+      ui,
+    });
+  ipcMain.handle('nebula:feedback:diagnostics', (event, payload) => {
+    if (!fromMainWindow(event)) return null;
+    return collectDiagnosticsForFeedback(payload?.ui);
+  });
+  ipcMain.handle('nebula:feedback:submit', async (event, payload) => {
+    if (!fromMainWindow(event)) return { ok: false, error: '非法请求来源' };
+    const includeDiagnostics = payload?.includeDiagnostics === true;
+    const diag = includeDiagnostics ? collectDiagnosticsForFeedback(payload?.ui) : null;
+    return submitFeedback({
+      endpoint: feedbackEndpoint,
+      payload: {
+        message: payload?.message,
+        contact: payload?.contact,
+        includeDiagnostics,
+        appVersion: app.getVersion(),
+        platform: process.platform,
+        envText: diag?.envText ?? '',
+        logText: diag?.logText ?? '',
+      },
+    });
+  });
   // 应用内更新（electron/updater.cjs）：状态变化推给主窗口；「现在重启」「去下载」只认主窗口主框架
   const updater = createUpdater({
     app,

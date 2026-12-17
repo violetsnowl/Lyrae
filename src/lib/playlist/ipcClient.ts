@@ -298,6 +298,27 @@ export interface DesktopUpdateState {
   downloadUrl: string | null;
 }
 
+export interface DesktopFeedbackDiagnostics {
+  envText: string;
+  logText: string;
+  logBytes: number;
+  truncated: boolean;
+  hasLog: boolean;
+}
+
+export interface DesktopFeedbackSubmitPayload {
+  message: string;
+  contact?: string;
+  includeDiagnostics: boolean;
+  ui?: Record<string, string | number | boolean>;
+}
+
+export interface DesktopFeedbackSubmitResult {
+  ok: boolean;
+  id?: string;
+  error?: string;
+}
+
 export interface DesktopApi {
   recommendEnabled?: () => IpcResult<boolean>;
   recommendSetEnabled?: (enabled: boolean) => IpcResult<boolean>;
@@ -381,6 +402,9 @@ export interface DesktopApi {
   trayResize?: (height: number) => void;
   /** 应用真实版本号（主进程 app.getVersion()，与自动更新认的是同一个来源）。 */
   appVersion?: () => Promise<string>;
+  /** 反馈问题：读取脱敏环境摘要与近期运行日志 / 提交至反馈 Worker。 */
+  feedbackDiagnostics?: (ui?: Record<string, string | number | boolean>) => Promise<DesktopFeedbackDiagnostics | null>;
+  feedbackSubmit?: (payload: DesktopFeedbackSubmitPayload) => Promise<DesktopFeedbackSubmitResult>;
   /** 应用内更新：取当前状态 / 订阅状态变化（返回退订函数）/ 立即检查（返回检查结束时的状态）/ 现在重启（装好新版）/ Mac 去下载。 */
   updateState?: () => Promise<DesktopUpdateState>;
   onUpdateState?: (cb: (state: DesktopUpdateState) => void) => () => void;

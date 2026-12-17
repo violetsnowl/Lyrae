@@ -2104,12 +2104,47 @@ async function main() {
   });
   const generalTitles = await titlesNow();
   const generalReplay = await page.evaluate(() => [...document.querySelectorAll('.sd-panel.sd-right .set-page [role="button"], .sd-panel.sd-right .set-page button')].some((b) => b.textContent.includes('再看一遍新手引导')));
+  const generalFeedback = await page.evaluate(() => [...document.querySelectorAll('.sd-panel.sd-right .set-page [role="button"], .sd-panel.sd-right .set-page button')].some((b) => b.textContent.includes('反馈问题')));
   const generalFoot = await page.evaluate(() => document.querySelector('.sd-panel.sd-right .set-page .rp-foot')?.textContent ?? '');
+  await page.locator('.sd-panel.sd-right .set-page [role="button"]', { hasText: '反馈问题' }).click();
+  await page.waitForTimeout(320);
+  const fbInit = await page.evaluate(() => {
+    const fb = document.querySelector('.sd-panel.sd-right .rp-fb');
+    const tg = fb?.querySelector('.tg');
+    const mailRow = fb?.querySelector('.rp-fb-mail-row');
+    return {
+      title: fb?.querySelector('.win-head h2')?.textContent?.trim() ?? '',
+      diagDefault: tg?.getAttribute('aria-checked') === 'true',
+      hasPreviewBtn: !!fb?.querySelector('.rp-fb-preview-btn'),
+      mailText: mailRow?.querySelector('.rp-fb-mail-main small')?.textContent?.trim() ?? '',
+      hasMailOpen: !!mailRow?.querySelector('.rp-fb-mail-open'),
+      hasGithub: (fb?.textContent ?? '').includes('在 GitHub 提 Issue'),
+      submitDisabled: !!fb?.querySelector('.btn.primary')?.hasAttribute('disabled'),
+    };
+  });
+  await page.locator('.sd-panel.sd-right .rp-fb .rp-fb-mail-main').click();
+  await page.waitForTimeout(120);
+  const fbCopyToast = await page.evaluate(() => document.querySelector('.mode-toast')?.textContent?.trim() ?? '');
+  await page.locator('.sd-panel.sd-right .rp-fb .rp-fb-preview-btn').click();
+  await page.waitForTimeout(120);
+  const fbPreviewText = await page.evaluate(() => document.querySelector('.sd-panel.sd-right .rp-fb-preview pre')?.textContent ?? '');
+  await page.locator('.sd-panel.sd-right .rp-fb .tg').click();
+  await page.waitForTimeout(120);
+  const fbDiagOff = await page.evaluate(() => ({
+    checked: document.querySelector('.sd-panel.sd-right .rp-fb .tg')?.getAttribute('aria-checked') ?? '',
+    hasPreview: !!document.querySelector('.sd-panel.sd-right .rp-fb-preview'),
+  }));
+  await page.locator('.sd-panel.sd-right .rp-fb .back').click();
+  await page.waitForTimeout(340);
   const settingsSplitOk =
     settingsTabs.join('·') === '歌词·聆听·背景·外观·通用' &&
     !lookTitles.some((t) => ['帮助', '关于', '启动与窗口', '新手引导', '检查更新', '窗口'].includes(t)) &&
-    generalTitles.includes('帮助') && generalReplay && generalFoot.includes('下次打开会回到');
-  log('设置拆出「通用」页（#435）', JSON.stringify({ settingsTabs, lookTitles, generalTitles, generalReplay, generalFoot }));
+    generalTitles.includes('帮助') && generalReplay && generalFeedback && generalFoot.includes('下次打开会回到') &&
+    fbInit.title === '反馈问题' && fbInit.diagDefault && fbInit.hasPreviewBtn &&
+    fbInit.mailText === 'feedback@lyrae.top' && fbInit.hasMailOpen && fbInit.hasGithub && fbInit.submitDisabled &&
+    fbCopyToast === '已复制到剪贴板' && fbPreviewText.includes('Lyrae:') &&
+    fbDiagOff.checked === 'false' && !fbDiagOff.hasPreview;
+  log('设置拆出「通用」页（#435）与反馈问题页', JSON.stringify({ settingsTabs, lookTitles, generalTitles, generalReplay, generalFeedback, generalFoot, fbInit, fbCopyToast, fbDiagOff }));
   await page.locator('.sd-panel.sd-right .seg.wide button', { hasText: '聆听' }).click();
   await page.evaluate((t) => window.__nebula.player.seek(t), hideT0);
   const hideOk =

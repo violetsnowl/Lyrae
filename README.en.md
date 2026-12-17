@@ -77,7 +77,7 @@ pnpm build:desktop
 pnpm desktop
 ```
 
-Packaging, architecture, and design system documentation live in [`docs/`](docs/README.md). Bug reports and feedback are welcome in [Issues](https://github.com/violetsnowl/Lyrae/issues).
+Packaging, architecture, and design system documentation live in [`docs/`](docs/README.md). Bug reports and feedback are welcome in [Issues](https://github.com/violetsnowl/Lyrae/issues) or via email at [feedback@lyrae.top](mailto:feedback@lyrae.top).
 
 ## License
 

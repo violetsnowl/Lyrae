@@ -94,6 +94,8 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   openLocalDirectory: () => ipcRenderer.invoke('nebula:open-local-directory'),
   openExternal: (url) => ipcRenderer.invoke('nebula:open-external', { url }),
   appVersion: () => ipcRenderer.invoke('nebula:app-version'),
+  feedbackDiagnostics: (ui) => ipcRenderer.invoke('nebula:feedback:diagnostics', { ui }),
+  feedbackSubmit: (payload) => ipcRenderer.invoke('nebula:feedback:submit', payload),
   // 播放状态报给主进程（任务栏缩略图按钮与托盘菜单共用）、主进程转来的控制命令（prev / toggle / next），由 lib/audio/mediaSession.ts 调用
   reportPlayback: (state) =>
     ipcRenderer.send('nebula:playback-state', {

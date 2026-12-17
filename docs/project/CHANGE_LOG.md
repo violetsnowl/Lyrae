@@ -6,6 +6,32 @@
 
 ---
 
+## #443 — 2026-12-17 — 设置「通用 › 帮助」新增「反馈问题」二级页、脱敏诊断收集与 Cloudflare 邮件投递 Worker
+
+- 目标：在「设置 › 通用 › 帮助」补齐预留的「反馈问题」入口（NEBULA_UI_SYSTEM §9.5），兼顾普通用户低门槛直报与开源用户公开反馈，避免 `mailto:` 无法带附件或没装桌面邮件软件时误弹系统向导的问题。
+- 改动点：
+  - **主进程脱敏诊断收集与受控投递（`electron/feedbackDiagnostics.cjs`、`electron/main.cjs`、`electron/preload.cjs`、`src/lib/playlist/ipcClient.ts`）**：
+    - 固定只读 `<userData>/logs/main.log`（最多保留末尾 120 KB，按 UTF-8 与换行边界截断，不接受前端路径参数）；
+    - 新增 `redactForFeedback`：在复用 `logger.cjs` 凭据脱敏基础上，进一步把 Windows / macOS / Linux 个人路径用户名抹成 `<user>`；环境摘要仅采白名单字段（软件版本、系统架构、外壳类型与材质/舞台/性能界面状态），绝不含账号、歌单与曲目记录；
+    - 暴露 `nebula:feedback:diagnostics` 与 `nebula:feedback:submit` IPC（校验 `fromMainWindow`），主进程直连 `https://feedback.lyrae.top`（开发版支持 `LYRAE_FEEDBACK_URL`），不受 `file://` 跨域限制。
+  - **Cloudflare 反馈接收 Worker（`infra/feedback-worker/`）**：
+    - 新增 `index.js`、`wrangler.toml`、`test.mjs`、`README.md`：绑定 `feedback.lyrae.top` 与 Cloudflare Email Sending（`env.EMAIL.send`），将反馈正文、联系方式、环境摘要及脱敏 `lyrae-main.log` 附件直接投递至经 Email Routing 验证的收件箱（Secret `FEEDBACK_TO_EMAIL`，不进入仓库）；带请求体 256 KB 上限、单 IP 限流与邮件头换行清洗。
+  - **设置「通用 › 帮助 › 反馈问题」二级页（`src/lib/feedback.ts`、`src/components/AccountDock.tsx`、`src/components/dock/right-panel.css`、`src/App.tsx`）**：
+    - 「通用 › 帮助」新增 `反馈问题` 行（`报 bug、提建议或联系开发者`），抽出共用推入动画钩子 `usePushNav` 使设置面板推入反馈二级页（`‹ 通用` 返回）；
+    - 内置直报区含问题描述框、选填联系方式与**默认开启**的「附带环境信息与运行日志」开关（明确说明含版本/系统/脱敏日志用途与不含账号歌单的隐私边界，并支持「查看将附带的内容」实时预览与「复制摘要」）；
+    - 「其他方式」分组含「在 GitHub 提 Issue」（跳转仓库模板选择页 `issues/new/choose`）与「发送邮件」（小字仅留 `feedback@lyrae.top`；点击整行复制到剪贴板并弹 `.mode-toast`「已复制到剪贴板」，行尾独立兄弟按钮「打开邮件应用」触发 `mailto:` 并预填主题与环境摘要，避免嵌套交互）。
+  - **测试与文档**：
+    - `scripts/native-regression.cjs` 新增反馈脱敏与提交流程 2 组断言（24/24）；`infra/feedback-worker/test.mjs`（4 项）接入 `package.json` 的 `qa:backend`；
+    - `scripts/qa.cjs` 在「通用页」用例中补齐「反馈问题」入口、开关默认开启、预览展开、整行复制邮箱弹 Toast 与返回验证；
+    - 同步 `docs/design/NEBULA_UI_SYSTEM.md` §9.5、`docs/project/ARCHITECTURE.md`、`README.md`、`README.en.md`。
+- 验证：
+  - `pnpm build` 全绿；`pnpm qa:backend`（41 套，含 `native-regression` 24/24、`feedback-worker/test.mjs` 4/4）全绿；
+  - `pnpm qa`（含 `check-arch`、`ui-playback-regression`、`sections-regression`、`qa.cjs` 含新增反馈页与 `z1Geometry`、`travelStage`）全绿，控制台错误 0；
+  - `pnpm build:desktop` 全绿。
+- 遗留与风险：
+  - `infra/feedback-worker/` 已就绪，需管理员在 Cloudflare 账号下写入 `FEEDBACK_TO_EMAIL` Secret 并 `npx wrangler deploy` 上线 `feedback.lyrae.top` 后，软件内一键提交才会真正投递（未部署前客户端会安全报错并引导使用下方邮件 / GitHub 渠道）；
+  - 需用户在桌面版实测一次「通用 › 帮助 › 反馈问题」视觉排版、复制提示与在线提交全链路。
+
 ## #442 — 2026-12-15 — 漫游歌词长句折行阈值放宽：一行进得了当前句安全区（屏宽 84%）就不折
 
 - 目标：用户验收 #441 时认可「折两行」的思路，但折得太勤，「每一句都只有一丁点长，一长就断成两行」，整体像缩着脖子放不开，要求放宽。

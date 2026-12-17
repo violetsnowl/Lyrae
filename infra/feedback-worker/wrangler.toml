@@ -1,0 +1,8 @@
+name = "lyrae-feedback-worker"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+routes = [{ pattern = "feedback.lyrae.top", custom_domain = true }]
+
+[[send_email]]
+name = "EMAIL"

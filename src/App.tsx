@@ -879,6 +879,7 @@ export default function App() {
         coverUrl={playerState.song?.cover ?? ''}
         lyricLines={lyricLines}
         onPinChange={pinRight}
+        onToast={setModeToast}
       />
 
       <PlaylistDock

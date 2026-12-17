@@ -18,6 +18,17 @@ import { checkForUpdate, installUpdate, openUpdateDownload, updateNote, useUpdat
 import { setListenSettings as setListenSpaceSettings, useListenSettings as useListenSpaceSettings } from '../lib/listen/settings';
 import { ListenPreview } from './listen/ListenPreview';
 import { setSpaceLab, useSpaceLab, type StageLayout, type StageMode } from '../lib/space/lab';
+import {
+  FEEDBACK_EMAIL,
+  GITHUB_ISSUES_URL,
+  buildMailtoUrl,
+  copyTextToClipboard,
+  loadFeedbackDiagnostics,
+  openExternalUrl,
+  submitUserFeedback,
+  type FeedbackUiSnapshot,
+} from '../lib/feedback';
+import type { DesktopFeedbackDiagnostics } from '../lib/playlist/ipcClient';
 import { detectScript, songPace, toEngineLine, type EngineLine } from '../lib/listen/model';
 import { TYPO, measureUnits, renderUnits, unitFrame, waveOf, wholeLift, type UnitRt } from '../lib/listen/words';
 import './listen/lyric-words.css';
@@ -79,6 +90,8 @@ interface AccountDockProps {
   lyricLines: LyricLineUI[];
   /** 面板开 / 关：通知边缘感应钉住或解除。 */
   onPinChange: (open: boolean) => void;
+  /** 全局轻量提示（复用 .mode-toast，例如「已复制到剪贴板」）。 */
+  onToast?: (text: string) => void;
 }
 
 /* ---------- 面板内的小控件（样式在 dock/panel-kit.css） ---------- */
@@ -276,6 +289,267 @@ function RefreshRow({ loading, onRefresh }: { loading: boolean; onRefresh: () =>
 
 /** 勾停留多久后变回刷新图标。 */
 const UPDATE_TICK_HOLD = 1500;
+
+/** 面板内推入动画状态（列表 ↔ 二级页共用 280ms 滑动与定时器清理）。 */
+function usePushNav<T>() {
+  const [item, setItem] = useState<T | null>(null);
+  const [shown, setShown] = useState(false);
+  const timers = useRef<{ raf: number[]; hide: number | null }>({ raf: [], hide: null });
+
+  const clearTimers = useCallback(() => {
+    timers.current.raf.forEach((id) => cancelAnimationFrame(id));
+    timers.current.raf = [];
+    if (timers.current.hide !== null) {
+      window.clearTimeout(timers.current.hide);
+      timers.current.hide = null;
+    }
+  }, []);
+
+  const open = useCallback(
+    (next: T) => {
+      clearTimers();
+      setItem(next);
+      if (shown) return;
+      const r1 = requestAnimationFrame(() => {
+        const r2 = requestAnimationFrame(() => setShown(true));
+        timers.current.raf.push(r2);
+      });
+      timers.current.raf = [r1];
+    },
+    [clearTimers, shown],
+  );
+
+  const close = useCallback(() => {
+    clearTimers();
+    setShown(false);
+    timers.current.hide = window.setTimeout(() => {
+      timers.current.hide = null;
+      setItem(null);
+    }, 300);
+  }, [clearTimers]);
+
+  useEffect(() => clearTimers, [clearTimers]);
+
+  return { item, shown, open, close };
+}
+
+/**
+ * 设置 › 通用 › 帮助 › 反馈问题（二级推入页）：
+ * - 软件内直报：正文 + 选填联系方式 + 默认开启的脱敏环境/日志开关 + 可展开预览；
+ * - 其他方式：GitHub Issue、邮件（点击整行复制 feedback@lyrae.top，行尾独立按钮打开邮件应用）。
+ */
+function FeedbackView({
+  version,
+  uiSnapshot,
+  onBack,
+  onToast,
+}: {
+  version: string;
+  uiSnapshot: FeedbackUiSnapshot;
+  onBack: () => void;
+  onToast?: (text: string) => void;
+}) {
+  const hasDesktopBridge = typeof window !== 'undefined' && !!window.nebulaAPI?.feedbackDiagnostics;
+  const [message, setMessage] = useState('');
+  const [contact, setContact] = useState('');
+  const [includeDiag, setIncludeDiag] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [diagPreview, setDiagPreview] = useState<DesktopFeedbackDiagnostics | null>(null);
+  const [diagLoading, setDiagLoading] = useState(false);
+
+  const refreshDiagnostics = useCallback(async () => {
+    setDiagLoading(true);
+    try {
+      const data = await loadFeedbackDiagnostics(uiSnapshot, version);
+      setDiagPreview(data);
+      return data;
+    } finally {
+      setDiagLoading(false);
+    }
+  }, [uiSnapshot, version]);
+
+  const togglePreview = useCallback(() => {
+    setPreviewOpen((prev) => {
+      const next = !prev;
+      if (next) void refreshDiagnostics();
+      return next;
+    });
+  }, [refreshDiagnostics]);
+
+  const handleSubmit = async () => {
+    if (busy || message.trim().length < 2) return;
+    setBusy(true);
+    setStatus(null);
+    const res = await submitUserFeedback({
+      message,
+      contact,
+      includeDiagnostics: includeDiag,
+      ui: uiSnapshot,
+      version,
+    });
+    setBusy(false);
+    if (res.ok) {
+      setMessage('');
+      setStatus({ kind: 'ok', text: '已发送，感谢反馈；如果留了联系方式我会尽快回复。' });
+      onToast?.('已收到反馈，感谢你');
+      return;
+    }
+    setStatus({ kind: 'err', text: res.error || '发送失败，可以用下方邮件或 GitHub 联系我。' });
+  };
+
+  const handleCopyEmail = async () => {
+    const ok = await copyTextToClipboard(FEEDBACK_EMAIL);
+    onToast?.(ok ? '已复制到剪贴板' : `复制失败，请手动填写 ${FEEDBACK_EMAIL}`);
+  };
+
+  const handleOpenMail = async () => {
+    let envText = '';
+    if (includeDiag) {
+      const data = diagPreview ?? (await loadFeedbackDiagnostics(uiSnapshot, version));
+      envText = data.envText;
+    }
+    const url = buildMailtoUrl({ version, message, envText });
+    await openExternalUrl(url);
+  };
+
+  const handleCopyDiag = async () => {
+    const data = diagPreview ?? (await refreshDiagnostics());
+    const tailLines = data.logText ? data.logText.split(/\r?\n/).slice(-60).join('\n') : '';
+    const summary = tailLines ? `${data.envText}\n\n--- 最近日志（节选） ---\n${tailLines}` : data.envText;
+    const ok = await copyTextToClipboard(summary);
+    onToast?.(ok ? '已复制诊断摘要' : '复制失败');
+  };
+
+  const logPreviewTail = useMemo(() => {
+    if (!diagPreview?.logText) return '';
+    const lines = diagPreview.logText.split(/\r?\n/);
+    return lines.length > 40 ? `……\n${lines.slice(-40).join('\n')}` : diagPreview.logText;
+  }, [diagPreview]);
+
+  return (
+    <div className="rp-fb">
+      <button type="button" className="back" onClick={onBack}>
+        <IconChevronLeft size={16} />
+        通用
+      </button>
+      <div className="win-head">
+        <h2>反馈问题</h2>
+      </div>
+      <p className="rp-fb-intro">遇到播放异常、界面错位或有想法，都可以直接发给我；附上版本与日志会更容易定位。</p>
+
+      <div className="rp-fb-form">
+        <textarea
+          className="rp-cookie-input rp-fb-text"
+          rows={4}
+          maxLength={4000}
+          value={message}
+          onChange={(e) => {
+            setMessage(e.target.value);
+            if (status) setStatus(null);
+          }}
+          placeholder="哪里出了问题，或者有什么建议？（写清操作步骤会更快定位）"
+          aria-label="反馈内容"
+        />
+        <input
+          type="text"
+          className="rp-cookie-input rp-fb-contact"
+          maxLength={120}
+          value={contact}
+          onChange={(e) => setContact(e.target.value)}
+          placeholder="怎么联系你（邮箱或称呼，选填）"
+          aria-label="联系方式"
+        />
+
+        <div className="group">
+          <div className="row">
+            <span className="lbl">
+              {hasDesktopBridge ? '附带环境信息与运行日志' : '附带版本与环境信息'}
+              <small>
+                {hasDesktopBridge
+                  ? '包含软件版本、系统环境与近期脱敏运行日志，更有助于定位故障；日志已自动抹除登录凭据与个人路径，不含账号、密码与歌单数据。'
+                  : '包含软件版本与当前界面设置，有助于定位问题；不含任何账号、密码与歌单数据。'}
+              </small>
+            </span>
+            <Tg
+              checked={includeDiag}
+              onChange={setIncludeDiag}
+              label={hasDesktopBridge ? '附带环境信息与运行日志' : '附带版本与环境信息'}
+            />
+          </div>
+          {includeDiag && (
+            <div className="row rp-fb-preview-bar">
+              <button type="button" className="btn text rp-fb-preview-btn" onClick={togglePreview}>
+                {previewOpen ? '收起预览' : '查看将附带的内容'}
+              </button>
+              <button type="button" className="btn text rp-fb-copy-diag" onClick={() => void handleCopyDiag()}>
+                复制摘要
+              </button>
+            </div>
+          )}
+        </div>
+
+        {includeDiag && previewOpen && (
+          <div className="rp-fb-preview">
+            {diagLoading && !diagPreview ? (
+              <div className="rp-fb-preview-meta">正在读取脱敏诊断信息…</div>
+            ) : (
+              <>
+                <pre>{diagPreview?.envText || ''}</pre>
+                {hasDesktopBridge && (
+                  <div className="rp-fb-preview-meta">
+                    {diagPreview?.hasLog
+                      ? `运行日志（已脱敏，上传约 ${Math.max(1, Math.round((diagPreview.logBytes || 0) / 1024))} KB）：`
+                      : '当前暂无运行日志文件'}
+                  </div>
+                )}
+                {logPreviewTail && <pre>{logPreviewTail}</pre>}
+              </>
+            )}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="btn primary full"
+          disabled={busy || message.trim().length < 2}
+          onClick={() => void handleSubmit()}
+        >
+          {busy ? '正在发送…' : '提交反馈'}
+        </button>
+
+        {status && (
+          <div className={`rp-fb-status${status.kind === 'err' ? ' is-err' : ' is-ok'}`} role="status">
+            {status.text}
+          </div>
+        )}
+      </div>
+
+      <div className="g-title">其他方式</div>
+      <div className="group">
+        <RowButton onClick={() => void openExternalUrl(GITHUB_ISSUES_URL)}>
+          <span className="lbl">
+            在 GitHub 提 Issue<small>适合公开报 bug 或提建议，可追踪修复进度</small>
+          </span>
+          <span className="act">
+            <IconExternal size={15} />
+          </span>
+        </RowButton>
+        <div className="row rp-fb-mail-row">
+          <button type="button" className="rp-fb-mail-main" onClick={() => void handleCopyEmail()}>
+            <span className="lbl">
+              发送邮件<small>{FEEDBACK_EMAIL}</small>
+            </span>
+          </button>
+          <button type="button" className="btn text rp-fb-mail-open" onClick={() => void handleOpenMail()}>
+            打开邮件应用
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 /**
  * 设置 › 通用 › 启动与窗口（第 2 批原生外壳打开时才显示）：关闭时缩到托盘、开机自启（默认关）。
@@ -2009,6 +2283,7 @@ export const AccountDock = memo(function AccountDock({
   coverUrl,
   lyricLines,
   onPinChange,
+  onToast,
 }: AccountDockProps) {
   const [openRow, setOpenRow] = useState<'login' | 'settings' | null>(null);
   // 关于页的版本号：主进程 app.getVersion()；浏览器预览里没有桌面接口，就不显示版本
@@ -2032,44 +2307,14 @@ export const AccountDock = memo(function AccountDock({
         : 'custom';
   const bgInputRef = useRef<HTMLInputElement>(null);
 
-  // 账号面板的「列表 ↔ 详情」推入：detailPf = 详情里的平台（退出动画结束后才清掉），detailIn = 详情已滑入
-  const [detailPf, setDetailPf] = useState<string | null>(null);
-  const [detailIn, setDetailIn] = useState(false);
-  const navTimers = useRef<{ raf: number[]; hide: number | null }>({ raf: [], hide: null });
-
-  const clearNavTimers = useCallback(() => {
-    navTimers.current.raf.forEach((id) => cancelAnimationFrame(id));
-    navTimers.current.raf = [];
-    if (navTimers.current.hide !== null) {
-      window.clearTimeout(navTimers.current.hide);
-      navTimers.current.hide = null;
-    }
-  }, []);
-
-  const openDetail = useCallback(
-    (p: string) => {
-      clearNavTimers();
-      setDetailPf(p);
-      if (detailIn) return; // 已在详情里：只换内容
-      const r1 = requestAnimationFrame(() => {
-        const r2 = requestAnimationFrame(() => setDetailIn(true));
-        navTimers.current.raf.push(r2);
-      });
-      navTimers.current.raf = [r1];
-    },
-    [clearNavTimers, detailIn],
-  );
-
-  const closeDetail = useCallback(() => {
-    clearNavTimers();
-    setDetailIn(false);
-    navTimers.current.hide = window.setTimeout(() => {
-      navTimers.current.hide = null;
-      setDetailPf(null);
-    }, 300);
-  }, [clearNavTimers]);
-
-  useEffect(() => clearNavTimers, [clearNavTimers]);
+  // 账号面板的「列表 ↔ 详情」推入 & 设置面板的「通用 ↔ 反馈问题」推入
+  const { item: detailPf, shown: detailIn, open: openDetail, close: closeDetail } = usePushNav<string>();
+  const {
+    item: feedbackMounted,
+    shown: feedbackIn,
+    open: openFeedbackView,
+    close: closeFeedbackView,
+  } = usePushNav<true>();
 
   // 听音空间的歌词设置（§9.9）：与星云歌词的设置分开存
   const lsSettings = useListenSpaceSettings();
@@ -2649,73 +2894,102 @@ export const AccountDock = memo(function AccountDock({
   const generalPage = (
     <>
       <WindowShellGroup />
-      {onReplayOnboarding && (
-        <>
-          <div className="g-title">帮助</div>
-          <div className="group">
-            <RowButton
-              onClick={() => {
-                setOpenRow(null);
-                onReplayOnboarding();
-              }}
-            >
-              <span className="lbl">
-                再看一遍新手引导<small>从开场的星星开始，大约一分钟</small>
-              </span>
-              <span className="chev">
-                <IconChevronRight size={14} />
-              </span>
-            </RowButton>
-          </div>
-        </>
-      )}
+      <div className="g-title">帮助</div>
+      <div className="group">
+        {onReplayOnboarding && (
+          <RowButton
+            onClick={() => {
+              setOpenRow(null);
+              onReplayOnboarding();
+            }}
+          >
+            <span className="lbl">
+              再看一遍新手引导<small>从开场的星星开始，大约一分钟</small>
+            </span>
+            <span className="chev">
+              <IconChevronRight size={14} />
+            </span>
+          </RowButton>
+        )}
+        <RowButton onClick={() => openFeedbackView(true)}>
+          <span className="lbl">
+            反馈问题<small>报 bug、提建议或联系开发者</small>
+          </span>
+          <span className="chev">
+            <IconChevronRight size={14} />
+          </span>
+        </RowButton>
+      </div>
       <UpdateGroup version={appVersion} />
       <p className="rp-foot">下次打开会回到这次的歌单和正在播放的歌</p>
     </>
   );
 
+  const feedbackUiSnapshot: FeedbackUiSnapshot = useMemo(
+    () => ({
+      glassTheme,
+      stageMode: stageLab.mode,
+      listenMode: lyricSettings.listenHandoff ? lyricSettings.listenStyle : 'off',
+      perfPriority,
+      perfAutoLevel,
+    }),
+    [glassTheme, stageLab.mode, lyricSettings.listenHandoff, lyricSettings.listenStyle, perfPriority, perfAutoLevel],
+  );
+
   const settingsWindow = (
-    <>
-      <div className="win-head">
-        <h2>设置</h2>
+    <div className="nav">
+      <div className={`view${feedbackIn ? ' hidden-left' : ''}`} aria-hidden={feedbackIn}>
+        <div className="win-head">
+          <h2>设置</h2>
+        </div>
+        <Seg<DockSettingsPage>
+          wide
+          label="设置分类"
+          value={settingsPage}
+          options={[
+            { value: 'lyrics', label: '歌词' },
+            { value: 'listen', label: '聆听' },
+            { value: 'bg', label: '背景' },
+            { value: 'look', label: '外观' },
+            { value: 'general', label: '通用' },
+          ]}
+          onChange={setSettingsPage}
+        />
+        <div ref={pageRef} className="set-page">
+          {settingsPage === 'lyrics'
+            ? lyricsPage
+            : settingsPage === 'listen'
+              ? listenPage
+              : settingsPage === 'bg'
+                ? bgPage
+                : settingsPage === 'look'
+                  ? lookPage
+                  : generalPage}
+        </div>
+        {/* 始终在 DOM 里（qa 脚本直接对它 setInputFiles），由「自定义」块和「选择图片或视频…」打开 */}
+        <input
+          ref={bgInputRef}
+          type="file"
+          accept="image/*,video/*"
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) onFile(f);
+            e.target.value = '';
+          }}
+        />
       </div>
-      <Seg<DockSettingsPage>
-        wide
-        label="设置分类"
-        value={settingsPage}
-        options={[
-          { value: 'lyrics', label: '歌词' },
-          { value: 'listen', label: '聆听' },
-          { value: 'bg', label: '背景' },
-          { value: 'look', label: '外观' },
-          { value: 'general', label: '通用' },
-        ]}
-        onChange={setSettingsPage}
-      />
-      <div ref={pageRef} className="set-page">
-        {settingsPage === 'lyrics'
-          ? lyricsPage
-          : settingsPage === 'listen'
-            ? listenPage
-            : settingsPage === 'bg'
-              ? bgPage
-              : settingsPage === 'look'
-                ? lookPage
-                : generalPage}
+      <div className={`view${feedbackIn ? '' : ' hidden-right'}`} aria-hidden={!feedbackIn}>
+        {feedbackMounted && (
+          <FeedbackView
+            version={appVersion}
+            uiSnapshot={feedbackUiSnapshot}
+            onBack={closeFeedbackView}
+            onToast={onToast}
+          />
+        )}
       </div>
-      {/* 始终在 DOM 里（qa 脚本直接对它 setInputFiles），由「自定义」块和「选择图片或视频…」打开 */}
-      <input
-        ref={bgInputRef}
-        type="file"
-        accept="image/*,video/*"
-        style={{ display: 'none' }}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onFile(f);
-          e.target.value = '';
-        }}
-      />
-    </>
+    </div>
   );
 
   return (

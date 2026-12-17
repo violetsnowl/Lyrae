@@ -1463,3 +1463,134 @@
     transition: --e1-l 1.4s ease !important;
   }
 }
+
+/* ---------- 设置 › 通用 › 反馈问题 ---------- */
+.sd-panel .rp-fb .win-head {
+  padding-bottom: 6px;
+}
+
+.sd-panel .rp-fb-intro {
+  margin: 0 4px 12px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--fg-3s);
+  text-wrap: pretty;
+}
+
+.sd-panel .rp-fb-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.sd-panel .rp-fb-text,
+.sd-panel .rp-fb-contact {
+  box-sizing: border-box;
+  font-size: 12.5px;
+}
+
+.sd-panel .rp-fb-text {
+  min-height: 92px;
+}
+
+.sd-panel .rp-fb-contact {
+  min-height: 0;
+  height: 36px;
+  padding: 0 12px;
+  resize: none;
+}
+
+.sd-panel .rp-fb-preview-bar {
+  min-height: 36px;
+  justify-content: space-between;
+  padding-top: 4px;
+  padding-bottom: 4px;
+}
+
+.sd-panel .rp-fb-preview-btn,
+.sd-panel .rp-fb-copy-diag {
+  height: 28px;
+  padding: 0 2px;
+  font-size: 12px;
+  color: var(--fg-3s);
+}
+
+.sd-panel .rp-fb-preview-btn:hover,
+.sd-panel .rp-fb-copy-diag:hover {
+  color: var(--fg);
+}
+
+.sd-panel .rp-fb-preview {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px var(--hair);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.sd-panel .rp-fb-preview pre {
+  margin: 0;
+  font: 400 11px / 1.5 ui-monospace, Consolas, monospace;
+  color: var(--fg-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sd-panel .rp-fb-preview-meta {
+  font-size: 11px;
+  color: var(--fg-3s);
+}
+
+.sd-panel .rp-fb-status {
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+  padding: 0 4px;
+}
+
+.sd-panel .rp-fb-status.is-ok {
+  color: var(--success);
+}
+
+.sd-panel .rp-fb-status.is-err {
+  color: var(--warn);
+}
+
+.sd-panel .rp-fb-mail-row {
+  padding: 0 12px 0 0;
+  gap: 6px;
+  transition: background 0.12s ease;
+}
+
+.sd-panel .rp-fb-mail-row:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.sd-panel .rp-fb-mail-main {
+  flex: 1;
+  min-width: 0;
+  appearance: none;
+  border: 0;
+  background: transparent;
+  padding: 8px 6px 8px 12px;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  display: flex;
+  align-items: center;
+}
+
+.sd-panel .rp-fb-mail-main:hover .lbl {
+  color: var(--fg);
+}
+
+.sd-panel .rp-fb-mail-open {
+  flex: none;
+  height: 30px;
+  padding: 0 4px;
+  font-size: 12px;
+}
