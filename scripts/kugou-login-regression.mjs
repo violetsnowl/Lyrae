@@ -222,7 +222,7 @@ await test('第四路（手机端网关 /v5/url）：签名是 "k=v" 直接拼�
  const calls=[];
  const http={requestJson:async(url,o)=>{calls.push({url,o});return {status:1,url:['http://cdn.example.invalid/a.mp3','http://cdn.example.invalid/b.mp3'],bitRate:320000}}};
  const adapter=new KugouAdapter(http,newStore(MOBILE_COOKIE));
- const r=await adapter.fetchGateway('HASHAAA','999','320','42','fixture-token','123456','fixture-dfid');
+ const r=await adapter.fetchGateway('HASHAAA','320','999','320','42','fixture-token','123456','fixture-dfid');
  assert.deepEqual({...r},{url:'https://cdn.example.invalid/a.mp3',quality:'320'});
  const {url,o}=calls[0];
  assert.equal(new URL(url).origin+new URL(url).pathname,'https://gateway.kugou.com/v5/url');
@@ -241,13 +241,13 @@ await test('第四路（手机端网关 /v5/url）：签名是 "k=v" 直接拼�
 });
 await test('第四路：url 为字符串也能取；status 不是 1（如 2 需付费）或没有 url 返回 null；缺票据直接跳过不发请求',async()=>{
  const make=resp=>new KugouAdapter({requestJson:async()=>resp},newStore(MOBILE_COOKIE));
- const ok=await make({status:1,url:'http://cdn.example.invalid/c.flac',bitRate:1000000}).fetchGateway('H','','flac','42','t','1','d');
+ const ok=await make({status:1,url:'http://cdn.example.invalid/c.flac',bitRate:1000000}).fetchGateway('H','flac','','flac','42','t','1','d');
  assert.deepEqual({...ok},{url:'https://cdn.example.invalid/c.flac',quality:'flac'});
- assert.equal(await make({status:2,url:''}).fetchGateway('H','','320','42','t','1','d'),null);
- assert.equal(await make({status:1,url:[]}).fetchGateway('H','','320','42','t','1','d'),null);
+ assert.equal(await make({status:2,url:''}).fetchGateway('H','320','','320','42','t','1','d'),null);
+ assert.equal(await make({status:1,url:[]}).fetchGateway('H','320','','320','42','t','1','d'),null);
  let sent=0;
  const none=new KugouAdapter({requestJson:async()=>{sent++;return {}}},newStore(MOBILE_COOKIE));
- assert.equal(await none.fetchGateway('H','','320','','','1','d'),null);
+ assert.equal(await none.fetchGateway('H','320','','320','','','1','d'),null);
  assert.equal(sent,0);
 });
 await test('会员字段映射（假数据）：非会员 / 普通会员 / 超级会员 / 已过期 / 接口出错',()=>{
@@ -331,6 +331,47 @@ await test('取链手机路由：vip 参数按账号真实会员状态传，不�
  const vip=await run(true);
  assert.equal(vip.mobileVip,'1','会员账号照常报 vip=1');
  assert.ok(vip.url?.endsWith('//fixture/m.mp3'),'会员账号能拿到手机路由的地址');
+});
+await test('判档按真实文件（#448）：816k FLAC 不再标 320k；码率缺失的 .flac 标无损；Hi-Res 只认 24 bit 级码率',()=>{
+ const L=api.kugouActualLevel;
+ assert.equal(L('https://x.invalid/a.flac',816000,'flac'),'flac');
+ assert.equal(L('https://x.invalid/a.flac',0,'flac'),'flac','网关回 bitRate 0 的真 FLAC 以前标成空串');
+ assert.equal(L('https://x.invalid/a.flac',0,'hires'),'hires');
+ assert.equal(L('https://x.invalid/a.flac',900,'hires'),'flac','Hi-Res 档 hash 拿到 16 bit 照实标无损');
+ assert.equal(L('https://x.invalid/a.flac',2300000,'hires'),'hires');
+ assert.equal(L('https://x.invalid/a.mp3',320000,'flac'),'320');
+ assert.equal(L('https://x.invalid/a.mp3',128,'320'),'128');
+ assert.equal(L('https://x.invalid/a.mp3?k=1',0,'128'),'128');
+ assert.equal(L('https://x.invalid/a.mp3',0,'flac'),'320','MP3 最高 320k');
+ assert.equal(L('https://x.invalid/a',0,'hires'),'');
+ assert.equal(L('not a url',0,'320'),'320');
+});
+await test('取链请求 Hi-Res：每个 hash 按自己那一档要（hires→high、无损→flac），Hi-Res 拿不到降到无损（#448）',async()=>{
+ const seen=[];
+ const http={requestJson:async url=>{
+  const u=new URL(url);
+  if(u.hostname==='gateway.kugou.com'&&u.pathname==='/v5/url'){
+   const q=u.searchParams;seen.push(q.get('hash')+':'+q.get('quality'));
+   return q.get('hash')==='SQHASH'&&q.get('quality')==='flac'?{status:1,url:'http://cdn.example.invalid/s.flac',bitRate:0}:{status:0,error_code:20010};
+  }
+  return null;
+ }};
+ const r=await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASEHASH',undefined,'hires',{resHash:'RESHASH',sqHash:'SQHASH',hqHash:'HQHASH'});
+ assert.equal(r.url,'https://cdn.example.invalid/s.flac');assert.equal(r.quality,'flac');
+ assert.ok(seen.includes('RESHASH:high'),'Hi-Res 档按酷狗的叫法 high 要');
+ assert.ok(!seen.some(x=>x.endsWith(':hires')),'不再把无效的 hires 传给网关');
+ assert.ok(!seen.some(x=>x.startsWith('HQHASH')||x.startsWith('BASEHASH')),'无损拿到就不再往下试');
+});
+await test('取链没指定档位：保持旧行为，每个 hash 都按 320 要（#448 不改新用户的起播路径）',async()=>{
+ const seen=[];
+ const http={requestJson:async url=>{
+  const u=new URL(url);
+  if(u.hostname==='gateway.kugou.com'&&u.pathname==='/v5/url'){seen.push(u.searchParams.get('quality'));return {status:1,url:'http://cdn.example.invalid/r.mp3',bitRate:320000};}
+  return null;
+ }};
+ const r=await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASEHASH',undefined,undefined,{resHash:'RESHASH'});
+ assert.equal(r.quality,'320');
+ assert.ok(seen.length>0&&seen.every(x=>x==='320'));
 });
 fs.rmSync(tmp,{recursive:true,force:true});
 console.log(`酷狗登录回归全部通过：${passed} 项`);

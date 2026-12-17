@@ -23,8 +23,24 @@ const PLACEHOLDER_URL = /\/588957081\.mp3(?:$|\?)/;
 const BR_BY_LEVEL: Record<string, string> = { '128': '128kmp3', '320': '320kmp3', 'flac': '2000kflac' };
 /** 从高到低：请求哪个档位，就从这个档位开始往下试。 */
 const LEVEL_ORDER = ['flac', '320', '128'] as const;
-/** 各档位估算码率（Kbps），用于按歌曲时长核对文件大小是不是完整音频。 */
-const KBPS_BY_LEVEL: Record<string, number> = { '128': 128, '320': 320, flac: 900 };
+/**
+ * 按真实文件给酷我地址标档位（#448）。取链接口只回 `code / msg / url`，没有码率或格式字段，
+ * 以前直接拿请求档位当标签：非会员请求 320k 拿到的是 128k 文件，界面却显示「极高」（#448 实测）。
+ * 现在看地址扩展名 + 「总字节 ÷ 时长」算出的平均码率：`.flac` 才算无损（且平均码率要像无损，
+ * 否则是试听片段）；MP3 平均码率 ≥ 250k 算 320k，其余算 128k；平均码率连 128k 的七成都不到，
+ * 说明文件明显短于整首（试听 / 提示音），返回 null。标签不高于请求档位，以免「请求 128k 却显示极高」。
+ * 时长或总长未知时无法核对：无损只认 `.flac`，MP3 最高标 320k（与旧行为一致的保守退路）。
+ */
+export function kuwoActualLevel(url: string, totalBytes: number | null, durationSec: number, requested: string): string | null {
+  let ext = '';
+  try { ext = (/\.([a-z0-9]+)$/i.exec(new URL(url).pathname)?.[1] ?? '').toLowerCase(); } catch { /* 非法地址按未知格式 */ }
+  const cap = (level: string) => (LEVEL_ORDER.indexOf(level as (typeof LEVEL_ORDER)[number]) < LEVEL_ORDER.indexOf(requested as (typeof LEVEL_ORDER)[number]) ? requested : level);
+  if (!totalBytes || !durationSec) return cap(ext === 'flac' ? 'flac' : requested === 'flac' ? '320' : requested);
+  const kbps = (totalBytes * 8) / 1000 / durationSec;
+  if (ext === 'flac') return kbps >= 360 ? cap('flac') : null;
+  if (kbps < 128 * 0.7) return null;
+  return cap(kbps >= 250 ? '320' : '128');
+}
 
 export interface KuwoSession { uid: string; sid: string }
 
@@ -206,8 +222,10 @@ export class KuwoAdapter implements PlatformAdapter {
       const url = await this.requestLevel(rid, BR_BY_LEVEL[level]!);
       if (!url) continue;
       if (PLACEHOLDER_URL.test(url)) continue;
-      if (!(await this.looksComplete(url, durationSec, KBPS_BY_LEVEL[level]!))) continue;
-      return { url, quality: level };
+      const actual = kuwoActualLevel(url, durationSec ? await this.totalBytes(url) : null, durationSec, level);
+      if (!actual) continue;
+      // 请求 320k 拿到 128k 文件时直接按 128k 返回，不再多请求一次 128k（拿到的是同一个文件）
+      return { url, quality: actual };
     }
     return null;
   }
@@ -227,16 +245,13 @@ export class KuwoAdapter implements PlatformAdapter {
     }
   }
 
-  /** 用 1 字节 Range 读总长，和「时长 × 码率」比；明显偏小就是试听 / 提示音。探测本身失败不拦截。 */
-  private async looksComplete(url: string, durationSec: number, kbps: number): Promise<boolean> {
-    if (!durationSec) return true;
+  /** 用 1 字节 Range 读文件总长（交给 `kuwoActualLevel` 核对完整性与真实档位）；探测失败或没有总长返回 null，不拦截。 */
+  private async totalBytes(url: string): Promise<number | null> {
     try {
       const res = await this.http.requestRaw(url, { platform: 'kuwo', headers: { Range: 'bytes=0-0' }, timeoutMs: 3000 });
-      const total = Number(/\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')?.[1]);
-      if (!total) return true;
-      return total >= durationSec * kbps * 125 * 0.4;
+      return Number(/\/(\d+)\s*$/.exec(res.headers.get('content-range') ?? '')?.[1]) || null;
     } catch {
-      return true;
+      return null;
     }
   }
 

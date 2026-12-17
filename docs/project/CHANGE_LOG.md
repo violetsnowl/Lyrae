@@ -6,6 +6,24 @@
 
 ---
 
+## #448 — 2026-12-17 — 各平台音质档位真伪核验：酷我、酷狗改按真实文件标档位；酷狗 Hi-Res 能取到了
+
+- 目标：快照下一步候选第 1 项。用主资料副本逐家核验「音质标签是不是真的」（波点 #429 查出过「无损」实为 320k，酷我 #229 用同一套逐档降级、一直怀疑）。核验交给子代理只读完成，问题与修法由主对话判断后实施。
+- 核验（主资料副本只留五家国内平台、先删 `spotify`；每家 2–3 首、每档取一次地址只读前 64 KB、间隔 3 秒；共取地址 42 次，未触发限流；副本与临时包用完即删）：
+  - 网易云（SVIP）、QQ（VIP + SVIP）、波点（VIP，#430 生效）标签与文件头全部吻合。
+  - **酷我**：取链接口只回 `code / msg / url`，适配器直接拿请求档位当标签；非会员请求 320k / flac 拿到的都是同一个 128k MP3，却标 320k（完整性下限「320 × 0.4 = 128k」恰好放行）。界面因此显示「极高」，切音质还提示「已切到极高」。
+  - **酷狗**：三路取链都按 `bitRate ≥ 900k` 才算无损，816k 的 16 bit FLAC 被标 320k；网关回 `bitRate: 0` 的真 FLAC 标成空串；请求 Hi-Res 两首都整首取不到（四路全回 20010）。
+  - 详表进 `PLATFORM_MATRIX.md`「实测数据 › 音质档位真伪核验」。
+- 改动点：
+  - `src/main/adapters/kuwoAdapter.ts`：新增 `kuwoActualLevel`，按地址扩展名 + `Content-Range` 总字节 ÷ 时长判真实档位（`.flac` 且平均 ≥ 360k 才算无损；MP3 ≥ 250k 算 320k，否则 128k；不足 128k 七成视为试听 / 不完整，降下一档）；标签不高于请求档位；请求 320k 拿到 128k 文件时直接按 128k 返回、不再多取一次。时长或总长未知时退回保守标法（无损只认 `.flac`、MP3 最高 320k）。音质列表仍列三档：拿不到所选档位时播放条走已有的「无法切换…已保持「标准」」提示。
+  - `src/main/adapters/kugouAdapter.ts`：新增 `kugouActualLevel`，三路判档统一（扩展名是无损格式或码率 > 330k 即无损；Hi-Res 档 hash 拿到 24 bit 级码率才标 Hi-Res；MP3 按码率分 320k / 128k；码率缺失按所用 hash 的档位推），网页路不再透传酷狗自己的 `quality` 叫法（如 `sq`）。取链候选改为每个 hash 按自己那一档向网关要（Res → `high`、SQ → `flac`、HQ → `320`、原 hash → `128`；酷狗把 Hi-Res 叫 `high`），Hi-Res 拿不到时自然降到无损；没指定档位时保持旧行为（每个 hash 都要 320）。这也修了别的平台偏好「超清母带」映射成 `hires` 兜底到酷狗时整首取不到的问题。
+  - 回归：`kuwo-regression.mjs` 新增「按真实文件标档位」用例（取自本次实测数字）；`kugou-login-regression.mjs` 新增判档函数、Hi-Res 降档、未指定档位保持旧行为三条，并跟上 `fetchGateway` 新签名。
+  - 文档：`PLATFORM_MATRIX.md`（酷狗 / 酷我取链与音质列表格、实测数据新节、缺口行）、`NOTES.md`（音质标签踩坑、启动期 `Invalid URL` 结论）。
+- 修后实测（同一副本，5 次取链 + 5 次读 64 KB）：酷我 remix 请求 320k → 标 128k、文件 128k MP3；酷狗《单车》《晴天》请求无损 → 标「无损」、16 bit FLAC；请求 Hi-Res → 标「Hi-Res」、24 bit / 44.1 kHz FLAC（以前整首取不到）。
+- 顺带结论：快照里挂着的启动期 `Failed to construct 'URL': Invalid URL (renderer_init:2)` 只在开发版出现（`main.log` 20 次全在 `packaged=false` 启动后，正式版 26 次启动 0 次），位置是 Electron 自带脚本，不修，记进 NOTES。
+- 验证：`pnpm build`、`pnpm qa:backend`（41 套全过，含新增用例：酷我回归 24/24、酷狗回归 28 项）、`pnpm qa`（`check-arch`、`ui-playback-regression`、`sections-regression`、`qa.cjs` 全部通过，控制台错误 0）全绿。
+- 遗留与风险：酷狗 / 酷我会员号下的高档位、网易云真 Hi-Res / 母带、波点 SVIP 能否拿到 FLAC 仍缺样本；《单车》的 Hi-Res 文件（24 bit）只比无损（16 bit）大约 2%，像是 16 bit 内容装进 24 bit 容器；网关没回码率时按所用 hash 档位标 Hi-Res，这种「容器是 24 bit」的情况会照官方档位显示 Hi-Res（与酷狗官方 App 的叫法一致，没有再读文件细查）。
+
 ## #447 — 2026-12-17 — 结项补记反馈 Worker 邮件投递踩坑（#444–#445）并完成全量 QA 复验
 
 - 目标：本窗口结项收尾，将 Cloudflare Email Sending 的两个实测坑沉淀进 `NOTES.md`，并补齐 `#446` 之后的全量构建与回归复验。

@@ -336,4 +336,22 @@ await test('搜歌手：匿名 ft=artist 映射 ID / 歌手名 / 300px 头像（
  assert.match(calls[0].u,/ft=artist/);
  assert.equal(calls[0].o.cookie,'');
 });
+await test('取链按真实文件标档位（#448）：请求 320k 拿到 128k 文件照实标 128k、不重复取；.mp3 不会被标无损；试听大小的 FLAC 降档',async()=>{
+ // 实测：非会员请求 320k / flac 拿到的都是同一个 128k MP3（4,061,540 字节），以前标成 320k
+ const calls=[];
+ const mk=(urlOf,size)=>new KuwoAdapter({requestJson:async u=>{const br=new URL(u).searchParams.get('br');calls.push(br);return {code:200,url:urlOf(br)};},
+  requestRaw:async()=>({ok:true,status:206,headers:new Headers({'content-range':`bytes 0-0/${typeof size==='function'?size():size}`}),text:''})},newStore(LOGGED));
+ const r=await mk(()=> 'https://kw-er.kuwo.cn/sig/ts/resource/x/same.mp3',4061540).fetchSongUrl('206462064',undefined,'320',{durationSec:253});
+ assert.equal(r?.quality,'128');assert.deepEqual(calls,['320kmp3'],'拿到的就是 128k，不再多请求一次 128k');
+ calls.length=0;
+ const r2=await mk(()=> 'https://kw-er.kuwo.cn/sig/ts/resource/x/hq.mp3',9800000).fetchSongUrl('1',undefined,'flac',{durationSec:245});
+ assert.equal(r2?.quality,'320','请求无损拿到 320k MP3 标 320k');
+ calls.length=0;
+ const sizes=[1500000,3900000];
+ const r3=await mk(br=>br==='2000kflac'?'https://kw-er.kuwo.cn/sig/ts/resource/x/p.flac':'https://kw-er.kuwo.cn/sig/ts/resource/x/q.mp3',()=>sizes.shift()).fetchSongUrl('1',undefined,'flac',{durationSec:240});
+ assert.equal(r3?.quality,'128');assert.deepEqual(calls,['2000kflac','320kmp3'],'试听大小的 FLAC 不算整首，降到下一档');
+ assert.equal(api.kuwoActualLevel('https://kw-er.kuwo.cn/x/a.mp3',null,0,'flac'),'320','时长或总长未知时 MP3 最高标 320k');
+ assert.equal(api.kuwoActualLevel('https://kw-er.kuwo.cn/x/a.flac',null,0,'320'),'320','标签不高于请求档位');
+ assert.equal(api.kuwoActualLevel('https://kw-er.kuwo.cn/x/a.mp3',1000000,240,'128'),null,'连 128k 七成都不到是试听');
+});
 console.log(`酷我回归 ${passed}/${passed}`);

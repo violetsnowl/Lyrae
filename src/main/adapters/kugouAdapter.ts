@@ -52,6 +52,27 @@ const ANDROID_APPID = 1005;
 const ANDROID_CLIENTVER = 20489;
 const ANDROID_UA = 'Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi';
 
+/** 各档位 hash 对应网关 `quality` 参数（#448）：酷狗把 Hi-Res 叫 `high`（同 `highbitrate` / `highfilesize`），传 `hires` 网关回 20010。 */
+const KUGOU_GATEWAY_QUALITY: Record<string, string> = { hires: 'high', flac: 'flac', '320': '320', '128': '128' };
+
+/**
+ * 按真实文件给酷狗地址标档位（#448）。以前三路都按 `bitRate ≥ 900k` 才算无损，16 bit FLAC 常见 700–1000k，
+ * 实测 816k 的 FLAC 被标成 320k；网关对部分歌回 `bitRate: 0`，真 FLAC 又被标成空串。
+ * 现在：扩展名是无损格式、或平均码率超过 MP3 上限（> 330k）就算无损——取的是 Hi-Res 那一档 hash 时标 hires，
+ * 否则标 flac；MP3 按码率分 320k / 128k；码率缺失时按取链所用 hash 的档位推（MP3 最高 320k）。
+ */
+export function kugouActualLevel(url: string, bitRate: unknown, hashLevel: string): string {
+  const raw = Number(bitRate) || 0;
+  const kbps = raw > 10000 ? raw / 1000 : raw;
+  let ext = '';
+  try { ext = (/\.([a-z0-9]+)$/i.exec(new URL(url).pathname)?.[1] ?? '').toLowerCase(); } catch { /* 非法地址按未知格式 */ }
+  // 16 bit / 44.1 kHz FLAC 平均 700–1000k，24 bit 起才上 1400k：Hi-Res 那档 hash 拿到的若只是 16 bit，照实标无损
+  if (ext === 'flac' || ext === 'ape' || ext === 'wav' || kbps > 330) return hashLevel === 'hires' && (kbps === 0 || kbps >= 1400) ? 'hires' : 'flac';
+  if (kbps >= 256) return '320';
+  if (kbps > 0) return '128';
+  return hashLevel === '128' ? '128' : hashLevel === '320' || ext === 'mp3' ? '320' : '';
+}
+
 function md5(s: string): string {
   return crypto.createHash('md5').update(s).digest('hex');
 }
@@ -802,9 +823,13 @@ export class KugouAdapter implements PlatformAdapter {
    */
   async fetchSongUrl(hash: string, albumId?: string, quality?: string, extra?: Record<string, unknown>): Promise<SongUrl | null> {
     // 指定档位向下尝试；不同音质的 hash 不能总从最高档开始。
+    // 每个候选 hash 按它自己那一档向网关要（#448）：以前一律传请求档位，请求 Hi-Res 时连无损 / 320k 的 hash
+    // 也带着无效的 `hires` 去要，四路全回 20010——别的平台偏好「超清母带」映射过来时整首取不到。
     const all=[{level:'hires',hash:extra?.resHash},{level:'flac',hash:extra?.sqHash},{level:'320',hash:extra?.hqHash},{level:'128',hash}];
     const at=all.findIndex(x=>x.level===quality);
-    const candidates=[...new Set(all.slice(at<0?0:at).map(x=>String(x.hash || '')).filter(Boolean))];
+    const seenHash=new Set<string>();
+    const candidates=all.slice(at<0?0:at).map(x=>({level:x.level,hash:String(x.hash || '')}))
+      .filter(x=>x.hash && !seenHash.has(x.hash) && !!seenHash.add(x.hash));
 
     const cookie = this.cookies.getHeader('kugou') || '';
     const rec = this.cookies.get('kugou');
@@ -813,7 +838,9 @@ export class KugouAdapter implements PlatformAdapter {
     const mid = this.extractCookieValue(cookie, 'kg_mid') || String(Math.floor(Math.random() * 1e10));
     const dfid = this.extractCookieValue(cookie, 'kg_dfid') || '';
 
-    for (const h of candidates) {
+    for (const { level: hashLevel, hash: h } of candidates) {
+      // 没指定档位（新用户还没存偏好）时保持旧行为：每个 hash 都按 320 要，第一路就能出声，不多走候选
+      const gatewayQuality = at < 0 ? (quality || '320') : KUGOU_GATEWAY_QUALITY[hashLevel] || '320';
       // 检查缓存
       const ck = this.getCacheKey(h);
       const cached = this.urlCache.get(ck);
@@ -823,11 +850,11 @@ export class KugouAdapter implements PlatformAdapter {
 
       // 不让失效的旧 mobile 路由挡住 web/H5；每路都继承父预算。
       const routes: Array<() => Promise<SongUrl | null>> = [
-        () => this.fetchH5(h, albumId, quality, userid, token, mid, dfid, cookie),
+        () => this.fetchH5(h, hashLevel, albumId, gatewayQuality, userid, token, mid, dfid, cookie),
         // 手机路由的 vip 参数按账号真实会员状态传（#387）：以前有 token 就固定报 vip=1，等于冒充会员
-        () => (token ? this.probeVip() : Promise.resolve(null)).then(v => this.fetchMobile(h, albumId, userid, token, !!v?.isVip)),
-        () => this.fetchWeb(h, albumId, mid, dfid, userid, token),
-        () => this.fetchGateway(h, albumId, quality, userid, token, mid, dfid),
+        () => (token ? this.probeVip() : Promise.resolve(null)).then(v => this.fetchMobile(h, hashLevel, albumId, userid, token, !!v?.isVip)),
+        () => this.fetchWeb(h, hashLevel, albumId, mid, dfid, userid, token),
+        () => this.fetchGateway(h, hashLevel, albumId, gatewayQuality, userid, token, mid, dfid),
       ];
       const control=new AbortController();
       try {
@@ -850,7 +877,7 @@ export class KugouAdapter implements PlatformAdapter {
     return { url: '', playable: false, trial: false, error: '酷狗四路取链均失败' };
   }
 
-  private async fetchH5(hash: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string, cookie: string): Promise<SongUrl | null> {
+  private async fetchH5(hash: string, hashLevel: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string, cookie: string): Promise<SongUrl | null> {
     if (!userid || !token) return null;
     const params: Record<string, string> = {
       srcappid: String(H5_SRC_APPID),
@@ -885,15 +912,13 @@ export class KugouAdapter implements PlatformAdapter {
       },
     );
     if (data?.status === 1 && data.url) {
-      const bitrate=Number(data.bitRate || 0);
-      const kbps=bitrate>10000?bitrate/1000:bitrate;
-      const q=kbps>=900?'flac':kbps>=256?'320':kbps>0?'128':'';
-      return { url: data.url.replace(/^http:/, 'https:'), quality: q };
+      const url = data.url.replace(/^http:/, 'https:');
+      return { url, quality: kugouActualLevel(url, data.bitRate, hashLevel) };
     }
     return null;
   }
 
-  private async fetchMobile(hash: string, albumId: string | undefined, userid: string, token: string, isVip: boolean): Promise<SongUrl | null> {
+  private async fetchMobile(hash: string, hashLevel: string, albumId: string | undefined, userid: string, token: string, isVip: boolean): Promise<SongUrl | null> {
     const key = mobileKey(hash);
     const qs = `cmd=playInfo&hash=${encodeURIComponent(hash)}&key=${key}${albumId ? '&album_id=' + encodeURIComponent(albumId) : ''}&pid=1&forceDown=0&vip=${isVip ? '1' : '65530'}${userid ? '&userid=' + userid : ''}${token ? '&token=' + token : ''}`;
     const data = await this.http.requestJson<{
@@ -911,15 +936,13 @@ export class KugouAdapter implements PlatformAdapter {
     // vip=65530 表示 VIP 限制
     if (data?.vip === 65530) return null;
     if (data?.url) {
-      const bitrate=Number(data.bitRate || 0);
-      const kbps=bitrate>10000?bitrate/1000:bitrate;
-      const q=kbps>=900?'flac':kbps>=256?'320':kbps>0?'128':'';
-      return { url: data.url.replace(/^http:/, 'https:'), quality: q };
+      const url = data.url.replace(/^http:/, 'https:');
+      return { url, quality: kugouActualLevel(url, data.bitRate, hashLevel) };
     }
     return null;
   }
 
-  private async fetchWeb(hash: string, albumId: string | undefined, mid: string, dfid: string, userid: string, token: string): Promise<SongUrl | null> {
+  private async fetchWeb(hash: string, hashLevel: string, albumId: string | undefined, mid: string, dfid: string, userid: string, token: string): Promise<SongUrl | null> {
     const params = new URLSearchParams({
       r: 'play/getdata',
       hash,
@@ -939,7 +962,9 @@ export class KugouAdapter implements PlatformAdapter {
     );
     const url = data?.data?.play_url;
     if (url) {
-      return { url: url.replace(/^http:/, 'https:'), quality: data?.data?.quality ?? '' };
+      // 网页路回的 `quality` 是酷狗自己的叫法（如 sq），不透传给界面，统一按真实文件判（#448）
+      const https = url.replace(/^http:/, 'https:');
+      return { url: https, quality: kugouActualLevel(https, data?.data?.bitrate, hashLevel) };
     }
     return null;
   }
@@ -949,7 +974,7 @@ export class KugouAdapter implements PlatformAdapter {
    * （"k=v" 直接拼接、GET 无请求体），请求头带手机端标识和 x-router。
    * 手机端票据才被这个网关认可；网页票据会被拒绝，这一路自然落空，由其余三路补。
    */
-  private async fetchGateway(hash: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string): Promise<SongUrl | null> {
+  private async fetchGateway(hash: string, hashLevel: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string): Promise<SongUrl | null> {
     if (!userid || !token) return null;
     const params = kugouCommonParams({ mid, dfid, userid, token }, {
       area_code: 1, hash,
@@ -976,10 +1001,8 @@ export class KugouAdapter implements PlatformAdapter {
     // 网关的 url 可能是字符串，也可能是候选数组，取第一个非空的。
     const rawUrl = Array.isArray(data?.url) ? data.url.find(Boolean) : data?.url;
     if (data?.status === 1 && rawUrl) {
-      const bitrate=Number(data.bitRate || 0);
-      const kbps=bitrate>10000?bitrate/1000:bitrate;
-      const q=kbps>=900?'flac':kbps>=256?'320':kbps>0?'128':'';
-      return { url: String(rawUrl).replace(/^http:/, 'https:'), quality: q };
+      const url = String(rawUrl).replace(/^http:/, 'https:');
+      return { url, quality: kugouActualLevel(url, data.bitRate, hashLevel) };
     }
     return null;
   }
