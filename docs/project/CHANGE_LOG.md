@@ -6,6 +6,15 @@
 
 ---
 
+## #447 — 2026-12-17 — 结项补记反馈 Worker 邮件投递踩坑（#444–#445）并完成全量 QA 复验
+
+- 目标：本窗口结项收尾，将 Cloudflare Email Sending 的两个实测坑沉淀进 `NOTES.md`，并补齐 `#446` 之后的全量构建与回归复验。
+- 改动点：
+  - `docs/project/NOTES.md`：记录 Cloudflare Email Sending `EmailAddress` 必须带字符串 `name`、以及文本附件需传 `Uint8Array`（传字符串会被二次 Base64 编码）两条踩坑。
+  - `docs/meta/HANDOFF.md`、`docs/meta/CONTEXT_SNAPSHOT.md`（本地仓）：同步全链路验收通过状态、用户拍板决策、删除 `E:\lyrae-backup\` 与日志中观察到的低优先待查项。
+- 验证：
+  - `pnpm build`、`pnpm qa:backend`（41 套全过）、`pnpm qa`（`check-arch`、`ui-playback-regression`、`sections-regression`、`qa.cjs` 含新增反馈页与 `z1Geometry`、`travelStage`，控制台错误 0）全绿。
+
 ## #446 — 2026-12-17 — 精修「反馈问题」页面顶部引导文案与发送成功提示（按用户要求跳过 QA 直交桌面验收）
 
 - 目标：按用户验收反馈去掉发送成功提示里「我会尽快回复」的承诺，并将顶部说明从「我」调整为「我们」、覆盖 bug 与想法建议并润色语序。

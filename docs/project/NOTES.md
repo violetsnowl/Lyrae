@@ -2,6 +2,10 @@
 
 ## 已知坑（遇事优先查这里）
 
+- **Cloudflare Email Sending（`env.EMAIL.send`）投递踩坑（2026-12-17，#444–#445）**：
+  - **`EmailAddress` 对象必须带字符串 `name`**：`infra/feedback-worker/index.js` 传 `to: [{ email: toEmail }]` 时未写 `name`，Cloudflare 运行时报错 `Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'`。传 `{ email, name: 'Lyrae' }`（非空字符串）即可。
+  - **文本附件不要传 Base64 字符串**：Cloudflare Email Sending 会对 `string` 类型的 `attachment.content` 再做一层 Base64 编码；预先编码后收件人下载 `lyrae-main.log` 会变成一整行 Base64 文本（`4oCm4oCm...`）。改为直接传 `new TextEncoder().encode(logText)`（UTF-8 `Uint8Array`），收件人下载即直接可读。
+
 - **顶部搜索与玻璃过渡踩坑（2026-12-13，#439–#440）**：
   - **含玻璃（`backdrop-filter`）子元素的容器不要做 `opacity: 0 → 1` 过渡**：Chromium 合成器中，祖先 `opacity < 1` 会建 Backdrop Filter Root 阻断背景采样；`.edge-top`（顶栏滑落）和 `.gooey-bubble`（展开左侧放大镜泡泡）此前做 `opacity` 淡入，导致滑入/展开途中显得完全通透、到达终点 `opacity` 归 1 那一帧才“啪”地接通模糊与折射（肉眼像突然雾成磨砂）。解法：外层始终保持 `opacity: 1`，收起态靠移出视口外 / `scale: 0` + `visibility: hidden` 收藏；`TopBar` 本地导入球的 `useGlass` 也改为常驻注册（隐藏时不绘制）。
   - **原生自绘壳顶部浮层不可叠在 36px 拖拽顶带上**：原 `y = 8px` 落位有 70% 与 `.wb-drag` 重合，既易在拖拽带边缘丢失点击 / 点不到 `×`，在 macOS 全屏下还会被系统顶部白菜单栏直接盖死；且 `.wb-sensor` 唤起瞬间立刻 `pointer-events: none` 会导致滑出途中鼠标微动掉进 `.wb-drag` 触发 300ms 误收。现行做法：`.edge-top` 用 `top: 0; padding-top: 44px; min-width: 180px; -webkit-app-region: no-drag` 形成视觉全透明的隐形鼠标通道，配合 420ms 滑出保护窗与外部 `pointerdown` / `focusout` 一帧后评估收起（防止点击外部后鼠标不动导致顶栏僵住）。
