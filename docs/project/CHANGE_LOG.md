@@ -6,6 +6,15 @@
 
 ---
 
+## #450 — 2026-12-17 — 发版 CI 的 mac 打包改用 Intel 打包机（arm64 打包机连续两次排不上）
+
+- 目标：推 `v0.9.4` 后 Release #16、#17 两次都在「打包 (mac)」失败：`The job was not acquired by Runner of type hosted even after multiple attempts`，并提示 `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times`。win / linux 两次都打包成功；因 mac 失败，建 Release 与传 R2 没有执行，线上仍是 0.9.3，没有半成品。
+- 原因：GitHub 托管 macOS arm64 打包机容量不足，与本仓库代码无关。内置浏览器里 GitHub 处于未登录状态，无法点「Re-run failed jobs」；第二次是在同一提交上删掉并重推标签触发的。
+- 改动点：`.github/workflows/release.yml` 的 mac 任务 `macos-latest` → `macos-15-intel`（附注释）。可行依据：`package-app.mjs` 的 mac 目标是 `dmg` + `zip` × `arm64` + `x64`，全部由预编译 Electron 拼装；`trimLibrespotForPlatform` 只保留 `darwin-arm64` 预编译；打包过程不运行目标架构的二进制，与宿主机架构无关。
+- 发版：`v0.9.4` 标签移到本提交（Release 未建、R2 未动，移动标签不影响任何已发布内容），重新触发 Release。
+- 验证：纯 CI 配置改动；以本次 Release 运行结果为准（见 #451）。
+- 遗留：GitHub 的 Intel macOS 镜像预计 2027 年下线；arm64 容量恢复后可改回 `macos-latest`。
+
 ## #449 — 2026-12-17 — 发布 0.9.4：软件内反馈问题、顶部搜索重构、漫游歌词几何重写、音质标签照实显示
 
 - 目标：用户确认 #438–#448 全部验收后，要求按老规矩发布 0.9.4（三平台 CI 打包、GitHub Release、R2 与自动更新），并在离开期间自行完成。本版包含 #438–#448。
@@ -18,7 +27,7 @@
   - `ci-guard --check-tag v0.9.4` 通过（prerelease=true）；`release-notes.mjs --version v0.9.4` 摘出中英文说明（中文加粗四条进卡片）。
   - `pnpm build`、`pnpm qa`、`pnpm qa:backend` 全绿（同 #448，本条只改版本号与文档）。
   - 本机 `pnpm package:win`（93 秒）后，对未安装的 `win-unpacked/Lyrae.exe` 跑 `package-smoke.cjs`（用它自建的临时资料目录，不动本机已装版本）：23 项全过，「关于」显示「Lyrae v0.9.4」。第一次传相对路径时读 `app.asar` 的三项失败，改传绝对路径后通过（踩坑记进 NOTES）。
-  - 推 `v0.9.4` 标签后 CI 三平台打包、建 GitHub Release、上传 R2 的结果见 #450。
+  - 推 `v0.9.4` 标签后 CI 三平台打包、建 GitHub Release、上传 R2 的结果见 #450 / #451。
 - 遗留与风险：新 DMG 背景图（#438）与全屏顶部搜索（#439）要在真 M 芯片 Mac 上复核；Intel Mac 仍未真机实测。
 
 ## #448 — 2026-12-17 — 各平台音质档位真伪核验：酷我、酷狗改按真实文件标档位；酷狗 Hi-Res 能取到了

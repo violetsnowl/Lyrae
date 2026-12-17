@@ -79,7 +79,10 @@ jobs:
             os: windows-latest
             pkg_script: package:win
           - name: mac
-            os: macos-latest
+            # 2026-12-17（#450）：macos-latest（arm64）连续两次因 GitHub 容量不足排不上机器（not acquired by Runner），
+            # 改用 Intel 打包机。两个架构的 dmg / zip 都由预编译 Electron 拼出，node-librespot 只保留 darwin-arm64 预编译，
+            # 与宿主机架构无关。Intel 镜像预计 2027 年下线，届时或 arm64 容量恢复后改回 macos-latest。
+            os: macos-15-intel
             pkg_script: package:mac
           - name: linux
             os: ubuntu-latest
