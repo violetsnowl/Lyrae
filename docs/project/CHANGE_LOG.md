@@ -6,6 +6,20 @@
 
 ---
 
+## #451 — 2026-12-17 — 0.9.4 发布上线核对；全文档状态刷新
+
+- 目标：记录 0.9.4 发布结果，按收尾清单把状态文档刷新到最新（用户离开期间自主完成，用户要求做完打包发布为止）。
+- 发布结果（Release #18，标签 `v0.9.4` → `dfd6c52`，约 12 分钟）：
+  - 版本核对、三平台打包（mac 在 `macos-15-intel` 上首次成功）、生成 `latest.json` 与建 GitHub Release、上传 R2 全部成功。
+  - GitHub Release「Lyrae 0.9.4」为预发布，中英文说明从 `CHANGELOG.md` 摘出，17 个附件。
+  - `update.lyrae.top`：`latest.json` / `latest.yml` / `latest-mac.yml` / `latest-linux.yml` 均为 0.9.4；七个安装文件全部 200（exe 153.4 MB、dmg arm64 175.2 MB / x64 179.0 MB、zip 169.2 / 173.1 MB、AppImage 187.2 MB，与 0.9.3 同量级）；0.9.3 的 `.blockmap` 仍在，老客户端可走差量；`latest.json` 对官网跨域放行与 `content-type` 正常。
+  - 桶内现有 0.9.1–0.9.4 四版，约 4 GB / 10 GB 免费额度。
+- 文档：
+  - `docs/project/ARCHITECTURE.md`：音质显示一行补「各适配器的档位标签必须是真实文件的档位」及 #448 的两个判档函数。
+  - `docs/meta/`（本地仓）：`CONTEXT_SNAPSHOT.md` 当前状态刷新到 0.9.4 已发布、下一步候选重排；`HANDOFF.md` 环境速查补「内置浏览器里 GitHub 已是未登录状态」「CI 重跑靠同一提交重推标签」「mac 打包机换 Intel」；`USER_PROFILE.md` 补「核验 → 修复 → 发版可整段托付」。
+- 验证：纯文档；线上核对见上。
+- 遗留：0.9.4 的 mac 包是第一次在 Intel 打包机上出，dmg 背景图（#438）与全屏顶部搜索（#439）要在真 M 芯片 Mac 上复核；开发机正式版仍是 0.9.3，下次打开会自动下载 0.9.4、退出时安装（差量）。
+
 ## #450 — 2026-12-17 — 发版 CI 的 mac 打包改用 Intel 打包机（arm64 打包机连续两次排不上）
 
 - 目标：推 `v0.9.4` 后 Release #16、#17 两次都在「打包 (mac)」失败：`The job was not acquired by Runner of type hosted even after multiple attempts`，并提示 `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times`。win / linux 两次都打包成功；因 mac 失败，建 Release 与传 R2 没有执行，线上仍是 0.9.3，没有半成品。
