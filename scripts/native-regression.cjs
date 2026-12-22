@@ -439,7 +439,7 @@ test('反馈诊断：路径用户名与凭据脱敏、日志尾部截断、白�
       platform: 'win32',
       arch: 'x64',
       osRelease: '10.0.26100',
-      electronVersion: '43.3.0',
+      electronVersion: require('electron/package.json').version,
       packaged: true,
       nativeShell: true,
       ui: { glassTheme: 'liquid', stageMode: 'roam', secretCookie: 'bad' },

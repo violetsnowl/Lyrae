@@ -69,6 +69,7 @@ export function checkStagedApp(stagingDir, expectVersion) {
     /* ignore */
   }
   if (!hasStub) problems.push('unblockmusic-utils 不是禁用桩');
+  if (!fs.existsSync(path.join(stagingDir, 'electron', 'recover.html'))) problems.push('缺少 electron/recover.html（界面崩溃后的静态页）');
   // GPL 要求随包给出许可证正文；第三方声明里抽查几个最容易漏的（打进 bundle 的、原生模块里的、改来的代码）
   const read = (name) => (fs.existsSync(path.join(stagingDir, name)) ? fs.readFileSync(path.join(stagingDir, name), 'utf8') : '');
   if (!/GNU GENERAL PUBLIC LICENSE/.test(read('LICENSE.txt'))) problems.push('缺少 LICENSE.txt（GPL-3.0 正文）');

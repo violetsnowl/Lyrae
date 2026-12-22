@@ -241,7 +241,7 @@ fs.writeFileSync(path.join(staging, 'THIRD-PARTY-NOTICES.txt'), buildNotices(sta
 step('拷运行时文件');
 copyInto('dist'); // 渲染层
 copyInto('dist-main'); // 后端 bundle
-copyInto('electron', (src) => !fs.statSync(src).isFile() || src.endsWith('.cjs')); // 主进程 / preload
+copyInto('electron', (src) => !fs.statSync(src).isFile() || /\.(cjs|html)$/.test(src)); // 主进程 / preload / 界面崩溃后的静态页
 copyInto('src/main/login/qishui-sign-engine'); // 汽水登录运行时按 ../src/main/login/qishui-sign-engine 读
 copyInto('build', (src) => {
   // 只要图标：主进程 path.join(__dirname,'..','build', icon.*) 给窗口设图标，electron-builder 也从这里取

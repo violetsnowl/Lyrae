@@ -15,7 +15,7 @@
 
 ## 2. 技术栈与结构
 
-React 18 + TypeScript + Vite（单文件构建）+ Electron 43 + esbuild（主进程打包）。
+React 18 + TypeScript + Vite（单文件构建）+ Electron 45 + esbuild（主进程打包）。
 
 ```
 music-nebula/

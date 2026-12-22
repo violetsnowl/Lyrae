@@ -619,7 +619,9 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
     fs.writeFileSync(path.join(stubDir, 'package.json'), JSON.stringify({ version: '0.0.0-lyrae-disabled' }));
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'lyrae', version: '0.1.0' }));
     // 没有许可证正文和第三方声明就不让发
-    assert.throws(() => checkStagedApp(staging, '0.1.0'), /缺少 LICENSE\.txt[^]*没有 qrc-decoder/);
+    assert.throws(() => checkStagedApp(staging, '0.1.0'), /缺少 electron\/recover\.html[^]*缺少 LICENSE\.txt[^]*没有 qrc-decoder/);
+    fs.mkdirSync(path.join(staging, 'electron'));
+    fs.writeFileSync(path.join(staging, 'electron', 'recover.html'), 'x');
     fs.copyFileSync(path.join(__dirname, '..', 'LICENSE'), path.join(staging, 'LICENSE.txt'));
     fs.writeFileSync(path.join(staging, 'THIRD-PARTY-NOTICES.txt'), ['react 1', 'qrc-decoder 1', 'kuromoji 1', '@neteasecloudmusicapienhanced/api 1', 'librespot（x）', 'Mineradio（x）'].join('\n'));
     assert.equal(checkStagedApp(staging, '0.1.0').version, '0.1.0');
