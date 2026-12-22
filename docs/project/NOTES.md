@@ -11,6 +11,7 @@
   - 歌单接口没有 `SQFileHash` 这类字段，各音质在 `relate_goods`（`level` 4 / 5 / 6 = 320k / 无损 / Hi-Res）；`privilege` 10 是要付费，同一首各档位可以不同。
   - 曲目只剩标准档 hash 时，用 `/v2/get_res_privilege/lite`（`x-router: media.store.kugou.com`）按 hash 补查各档 hash，约 30ms。改映射只影响新导入的歌，已存的歌单要靠它兜住。
   - 搜索结果的 `Grp` 是同曲其他专辑版本，主条目要付费时里面常有免费的同一录音；只看主条目会误判成整首都要付费。
+  - 四路抢答不能谁先到用谁：手机页那一路（`getSongInfo.php`）不管要哪档都只给 128k，偶尔先到就把无损丢了。这类问题单跑一次看不出来，要重复取同一首。
   - 排查「酷狗总换源」先看 `fail_process`：含 `pkg` / `buy` 就是要会员或购买，不是我们取不到。
 
 - **安装包冒烟要传绝对路径**（2026-12-17，0.9.4 发版）：`node scripts/package-smoke.cjs ../lyrae-build/dist/win-unpacked/Lyrae.exe` 用相对路径时，读 `app.asar` 的三项（kuromoji、解灰闸、node-librespot 加载）会失败——它们由 `package-smoke-asar.cjs` 在另一个工作目录里起的子进程执行，相对路径解析不到。传 `E:/CUFE/vibecoding/lyrae-build/dist/win-unpacked/Lyrae.exe` 即 23 项全过。
@@ -417,13 +418,13 @@
 - [x] Nebula Player 重构（`docs/design/PLAYER_IMPL_PLAN.md` §3）：P2 听音空间、P5 歌词阅读栏已完成（#118–#131），P3 Music Orb 取消，P4 并入星云漫游歌词，P6 / P8 基本完成，P7 氛围暂缓（节奏光列为加分项）。播放模式循环顺序「顺序→随机→单曲」（2026-11-13）。
 - [x] 「液态玻璃」主题：默认主题（`docs/design/NEBULA_UI_SYSTEM.md` §3，磨砂 / 液态为同一模型两组参数），已随材质主题全局化落地并验收。
 - [x] **全局 UI 重构**：真源 `docs/design/NEBULA_UI_SYSTEM.md` v1.0（2026-11-09 冻结），§13 的 P0–P4 全部落地并通过桌面验收。GPT 母稿已归档（`docs/design/archive/`，非真源）。
-- [ ] `README.md` 目前是开发期版本；正式定稿与 CI/CD 流程留到收工阶段。
+- [x] `README.md` 正式版与 CI/CD 发布流程（#400、#401 起）。
 - [x] **平台功能缺口（已完成批，明细见 `PLATFORM_MATRIX.md`）**：
   - 酷我 / 波点 / YouTube Music / Apple Music 九平台收齐（#180–#192）；
   - AMLL / Apple 逐字歌词接入与对齐补全（#195 / #196 / #209 / #214）、汽水车机取链与免授权歌词（#212 / #215 / #216）、酷狗 / 汽水会员识别与酷狗第四路签名修正（#208）、专辑页兜底（#223 / #226）、汽水公开搜索与 Apple 目录搜索（#231 / #232）。
 - [ ] **平台功能缺口（仍未做或待真实账号核验，明细与优先级见 `PLATFORM_MATRIX.md` 与 `CONTEXT_SNAPSHOT.md`）**：
   - QQ 微信登录续期；各家本平台专辑页；
-  - 需会员 / 订阅 / 真实账号核验项（酷狗第四路会员歌、酷我高音质、Spotify / Apple / 汽水搜索等）；
+  - 需会员 / 订阅 / 真实账号核验项（酷狗超级 VIP、酷我高音质、Spotify / Apple / 汽水搜索等）；
   - 可选 / 暂不排：YouTube 本平台音频（可选优化，暂不调研）、Apple Music 本平台出声（DRM 要原生宿主，暂不排）。
 - [x] ~~待用户实测：酷狗扫码登录后能否读到歌单（#164）；Spotify 授权后能否读到歌单（#165）~~ → 酷狗 2026-11-17、Spotify 2026-11-18（#171）用户验收通过。
 
