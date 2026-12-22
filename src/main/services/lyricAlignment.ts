@@ -1,5 +1,5 @@
 import type {Lyric,LyricLine} from '../types';
-import {parseLrc} from '../parsers/lyricParser';
+import {parseLrc,parseTranslation} from '../parsers/lyricParser';
 import {lrcAt,timedLines,toYrc,type TimedLine} from '../parsers/timedLyrics';
 import {identityText} from './recordingMatch';
 // 正文行：去掉「短标签 + 冒号」的署名行（作词: / 制作人: / 音乐设计/监制: / Lyrics by： …），两平台写法各异，不算正文。
@@ -473,7 +473,7 @@ export function enrichAligned(base:Lyric,other0:Lyric,vocals=true):Lyric {
     return {...next,provenance:[...(base.provenance || []),{...from,kind:'enrichment',anchors:Math.max(merged?.pairs ?? 0,layers?.pairs ?? 0),gain:gainOf(next)}]};
   }
   const offset=alignment.offsetMs,lines=base.lines.map(l=>({...l}));
-  const translations=parseLrc(other.translationRaw || other.tlyric || '');
+  const translations=parseTranslation(other.translationRaw || other.tlyric || '');
   for(const t of translations){
     const row=lines.filter(l=>l.text && Math.abs(l.timeMs-t.timeMs-offset)<=250).sort((a,b)=>Math.abs(a.timeMs-t.timeMs-offset)-Math.abs(b.timeMs-t.timeMs-offset))[0];
     if(row && !row.translation?.trim())row.translation=t.text;

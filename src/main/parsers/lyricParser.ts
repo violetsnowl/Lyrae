@@ -36,13 +36,18 @@ export function parseLrc(raw: string): LyricLine[] {
   return out.sort((a, b) => a.timeMs - b.timeMs);
 }
 
+/** 解析译文 LRC。平台用「//」占位表示这一行没有译文（QQ 最多，酷我、酷狗、波点也有），占位不能当成译文显示，也不能算作已有译文。 */
+export function parseTranslation(raw: string): LyricLine[] {
+  return parseLrc(raw).filter((l) => !/^[/／\s]+$/.test(l.text));
+}
+
 /**
  * 双语歌词对齐：把原文 `lrc` 与翻译 `tlyric` 按 timeMs 归并。
  * 同一时间轴：翻译挂到原文的 translation 字段；翻译独有时间轴：补空原文。
  */
 export function mergeLyric(lrc: string, tlyric: string): LyricLine[] {
   const primary = parseLrc(lrc);
-  const secondary = parseLrc(tlyric);
+  const secondary = parseTranslation(tlyric);
   const map = new Map<number, LyricLine>();
   for (const line of primary) map.set(line.timeMs, { ...line });
   for (const line of secondary) {

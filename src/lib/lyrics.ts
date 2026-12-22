@@ -159,7 +159,7 @@ export function mergeWordLyrics(lines: LyricLineUI[], rawYrc: string): LyricLine
   const norm = (s: string): string =>
     s
       .toLowerCase()
-      .replace(/[\s，。！？、,.!?'"·\-—–()（）]/g, '');
+      .replace(/[\s\p{P}]/gu, '');
   const joinWords = (words: LyricWordUI[]): string => {
     // 有原文空格信息时按它拼（「stronger.」这类带标点的英文词以前会被当成非拉丁、空格全丢）
     if (words.some((w) => w.space !== undefined)) return words.map((w) => w.text + (w.space ? ' ' : '')).join('').trim();

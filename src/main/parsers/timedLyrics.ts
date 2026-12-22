@@ -39,6 +39,7 @@ export function timedLines(raw:string,format:'yrc'|'qrc'|'krc'='yrc'):TimedLine[
   for(const line of text.split(/\r?\n/)){
     const m=line.match(/^\s*\[(\d+),(\d+)\](.*)$/);if(!m)continue;
     const timeMs=+m[1]!,duration=+m[2]!,words:TimedLine['words']=[];
+    let head='';
     const pattern=format==='krc'?/<(\d+),(\d+),\d+>([^<]*)/g:format==='qrc'?/([^()]+)\((\d+),(\d+)\)/g:/\((\d+),(\d+)(?:,\d+)?\)([^()]*)/g;
     for(const part of m[3]!.matchAll(pattern)){
       const word=format==='qrc'?part[1]!:part[3]!;
@@ -49,10 +50,17 @@ export function timedLines(raw:string,format:'yrc'|'qrc'|'krc'='yrc'):TimedLine[
         if(word && words.length && !/\s$/.test(words[words.length-1]!.text))words[words.length-1]!.text+=word;
         continue;
       }
+      // 标点、偶尔还有正字，平台给的时长就是 0（酷狗的「, 」「'」「(」，日文里的「洋」）：并进前一个词，行首的并进后一个词。
+      // 丢掉的话英文会粘成一串（「devilput」），中日文会缺字。
+      if(span===0){
+        if(words.length)words[words.length-1]!.text+=word;else head+=word;
+        continue;
+      }
       if(span>0 && startMs>=timeMs-100 && startMs+span<=timeMs+duration+300){
         const lead=word.match(/^\s+/)?.[0];
         if(lead && words.length && !/\s$/.test(words[words.length-1]!.text))words[words.length-1]!.text+=lead;
-        words.push({text:lead?word.slice(lead.length):word,startMs,duration:span});
+        words.push({text:head.trimStart()+(lead?word.slice(lead.length):word),startMs,duration:span});
+        head='';
       }
     }
     if(words.length){

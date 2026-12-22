@@ -30,6 +30,23 @@ await test('KRC 解码、相对时间和内嵌翻译',()=>{
  const encoded=Buffer.concat([Buffer.from('krc1'),z]).toString('base64'),l=b.fromTimed(b.decodeKrc(encoded),'krc');
  assert.equal(b.timedLines(l.yrc)[0].words[1].startMs,1300);assert.equal(l.lines[0].translation,'test');assert.equal(b.decodeKrc('bad'),'');
 });
+await test('时长为 0 的标点和字不丢：英文不粘连，中日文不缺字',()=>{
+ const krc='[1000,2000]<0,300,0>devil<300,0,0>, <300,300,0>put<600,0,0> \'<600,400,0>em \n[4000,2000]<0,0,0>「<0,500,0>太平<500,0,0>洋<500,500,0>の<1000,0,0>」';
+ const l=b.fromTimed(krc,'krc');
+ assert.deepEqual(l.lines.map(x=>x.text),["devil, put 'em",'「太平洋の」']);
+ const shown=ui.mergeWordLyrics(l.lines,l.yrc);
+ assert.equal(shown[0].words.map(w=>w.text+(w.space?' ':'')).join(''),"devil, put 'em");assert.equal(shown[1].words.map(w=>w.text).join(''),'「太平洋の」');
+ assert.equal(b.timedLines('[0,900](0,300,0)Hey(300,0,0), (300,600,0)you')[0].text,'Hey, you');
+});
+await test('译文占位「//」不显示、不算已有译文，别的平台可以补上',()=>{
+ const l=b.mergeLyric('[00:01.000]第一句\n[00:05.000]第二句\n[00:09.000]第三句','[00:01.000]//\n[00:05.000]译文 A//B\n[00:09.000] // ');
+ assert.deepEqual(l.map(x=>x.translation),[undefined,'译文 A//B',undefined]);
+ assert.equal(b.lyricCoverage({raw:'',lines:l}).translatedLines,1);
+ assert.equal(b.mergeLyric('[00:01.000]第一句','[00:20.000]//').length,1,'占位也不能多出一个空行');
+ const rows=[1000,5000,9000,13000].map((timeMs,i)=>({timeMs,text:'测试正文第'+i+'行'}));
+ const helper={raw:'',lines:rows.map(x=>({...x})),translationRaw:rows.map((x,i)=>b.lrcAt(x.timeMs,i===1?'//':'译'+i)).join('\n'),identity:{platform:'qq',sourceId:'q'}};
+ assert.deepEqual(b.enrichAligned({raw:'',lines:rows},helper).lines.map(x=>x.translation),['译0',undefined,'译2','译3']);
+});
 const base={raw:'',lines:[1000,10000,20000,30000].map((timeMs,i)=>({timeMs,text:'测试行'+i}))};
 const other={raw:'',lines:base.lines.map(l=>({...l,timeMs:l.timeMs+400})),translationRaw:base.lines.map(l=>b.lrcAt(l.timeMs+400,'译文')).join('\n'),yrc:base.lines.map(l=>`[${l.timeMs+400},1000](${l.timeMs+400},1000,0)${l.text}`).join('\n'),identity:{platform:'kugou',sourceId:'x'}};
 await test('跨源稳定偏移按正文锚点对齐，补齐单句翻译',()=>{
@@ -282,8 +299,8 @@ await test('英文空格补齐保持原始长音时长',()=>{
 });
 await test('相近时间但不同正文不能挂接逐字',()=>{const r=ui.mergeWordLyrics([{timeMs:1000,text:'甲'}],'[1000,1000](1000,1000,0)乙');assert.equal(r[0].words,undefined)});
 await test('只有逐字时仍能显示原始正文',()=>{const r=ui.mergeWordLyrics([],'[1000,1000](1000,1000,0)甲');assert.equal(r[0].text,'甲')});
-await test('旧版自动歌词缓存失效，v8 不完整六小时与完整三十天',async()=>{
- for(const schema of [2,3,4,5,6,7]){fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({schema,entries:{'qq:x':{at:Date.now(),lyric:base}}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);}
+await test('旧版自动歌词缓存失效，v9 不完整六小时与完整三十天',async()=>{
+ for(const schema of [2,3,4,5,6,7,8]){fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({schema,entries:{'qq:x':{at:Date.now(),lyric:base}}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);}
  fs.writeFileSync(path.join(temp,'lyric-cache.json'),JSON.stringify({'qq:x':{at:Date.now(),lyric:base}}));assert.equal(new b.LyricCache(temp).get('qq','x'),null);
  const cache=new b.LyricCache(temp);cache.set('qq','x',{...base,incomplete:true});cache.set('qq','full',{...base,incomplete:false});await cache.flush();
  const fresh=new b.LyricCache(temp);assert.ok(fresh.get('qq','x'));const now=Date.now;Date.now=()=>now()+7*3600000;
