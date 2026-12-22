@@ -232,6 +232,25 @@ test('星流歌单视图、合并步进与跨流无缝恢复（#370）',async p=
  assert.equal(p.resumePlaylistFromFlow(true),true);
  assert.equal(p.el.currentTime,42);
 });
+test('从队列移除、插播到下一首都不改动传进来的曲库数组',async p=>{
+ const library=[0,1,2,3,4].map(i=>({...track(i,`file:///${i}.wav`),source:'local'})),before=[...library];
+ p.playSong(library[0],library);p.removeUpcoming(2);
+ assert.deepEqual(library,before,'移除只影响队列，曲库一首不少');
+ assert.deepEqual(p.getQueueSnapshot().upcoming.map(t=>t.id),[1,3,4]);
+ p.insertNext({...track(1000005,'file:///net.wav'),source:'local'});
+ assert.deepEqual(library,before,'搜索结果插到下一首不能混进曲库');
+ p.next();assert.equal(p.state.song.id,1000005);p.next();assert.equal(p.state.song.id,1);p.next();
+ assert.equal(p.state.song.id,3,'跳过移除的那首');
+ p.playSong(library[3],library);assert.equal(p.state.song.id,3,'之后按曲库点歌仍是点的那首');
+});
+test('换歌单后移除队列里的歌不改动新曲库；插播时记住的续播位置是曲库下标',async p=>{
+ const library=[0,1,2,3,4].map(i=>({...track(i,`file:///${i}.wav`),source:'local'})),before=[...library];
+ p.adoptQueue(library);p.removeUpcoming(0);p.removeUpcoming(1);assert.deepEqual(library,before);
+ p.next();p.next();assert.equal(p.state.song.id,3);
+ p.playTransient({...track(-1,'file:///t.wav'),source:'local'});
+ assert.equal(p.getResumeIndex(),3,'移除过两首后，队列下标是 1，曲库下标是 3');
+ p.next();assert.equal(p.state.song.id,4);
+});
 let failed=0;
 for (const c of cases) { const p=make(); try { await c.run(p); console.log(`通过 ${c.name}`); } catch(e) { failed++; console.log(`失败 ${c.name}: ${e.message}`); } finally { p.stop(); } }
 audioPlayer.stop();

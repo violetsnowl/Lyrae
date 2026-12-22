@@ -78,7 +78,8 @@ class AudioPlayer {
   private listeners = new Set<Listener>();
   /** 下一首音源解析好时的通知（歌词预取用，#198）。 */
   private upcomingListeners = new Set<(track: Track) => void>();
-  private queue: Track[] = [];
+  /** 播放队列。曲库、歌单会把自己的数组直接传进来共用，所以这里只能整份换新，不能原地增删（会改坏曲库）。 */
+  private queue: readonly Track[] = [];
   private flowNavigation: ((step: -1 | 1, automatic?: boolean) => void) | null = null;
   /** 当前播放顺序（queue 下标序列）：顺序模式为恒等序，随机模式为 Fisher-Yates 洗牌序。 */
   private order: number[] = [];
@@ -103,7 +104,7 @@ class AudioPlayer {
   private sourceTimes = new WeakMap<Track, SourceTiming & { url:string }>();
   private warm: { key:string; control:AbortController; track?:Track; el?:HTMLAudioElement } | null = null;
   /** 临时单曲（网络搜索点播）备份：播放结束后自动接回原队列。 */
-  private transientBackup: { queue: Track[]; order: number[]; pos: number } | null = null;
+  private transientBackup: { queue: readonly Track[]; order: number[]; pos: number } | null = null;
 
   /**
    * 音源失败重试器（由 App 注入）：
@@ -509,11 +510,12 @@ class AudioPlayer {
 
   /**
    * 会话记忆用：当前歌不在歌单里时，播完它之后歌单从哪首接着放。
-   * 返回「已经播到的那首」的队列下标（-1 = 从第一首开始）；当前歌就在歌单里时返回 null。
+   * 返回「已经播到的那首」的曲目 id，也就是曲库下标（-1 = 从第一首开始）；当前歌就在歌单里时返回 null。
+   * 不能返回队列下标：从队列里移除过歌之后，两者就对不上了。
    */
   getResumeIndex(): number | null {
     const b = this.transientBackup;
-    if (b) return b.pos >= 0 && b.pos < b.order.length ? b.order[b.pos]! : -1;
+    if (b) return b.pos >= 0 && b.pos < b.order.length ? b.queue[b.order[b.pos]!]?.id ?? -1 : -1;
     if (this.pos < 0) return -1;
     return null;
   }
@@ -560,7 +562,7 @@ class AudioPlayer {
     let idx = this.queue.findIndex((t) => t.id === track.id);
     if (idx < 0) {
       idx = this.queue.length;
-      this.queue.push(track);
+      this.queue = [...this.queue, track];
     }
     const existingAt = this.order.indexOf(idx);
     // 正在播放的就是它：不需要插队（以前会把当前项挪走，队列快照里的「当前」错位）
@@ -607,7 +609,7 @@ class AudioPlayer {
     const at = this.order.indexOf(qIdx);
     if (at <= this.pos) return;
     this.order.splice(at, 1);
-    this.queue.splice(qIdx, 1);
+    this.queue = this.queue.filter((_, i) => i !== qIdx);
     // 队列删除导致下标前移：统一重映射 order 与 viaNext 段
     this.order = this.order.map((i) => (i > qIdx ? i - 1 : i));
     const remapped = new Set<number>();
