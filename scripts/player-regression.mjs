@@ -162,9 +162,39 @@ test('取链途中再次点同一首不会接纳前一次迟到结果',async p=>
  p.playSong(track(1),[track(1)]);await tick();p.playSong(track(1),[track(1)]);await tick();
  second.resolve({...resolved(track(1)),audio:'https://audio.test/new.mp3'});await tick();first.resolve({...resolved(track(1)),audio:'https://audio.test/old.mp3'});await tick();assert.match(p.el.src,/new\.mp3/);
 });
-test('试听片段结束明确停止且不伪装完整播放',async p=>{
+const trialOf=(id,end)=>({...track(id,`https://audio.test/trial${id}.mp3`),trial:true,...(end?{trialEndTime:end}:{})});
+test('试听片段放完接着放下一首：片段文件放完、整首里只让听一段，两种都算',async p=>{
+ const songs=[trialOf(1),trialOf(2,30000),track(3,'https://audio.test/3.mp3')];
+ p.playSong(songs[0],songs);await tick();p.el.finish();await tick();
+ assert.equal(p.state.song.id,2);assert.equal(p.state.playing,true);assert.equal(p.state.error,null);
+ p.el.currentTime=31;p.el.dispatchEvent(new Event('timeupdate'));await tick();
+ assert.equal(p.state.song.id,3);assert.equal(p.state.playing,true);assert.equal(p.getState().playIntent,true);assert.equal(p.state.failed,false);
+});
+test('星流里试听放完只切一次：先判定到头、随后 ended 又来，不能多跳一首',async p=>{
+ const t=trialOf(1,30000),steps=[];p.playSong(t,[t]);p.setFlowNavigation((step,auto)=>steps.push([step,auto]));await tick();
+ p.el.currentTime=30;p.el.dispatchEvent(new Event('timeupdate'));p.el.finish();p.el.dispatchEvent(new Event('timeupdate'));
+ assert.deepEqual(steps,[[1,true]]);
+ await p.el.play();p.el.finish();assert.equal(steps.length,2,'重新出声后再放完，要照常往下');
+});
+test('单曲循环时试听片段照样循环，不跳走',async p=>{
+ const songs=[trialOf(1,30000),track(2,'https://audio.test/2.mp3')];p.playSong(songs[0],songs);p.setMode('repeat-one');await tick();
+ for(let i=0;i<3;i++){p.el.currentTime=31;p.el.dispatchEvent(new Event('timeupdate'));await tick();assert.equal(p.state.song.id,1);assert.equal(p.state.playing,true);assert.equal(p.el.currentTime,0);}
+ p.setMode('sequential');
+});
+test('搜索点播的歌只有试听：放完接回原来的队列',async p=>{
+ const songs=[track(1,'https://audio.test/1.mp3'),track(2,'https://audio.test/2.mp3')];p.playSong(songs[0],songs);await tick();
+ p.playTransient(trialOf(9,30000));await tick();assert.equal(p.state.song.id,9);
+ p.el.currentTime=31;p.el.dispatchEvent(new Event('timeupdate'));await tick();assert.equal(p.state.song.id,2);assert.equal(p.state.playing,true);
+});
+test('整首里只让听一段时，按这一段的末尾预取下一首',async p=>{
+ const songs=[trialOf(1,60000),track(2)];let calls=0;p.emptyResolver=async t=>{calls++;return resolved(t)};p.playSong(songs[0],songs);await tick();
+ p.el.currentTime=5;p.el.dispatchEvent(new Event('timeupdate'));assert.equal(calls,0);
+ p.el.currentTime=20;p.el.dispatchEvent(new Event('timeupdate'));assert.equal(calls,1);
+});
+test('只有一首且是试听：放完停下说明原因，再点播放从头听',async p=>{
  const t={...track(1,'https://audio.test/trial.mp3'),trial:true,trialEndTime:30000};p.playSong(t,[t]);p.el.currentTime=31;p.el.dispatchEvent(new Event('timeupdate'));
  assert.equal(p.state.playing,false);assert.equal(p.el.paused,true);assert.match(p.state.error,/试听/);assert.equal(p.state.song.id,1);
+ assert.equal(p.getState().playIntent,false);p.toggle();await tick();assert.equal(p.state.playing,true);assert.equal(p.state.error,null);assert.ok(p.el.currentTime<1);
 });
 test('原曲时长较长但实际音频仅 30 秒时自动识别为试听，超范围拖动给出提示不假跳',async p=>{
  const t={...track(1,'https://audio.test/short-clip.mp3'),source:'spotify',duration:240};
@@ -172,9 +202,9 @@ test('原曲时长较长但实际音频仅 30 秒时自动识别为试听，超�
  p.el.duration=30;p.el.dispatchEvent(new Event('loadedmetadata'));
  assert.equal(p.state.song.trial,true,'实测 30s 远短于 240s 原曲应自动标为试听');
  p.el.readyState=1;p.el.duration=240;p.el.seekable={length:1,start:()=>0,end:()=>30};
- p.state.duration=240;
+ p.state.duration=240;p.el.currentTime=12;
  p.seek(120);
- assert.ok(p.el.currentTime<=30,'超出可播试听区间的拖动应钳制在可播末尾内');
+ assert.equal(p.el.currentTime,12,'超出试听区间的拖动留在原处：挪到末尾会立刻放完、跳到下一首');
  assert.match(p.state.error,/试听/);
 });
 test('主平台登录原因能到达现有错误栏而不丢失失败出口',async p=>{

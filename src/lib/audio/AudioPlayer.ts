@@ -101,7 +101,8 @@ class AudioPlayer {
   private retriedSongId: number | null = null;
   /** 上一次断流重取时的播放位置：放过这一段之后再断，算新的一次，可以再重取。 */
   private retriedAt = 0;
-  private trialEndedId: number | null = null;
+  /** 已经按「放完」处理过的代次：试听片段到头可能先由 timeupdate 判定、随后 ended 又来一次，只认第一次。重新出声就清掉。 */
+  private finishedGeneration = -1;
   private stallTimer: number | null = null;
   private generation = 0;
   private request: AbortController | null = null;
@@ -219,7 +220,8 @@ class AudioPlayer {
   private prefetch(): void {
     const next=this.upcoming(), key=next && this.identity(next);
     if (this.warm && this.warm.key!==key) this.discardWarm();
-    if (!next || this.warm || !this.state.playing || this.state.duration-this.state.currentTime>45) return;
+    const trialEnd=this.state.song?.trialEndTime, end=trialEnd ? Math.min(this.state.duration,trialEnd/1000) : this.state.duration;
+    if (!next || this.warm || !this.state.playing || end-this.state.currentTime>45) return;
     const warm={key:key!,control:new AbortController()} as NonNullable<AudioPlayer['warm']>;
     this.warm=warm;
     const resolver=this.emptyResolver ?? this.retryResolver;
@@ -286,7 +288,6 @@ class AudioPlayer {
     }
     this.failStreak = 0;
     this.retriedSongId = null;
-    this.trialEndedId = null;
     this.consecutiveSkips = 0;
     this.orderVersion++;
     this.loadAtOrder(this.pos);
@@ -309,7 +310,6 @@ class AudioPlayer {
     this.failStreak = 0;
     this.consecutiveSkips = 0;
     this.retriedSongId = null;
-    this.trialEndedId = null;
     this.loadAtOrder(0);
   }
 
@@ -731,7 +731,7 @@ class AudioPlayer {
     const d = this.state.duration;
     if (!(d > 0)) return;
     if (!Number.isFinite(time)) return;
-    let at = Math.min(d, Math.max(0, time));
+    const at = Math.min(d, Math.max(0, time));
     if (this.state.song && this.expired(this.state.song)) {
       const play = this.wantsPlay;
       this.loadTrack(this.state.song, at, true, play);
@@ -753,8 +753,10 @@ class AudioPlayer {
             if (this.state.song && !this.state.song.trial) {
               this.state.song = { ...this.state.song, trial: true };
             }
-            at = Math.max(0, Math.min(at, maxSeek));
+            // 留在原处：挪到片段末尾等于立刻放完，会直接跳到下一首
             this.state.error = '试听片段仅支持前段播放，暂无法拖动到后续位置';
+            this.emit();
+            return;
           }
         }
       }
@@ -953,7 +955,6 @@ class AudioPlayer {
     this.wantsPlay = play;
     this.pendingSeek = at;
     this.retriedSongId = null;
-    this.trialEndedId = null;
     this.state.song = track;
     this.state.currentTime = at;
     this.state.duration = track.duration ?? 0;
@@ -1030,7 +1031,7 @@ class AudioPlayer {
     this.state.currentTime = this.el.currentTime || 0;
     const song = this.state.song;
     if (song?.trialEndTime && this.wantsPlay && this.state.currentTime * 1000 >= song.trialEndTime) {
-      this.endTrial();
+      this.finish();
       return;
     }
     if (Date.now() - this.posSavedAt > 2000) this.savePosition();
@@ -1072,6 +1073,7 @@ class AudioPlayer {
     this.state.loading = false;
     this.state.failed = false;
     this.state.playing = true;
+    this.finishedGeneration = -1;
     this.failStreak = 0;
     this.consecutiveSkips = 0;
     this.state.error = null;
@@ -1095,31 +1097,40 @@ class AudioPlayer {
     this.emit();
   };
 
-  private endTrial(): void {
-    if (this.trialEndedId === this.state.song?.id) return;
-    this.trialEndedId = this.state.song?.id ?? null;
-    this.wantsPlay = false;
-    this.clearStallTimer();
-    this.el.pause();
-    this.state.playing = false;
-    this.state.loading = false;
-    this.state.error = '试听片段已结束（完整播放需更高会员权益或登录）';
-    this.emit();
-  }
-
   private onEnded = (): void => {
     if (!this.activeSource || !this.wantsPlay || !this.el.ended) return;
-    if (this.state.song?.trial) { this.endTrial(); return; }
+    this.finish();
+  };
+
+  /** 一首放完，试听片段放到头也算：星流切下一首，单曲循环重放，其余按队列往下。 */
+  private finish(): void {
+    if (this.finishedGeneration === this.generation) return;
+    this.finishedGeneration = this.generation;
+    const loop = this.mode === 'repeat-one' && !this.transientBackup && this.pos >= 0;
     this.state.playing = false;
+    if (this.state.song?.trial) {
+      this.el.pause();
+      // 没有别的歌可接：停下说明原因，不让同一小段来回放；再点播放从头听这一段
+      if (!loop && !this.flowNavigation && !this.transientBackup && this.queue.length <= 1) {
+        this.wantsPlay = false;
+        this.clearStallTimer();
+        this.el.currentTime = 0;
+        this.state.currentTime = 0;
+        this.state.loading = false;
+        this.state.error = '试听片段已结束（完整播放需更高会员权益或登录）';
+        this.emit();
+        return;
+      }
+    }
     this.emit();
     if (this.flowNavigation) { this.flowNavigation(1, true); return; }
-    if (this.mode === 'repeat-one' && !this.transientBackup && this.pos >= 0) {
+    if (loop) {
       if (this.state.song && !this.expired(this.state.song)) { this.el.currentTime=0;this.playCurrent(this.generation); }
       else if (this.state.song) this.loadTrack(this.state.song);
       return;
     }
     this.next();
-  };
+  }
 
   private onVolume = (): void => {
     this.state.volume = this.el.volume;

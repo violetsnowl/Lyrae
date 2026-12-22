@@ -71,7 +71,7 @@ export function playbackGuideOf(
   if (error) {
     if (lapsedPlatformOf(error, song.source)) return null;
     if (!canOpenAccounts || loggedDirectCount >= 2) return null;
-    if (/试听/.test(error)) {
+    if (/试听片段已结束/.test(error)) {
       return {
         text: loggedDirectCount === 0
           ? '试听已结束 · 登录常用国内平台可听完整曲库 ›'
