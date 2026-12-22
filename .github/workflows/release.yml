@@ -24,13 +24,13 @@ jobs:
       prerelease: ${{ steps.ver.outputs.prerelease }}
       override_version: ${{ steps.ver.outputs.override_version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 11
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: 'pnpm'
@@ -89,19 +89,19 @@ jobs:
             pkg_script: package:linux
     # runner 上下文不能用在 job 级 env 里（会让整个工作流文件无效），所以改到用到它的步骤上
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
         with:
           version: 11
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
           cache: 'pnpm'
 
       - name: 缓存 Electron 与 electron-builder 下载
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ${{ runner.temp }}/lyrae-cache
           key: lyrae-electron-${{ runner.os }}-${{ hashFiles('package.json', 'build/app-deps/package-lock.json') }}
@@ -134,7 +134,7 @@ jobs:
           node scripts/ci-guard.mjs --collect-assets --platform "${{ matrix.name }}" --version "${{ needs.preflight.outputs.version }}" --dist "${{ runner.temp }}/lyrae-dist" --out "${{ runner.temp }}/release-assets"
 
       - name: 上传构建产物（Actions artifact）
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: lyrae-${{ matrix.name }}
           path: ${{ runner.temp }}/release-assets/*
@@ -152,20 +152,21 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      # 这个任务拿得到签名私钥：不装任何依赖，只跑仓库自己的脚本
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '24'
 
       - name: 下载三平台安装包资产
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: lyrae-*
           merge-multiple: true
           path: ${{ runner.temp }}/all-assets
 
-      - name: 生成 latest.json 与最终资产齐备校验
+      - name: 生成 latest.json
         shell: bash
         run: |
           node scripts/make-latest-json.mjs \
@@ -174,6 +175,18 @@ jobs:
             --dir "${{ runner.temp }}/all-assets" \
             --out "${{ runner.temp }}/all-assets/latest.json" \
             --notes "Lyrae ${{ github.ref_name }}，完整更新说明见发布页。"
+
+      # 软件只装清单签名对得上的更新（electron/updateSignature.cjs）。内置公钥还空着时这一步会直接跳过。
+      - name: 给更新清单签名
+        env:
+          LYRAE_UPDATE_KEY: ${{ secrets.LYRAE_UPDATE_KEY }}
+        shell: bash
+        run: node scripts/update-sign.mjs sign --dir "${{ runner.temp }}/all-assets"
+
+      - name: 最终资产齐备与签名校验
+        shell: bash
+        run: |
+          node scripts/update-sign.mjs verify --dir "${{ runner.temp }}/all-assets"
           node scripts/ci-guard.mjs --check-release-assets --version "${{ needs.preflight.outputs.version }}" --dir "${{ runner.temp }}/all-assets"
 
       - name: 从 CHANGELOG.md 摘出本版发布说明

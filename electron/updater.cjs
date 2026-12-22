@@ -6,6 +6,8 @@
 // 这里的 DEFAULT_FEED 只给 Mac 用（Mac 不加载 electron-updater，读不到 app-update.yml），回归脚本会核对两处一致。
 'use strict';
 
+const { UPDATE_PUBLIC_KEYS, verifyUpdateInfo } = require('./updateSignature.cjs');
+
 const DEFAULT_FEED = 'https://update.lyrae.top';
 /** 应用 ready 后第一次检查的延迟（不拖慢启动）、之后的间隔。 */
 const FIRST_CHECK_DELAY_MS = 15 * 1000;
@@ -109,6 +111,7 @@ const newState = (status) => ({ status, version: null, percent: 0, checkedAt: nu
  * @param {string[]} [deps.argv]
  * @param {() => object} [deps.loadUpdater] 返回 electron-updater 的 autoUpdater；只在非 Mac 的检查里才调用
  * @param {typeof fetch} [deps.fetchFn]
+ * @param {string[]} [deps.publicKeys] 验更新清单签名用的公钥；空数组表示不验
  */
 function createUpdater(deps) {
   const {
@@ -120,6 +123,7 @@ function createUpdater(deps) {
     argv = process.argv,
     loadUpdater = () => require('electron-updater').autoUpdater,
     fetchFn = (...a) => fetch(...a),
+    publicKeys = UPDATE_PUBLIC_KEYS,
     now = Date.now,
     watchdogMs = WATCHDOG_MS,
     fetchTimeoutMs = FETCH_TIMEOUT_MS,
@@ -160,7 +164,7 @@ function createUpdater(deps) {
   function ensureAutoUpdater() {
     if (au) return au;
     au = loadUpdater();
-    au.autoDownload = true; // 找到新版就下
+    au.autoDownload = !publicKeys.length; // 找到新版就下；内置了公钥时先验清单签名，验过再自己发起下载
     au.autoInstallOnAppQuit = true; // 下好以后用户正常退出时静默装上，下次打开就是新版
     au.disableWebInstaller = true;
     au.logger = {
@@ -169,9 +173,15 @@ function createUpdater(deps) {
       error: (m) => warn(`electron-updater：${m}`),
       debug: () => {},
     };
-    // 不写 publisherName 时 electron-updater 不做签名校验（NsisUpdater.verifySignature 直接返回 null）
+    // 安装包没有 Windows 代码签名，electron-updater 自带的签名校验用不上（不写 publisherName 就跳过），靠清单签名把关
     if (feedOverride) au.setFeedURL({ provider: 'generic', url: feedOverride });
-    au.on('update-available', (i) => setState({ status: 'downloading', version: String(i && i.version), percent: 0 }));
+    au.on('update-available', (i) => {
+      const problem = publicKeys.length ? verifyUpdateInfo(i, publicKeys) : null;
+      if (problem) return fail(new Error(`${problem}，不下载`));
+      setState({ status: 'downloading', version: String(i && i.version), percent: 0 });
+      // 下载失败会另外触发 error 事件，这里只接住 Promise
+      if (publicKeys.length) Promise.resolve(au.downloadUpdate()).catch(() => {});
+    });
     au.on('update-not-available', () => setState({ status: 'latest', version: null, percent: 0, checkedAt: now() }));
     au.on('download-progress', (p) => {
       if (state.status !== 'downloading') return;

@@ -625,14 +625,14 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
     assert.equal(checkStagedApp(staging, '0.1.0').version, '0.1.0');
 
     // Mac dmg 无背景图时不设 background，有 build/dmg-background.png 时自动带上
-    const cfgWithoutBg = createBuilderConfig({ electronVersion: '43.3.0', outputDir: staging, stagingDir: staging });
+    const cfgWithoutBg = createBuilderConfig({ electronVersion: '0.0.0', outputDir: staging, stagingDir: staging });
     assert.equal('background' in cfgWithoutBg.dmg, false);
     assert.equal(cfgWithoutBg.dmg.contents.length, 2);
     assert.equal(cfgWithoutBg.dmg.contents[1].path, '/Applications');
 
     fs.mkdirSync(path.join(staging, 'build'), { recursive: true });
     fs.writeFileSync(path.join(staging, 'build', 'dmg-background.png'), 'png');
-    const cfgWithBg = createBuilderConfig({ electronVersion: '43.3.0', outputDir: staging, stagingDir: staging });
+    const cfgWithBg = createBuilderConfig({ electronVersion: '0.0.0', outputDir: staging, stagingDir: staging });
     assert.equal(cfgWithBg.dmg.background, 'build/dmg-background.png');
 
     // 白名单内的 Spotify 原生插件放行；其他任意 .node / .exe / .dll 仍拦截
@@ -690,6 +690,68 @@ test('第三方声明：安装包里的依赖和打进 bundle 的依赖都有条
     assert.throws(() => buildNotices(staging), /mystery@1\.0\.0/);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
+  }
+});
+
+// ---------- 更新清单签名 ----------
+test('更新清单签名：签对了才下载；没签名、换版本、换安装包、别人的钥匙一律拒绝，内置公钥为空时行为不变', async () => {
+  const { generateKeys, readManifest, signManifest, verifyManifests, SIGNED_MANIFESTS } = await import('./update-sign.mjs');
+  const yaml = require('node:module').createRequire(fs.realpathSync(require.resolve('electron-updater')))('js-yaml');
+  const mine = generateKeys();
+  const other = generateKeys();
+  fs.mkdirSync(tmpBaseDir(), { recursive: true });
+  const dir = fs.mkdtempSync(path.join(tmpBaseDir(), 'sign-'));
+  try {
+    const sha = (s) => require('node:crypto').createHash('sha512').update(s).digest('base64');
+    fs.writeFileSync(path.join(dir, 'Lyrae-Setup-0.9.1.exe'), '安装包');
+    // 与 electron-builder 写出的 latest.yml 同一个样子
+    const plain = `version: 0.9.1\nfiles:\n  - url: Lyrae-Setup-0.9.1.exe\n    sha512: ${sha('安装包')}\n    size: 9\npath: Lyrae-Setup-0.9.1.exe\nsha512: ${sha('安装包')}\nreleaseDate: '2026-12-22T00:00:00.000Z'\n`;
+    const signed = signManifest(plain, { privatePem: mine.privatePem, dir });
+    assert.ok(signed.startsWith(plain), '原来的字段一个不动，旧版软件照常能读');
+    assert.equal(signManifest(signed, { privatePem: mine.privatePem, dir }), signed, '重签不会多出一行');
+    const { version, files, lyraeSignature } = yaml.load(signed);
+    assert.deepEqual(readManifest(signed), { version, files: files.map(({ url, sha512 }) => ({ url, sha512 })), lyraeSignature }, '和软件读到的一样');
+    assert.throws(() => readManifest(plain.replace('url: Lyrae-Setup-0.9.1.exe', "url: 'Lyrae Setup.exe'")), /没法签/);
+    assert.throws(() => signManifest(plain.replaceAll(sha('安装包'), sha('别的')), { privatePem: mine.privatePem, dir }), /对不上/);
+
+    const run = async (text, publicKeys) => {
+      const info = yaml.load(text);
+      const au = fakeAutoUpdater(async (a) => {
+        a.emit('update-available', info);
+        if (a.autoDownload) a.downloadUpdate();
+        return { isUpdateAvailable: true, updateInfo: info };
+      });
+      au.downloads = 0;
+      au.downloadUpdate = async () => {
+        au.downloads++;
+        au.emit('update-downloaded', info);
+      };
+      const { u, warns } = harness({ au, publicKeys });
+      const s = await u.check();
+      return { status: s.status, downloads: au.downloads, warn: warns.join('') };
+    };
+    assert.deepEqual(await run(signed, [mine.publicB64]), { status: 'ready', downloads: 1, warn: '' });
+    assert.equal((await run(signed, [other.publicB64, mine.publicB64])).status, 'ready', '换钥匙期间两把都认');
+    for (const [text, keys, why] of [
+      [plain, [mine.publicB64], /没有签名/],
+      [signed, [other.publicB64], /签名不对/],
+      [signed.replace('version: 0.9.1', 'version: 0.9.2'), [mine.publicB64], /签名不对/],
+      [signed.replaceAll(sha('安装包'), sha('被换掉的安装包')), [mine.publicB64], /签名不对/],
+      [signed.replace('url: Lyrae', 'url: https://evil.example/Lyrae'), [mine.publicB64], /签名不对/],
+      [signed.replace(/files:[^]*?size: 9\n/, ''), [mine.publicB64], /不完整/],
+    ]) {
+      const r = await run(text, keys);
+      assert.deepEqual([r.status, r.downloads], ['error', 0], String(why));
+      assert.match(r.warn, why);
+    }
+    assert.deepEqual(await run(plain, []), { status: 'ready', downloads: 1, warn: '' });
+
+    for (const name of SIGNED_MANIFESTS) fs.writeFileSync(path.join(dir, name), signed);
+    verifyManifests(dir, [mine.publicB64]);
+    fs.writeFileSync(path.join(dir, SIGNED_MANIFESTS[1]), plain);
+    assert.throws(() => verifyManifests(dir, [mine.publicB64]), /latest-linux\.yml：更新清单没有签名/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
   }
 });
 
