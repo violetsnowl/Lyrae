@@ -1,0 +1,10 @@
+/* 界面出错的兜底页：标题区和按钮沿用空状态页（empty-nebula.css），底色是同一套中性环境光的静态版 */
+.error-screen {
+  position: fixed;
+  inset: 0;
+  color: var(--fg);
+  background:
+    radial-gradient(60% 55% at 28% 24%, rgb(58 66 84 / 0.55), transparent 70%),
+    radial-gradient(55% 50% at 76% 70%, rgb(70 64 62 / 0.45), transparent 72%),
+    rgb(9 10 13);
+}

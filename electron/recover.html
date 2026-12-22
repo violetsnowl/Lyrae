@@ -1,0 +1,46 @@
+<!doctype html>
+<!-- 界面进程一分钟内连续崩溃两次后显示的页面（main.cjs 的 render-process-gone）：不依赖打包出来的界面代码，窗口按钮也自己画。
+     样子和 src/components/ErrorGuard.tsx 的兜底页一致。 -->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Lyrae</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; overflow: hidden; display: grid; place-items: center; text-align: center; color: rgba(255,255,255,.95);
+    font: 15px/1.8 'Segoe UI Variable Text', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif; -webkit-font-smoothing: antialiased; user-select: none;
+    background: radial-gradient(60% 55% at 28% 24%, rgb(58 66 84 / .55), transparent 70%), radial-gradient(55% 50% at 76% 70%, rgb(70 64 62 / .45), transparent 72%), rgb(9 10 13); }
+  .drag { position: fixed; inset: 4px 0 auto; height: 32px; -webkit-app-region: drag; }
+  .win { position: fixed; top: 0; right: 0; display: flex; -webkit-app-region: no-drag; }
+  .win button { width: 46px; height: 36px; padding: 0; border: 0; background: none; color: inherit; opacity: .45; cursor: pointer; }
+  .win button:hover { opacity: 1; }
+  .win .close:hover { background: rgba(200,50,68,.92); border-radius: 0 8px 0 10px; }
+  h1 { margin: 0; font: 600 48px/1.25 'Noto Serif SC', 'Songti SC', 'STSong', 'SimSun', serif; letter-spacing: .06em; }
+  p { margin: 18px auto 0; max-width: 520px; color: rgba(255,255,255,.66); }
+  .go { margin-top: 34px; height: 42px; padding: 0 20px; border: 0; border-radius: 12px; background: rgba(255,255,255,.92); color: #0b0c10; font: inherit; font-size: 14px; font-weight: 500; line-height: 1; cursor: pointer; }
+  .go:hover { background: #fff; }
+  button:focus-visible { outline: 2px solid rgba(255,255,255,.55); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div class="drag"></div>
+<div class="win" id="win" hidden>
+  <button type="button" aria-label="最小化" data-do="windowMinimize"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><path d="M1.5 5h7"/></svg></button>
+  <button type="button" aria-label="最大化" data-do="windowToggleMaximize"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.25"><rect x="1.5" y="1.5" width="7" height="7" rx="1"/></svg></button>
+  <button type="button" aria-label="关闭" class="close" data-do="windowClose"><svg width="10" height="10" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"><path d="M1.8 1.8l6.4 6.4M8.2 1.8l-6.4 6.4"/></svg></button>
+</div>
+<main>
+  <h1>界面连续停了两次</h1>
+  <p>已经自动重新打开过一次，还是没撑住，所以先停在这里。你的歌单和登录都还在，可以再试一次；如果又停，彻底退出 Lyrae 再打开。</p>
+  <button type="button" class="go" id="go">重新打开界面</button>
+</main>
+<script>
+  const api = window.nebulaAPI;
+  document.getElementById('win').hidden = !api?.nativeShell || api.platform === 'darwin';
+  for (const b of document.querySelectorAll('[data-do]')) b.onclick = () => api?.[b.dataset.do]?.();
+  // 开发版从本地服务器打开界面，地址由主进程带过来；正式版回到打包的页面
+  document.getElementById('go').onclick = () => { location.href = new URLSearchParams(location.search).get('home') || '../dist/index.html'; };
+</script>
+</body>
+</html>

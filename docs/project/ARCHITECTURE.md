@@ -215,6 +215,7 @@ flowchart TD
 - `resolveSong(track,quality,{requestId,forceRefresh})` 与 `cancelResolve(requestId)`：请求标识只在发起它的 webContents 内生效，销毁窗口会取消；旧调用方式仍可用。
 - AudioPlayer 临近结束预取下一首，不预播放；新媒体接管前解除旧元素监听，始终只有当前媒体出声。
 - `AudioPlayerState.playIntent` 从内部播放意图直接生成；按钮使用它，进度和可听状态仍使用playing。终止型PlaybackResolutionError保留现有错误栏，停止自动跳歌。
+- 界面出错的兜底（`components/ErrorGuard.tsx`）：最外层在 `main.tsx`，出错显示整屏说明；每个舞台、面板、弹窗在 `App.tsx` / `OverlayStack.tsx` 里各包一层，出错先收起、`onError` 关掉对应开关并提示，`resetKey` 变了再试。新加一块独立界面时也要包一层。界面进程一分钟内崩两次，主进程改显示 `electron/recover.html`。
 - 音频代理（`main/audioProxy.ts`）只认带本次启动随机钥匙的地址 `/api/audio/<32 位十六进制>?url=…`，其余一律 404。界面拿到的播放地址已带好；要自己拼地址调试，从 `urlFor` 取。
 - 一首放完统一走 `finish`，试听片段放到头也算：接着放下一首；只有队列里没有别的歌时才停下说明。同一代次只处理一次，因为 `timeupdate` 和 `ended` 会先后报到头，而星流切歌是累加步数的。
 - 断网（#456 起）：取不到音源时由 `services/connectivity.ts` 确认是不是断网，是就回 `OFFLINE`。播放器停在当前这首、保住位置、按加载中处理（`waitForNetwork`），联网事件或定时重试后接着放；最多等 10 分钟。只有「在线但这首没有」才跳歌。

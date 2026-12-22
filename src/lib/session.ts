@@ -65,6 +65,15 @@ export function readStartupSessionOnce(): SavedSession | null {
   return cachedSession;
 }
 
+/** 丢掉存下的歌单与当前歌：界面反复出错时，用户在兜底页上选「清空当前歌单再打开」。 */
+export function clearSavedSession(): void {
+  try {
+    localStorage.removeItem(SESSION_KEY);
+  } catch {
+    /* ignore */
+  }
+}
+
 /** 给 App / usePlaylist 读取已解析并校验好的轻量启动元数据，避免重复 parse。 */
 export function getStartupSessionMeta(): StartupSessionMeta {
   if (cachedMeta) return cachedMeta;

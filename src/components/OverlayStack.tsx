@@ -6,6 +6,7 @@ import type { DesktopTrack, DesktopWallpaperItem, DesktopWallpaperSetResult } fr
 import type { ContextMenuState, InfoModalState } from '../hooks/overlays/useOverlays';
 import { hasDesktopAPI } from '../lib/playlist/ipcClient';
 import { trackShareLink } from '../lib/shareLink';
+import { ErrorGuard } from './ErrorGuard';
 import { ListenSpace } from './listen/ListenSpace';
 import { WallpaperPicker } from './WallpaperPicker';
 import { InfoModals, type InfoPaneState } from './InfoModals';
@@ -41,6 +42,8 @@ interface OverlayStackProps {
   onViewArtist: (track: Track) => void;
   onViewAlbum: (track: Track) => void;
   onCopyLink: (track: Track) => void;
+  /** 某一层出错被收起时提示用户。 */
+  onSectionError: (message: string) => void;
 }
 
 /** 菜单离视口边缘的最小留白。 */
@@ -151,35 +154,46 @@ export const OverlayStack = memo(function OverlayStack({
   onViewArtist,
   onViewAlbum,
   onCopyLink,
+  onSectionError,
 }: OverlayStackProps) {
+  const failed = (name: string, close: () => void) => () => {
+    close();
+    onSectionError(`${name}出错了，已先收起`);
+  };
   return (
     <>
       {/* 听音空间（§9.9）：常驻挂载，自己管理进入 / 收起的封面飞行，收起落地后才卸下内容 */}
-      <ListenSpace
-        open={nowPlayingOpen}
-        onClose={onCloseNowPlaying}
-        lines={lines}
-        loading={lyricLoading}
-        pane={listenPane}
-        onPaneBack={onListenPaneBack}
-        onOpenSongDetail={onOpenSongDetail}
-        onOpenLyricVersions={onOpenLyricVersions}
-        lyricInfo={lyricInfo}
-        onOpenArtistByName={onOpenArtistByName}
-        onOpenArtist={onOpenArtist}
-        onOpenAlbum={onOpenAlbum}
-        onOpenComments={onOpenComments}
-        onPlayArtistTrack={onPlayArtistTrack}
-      />
-      {wallpaperOpen && <WallpaperPicker onClose={onCloseWallpaper} onApply={onApplyWallpaper} />}
-      <InfoModals
-        modal={infoModal}
-        onClose={onCloseInfo}
-        onOpenComments={onOpenComments}
-        onOpenArtist={onOpenArtist}
-        onOpenAlbum={onOpenAlbum}
-        onPlayArtistTrack={onPlayArtistTrack}
-      />
+      <ErrorGuard name="听音空间" resetKey={nowPlayingOpen} onError={failed('听音空间', onCloseNowPlaying)}>
+        <ListenSpace
+          open={nowPlayingOpen}
+          onClose={onCloseNowPlaying}
+          lines={lines}
+          loading={lyricLoading}
+          pane={listenPane}
+          onPaneBack={onListenPaneBack}
+          onOpenSongDetail={onOpenSongDetail}
+          onOpenLyricVersions={onOpenLyricVersions}
+          lyricInfo={lyricInfo}
+          onOpenArtistByName={onOpenArtistByName}
+          onOpenArtist={onOpenArtist}
+          onOpenAlbum={onOpenAlbum}
+          onOpenComments={onOpenComments}
+          onPlayArtistTrack={onPlayArtistTrack}
+        />
+      </ErrorGuard>
+      <ErrorGuard name="壁纸库" resetKey={wallpaperOpen} onError={failed('壁纸库', onCloseWallpaper)}>
+        {wallpaperOpen && <WallpaperPicker onClose={onCloseWallpaper} onApply={onApplyWallpaper} />}
+      </ErrorGuard>
+      <ErrorGuard name="歌曲信息" resetKey={infoModal} onError={failed('这个页面', onCloseInfo)}>
+        <InfoModals
+          modal={infoModal}
+          onClose={onCloseInfo}
+          onOpenComments={onOpenComments}
+          onOpenArtist={onOpenArtist}
+          onOpenAlbum={onOpenAlbum}
+          onPlayArtistTrack={onPlayArtistTrack}
+        />
+      </ErrorGuard>
       {modeToast && <div className="mode-toast">{modeToast}</div>}
       {contextMenu && (
         <>

@@ -693,7 +693,7 @@ function createWindow() {
     console.warn(`[导航] 拦截主窗口离开应用页面：${describeUrl(event.url)}`);
   });
 
-  // 渲染进程崩溃：记日志并自动重载一次；60 秒内第二次就不再重载，免得循环崩溃
+  // 渲染进程崩溃：记日志并自动重载一次；60 秒内第二次就不再重载，免得循环崩溃，改显示一张不依赖界面代码的静态页
   const crashGuard = createCrashGuard();
   win.webContents.on('render-process-gone', (_event, details) => {
     const decision = crashGuard.decide(details.reason);
@@ -701,6 +701,9 @@ function createWindow() {
     console.error(`[渲染进程] 异常退出 reason=${details.reason} exitCode=${details.exitCode}`);
     if (decision === 'give-up') {
       console.error('[渲染进程] 60 秒内再次崩溃，不再自动重载');
+      const recover = path.join(__dirname, 'recover.html');
+      // 静态页自己也崩了就停手
+      if (!win.isDestroyed() && !win.webContents.getURL().includes('/recover.html')) void win.loadFile(recover, { query: { home: DEV_URL || '' } }).catch(() => {});
       return;
     }
     console.warn('[渲染进程] 自动重载一次');

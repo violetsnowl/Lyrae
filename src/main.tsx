@@ -1,6 +1,7 @@
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App';
+import { ErrorGuard, ErrorScreen } from './components/ErrorGuard';
 import { TrayMenuApp } from './components/TrayMenuApp';
 import { PlaybackProvider } from './hooks/playback/PlaybackContext';
 import './styles.css';
@@ -27,9 +28,11 @@ if (isTrayMenu) {
 
   ReactDOM.createRoot(document.getElementById('root')!).render(
     <React.StrictMode>
-      <PlaybackProvider>
-        <App />
-      </PlaybackProvider>
+      <ErrorGuard name="整个界面" fallback={(error, stack) => <ErrorScreen error={error} stack={stack} />}>
+        <PlaybackProvider>
+          <App />
+        </PlaybackProvider>
+      </ErrorGuard>
     </React.StrictMode>,
   );
 }

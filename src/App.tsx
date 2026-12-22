@@ -26,6 +26,7 @@ import type { BackgroundSetting } from './lib/backgrounds';
 import { generateTracks, isDemoNebulaEnabled } from './lib/catalog';
 import type { Track } from './lib/catalog';
 import { EmptyNebula, useEmptyPhase } from './components/EmptyNebula';
+import { ErrorGuard } from './components/ErrorGuard';
 import { Foyer } from './components/foyer/Foyer';
 import { Onboarding, type ObCommand, type ObFinishNext } from './components/onboarding/Onboarding';
 import { FirstTimeHints } from './components/onboarding/FirstTimeHints';
@@ -724,6 +725,13 @@ export default function App() {
     [songs, handleSearchPick, handleSearchAll, handleSearchQueryChange, handlePlayNetworkSong, openArtistFromChip],
   );
 
+  const songKey = playerState.song ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}` : 'none';
+  /** 某一块出错被收起时：把它的开关关掉，并告诉用户。 */
+  const sectionFailed = (name: string, close?: () => void) => {
+    close?.();
+    setModeToast(`${name}出错了，已先收起`);
+  };
+
   return (
     <InterfaceSettingsProvider value={interfaceSettingsValue}>
       <VisualAtmosphereProvider value={atmosphereValue}>
@@ -742,53 +750,57 @@ export default function App() {
         <FlowAtmosphere cover={flowCover} palette={showFoyer ? foyerPalette : undefined}
           revealWallpaper={!!flow.view && bgSetting.type !== 'cover'} paused={!showFoyer && !flowPlaying} />
       </div>}
-      {flow.view && <RecommendationStage view={flow.view}
-        accounts={accounts}
-        currentPlaylist={playlist.currentPlaylist}
-        hasPlaylist={songs.length > 0}
-        lyricLines={lyricLines}
-        songKey={playerState.song ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}` : 'none'}
-        hideLyrics={uiHideLyrics}
-        playing={flowPlaying} sharedAtmosphere={foyerEnabled}
-        hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
-        selectChannel={flow.selectChannel} close={flow.leave} move={flow.move} />}
+      <ErrorGuard name="星流" resetKey={flow.view} onError={() => sectionFailed('星流', flow.leave)}>
+        {flow.view && <RecommendationStage view={flow.view}
+          accounts={accounts}
+          currentPlaylist={playlist.currentPlaylist}
+          hasPlaylist={songs.length > 0}
+          lyricLines={lyricLines}
+          songKey={songKey}
+          hideLyrics={uiHideLyrics}
+          playing={flowPlaying} sharedAtmosphere={foyerEnabled}
+          hidden={nowPlayingOpen} blocked={listenBlocked} failed={playerState.failed}
+          selectChannel={flow.selectChannel} close={flow.leave} move={flow.move} />}
+      </ErrorGuard>
 
-      {lyricStagesOn && (
-        <LyricsLayer
-          lines={lyricLines}
-          frameBus={frameBusRef.current}
-          lsOpen={nowPlayingOpen}
-          songKey={
-            playerState.song
-              ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}`
-              : 'none'
-          }
-          songTitle={playerState.song?.title}
-          songArtist={playerState.song?.artist}
-        />
-      )}
+      <ErrorGuard name="漫游歌词" resetKey={songKey} onError={() => sectionFailed('漫游歌词')}>
+        {lyricStagesOn && (
+          <LyricsLayer
+            lines={lyricLines}
+            frameBus={frameBusRef.current}
+            lsOpen={nowPlayingOpen}
+            songKey={songKey}
+            songTitle={playerState.song?.title}
+            songArtist={playerState.song?.artist}
+          />
+        )}
+      </ErrorGuard>
       {/* 版面（样张 M）：舞台实验室选「版面」时，聆听中取代漫游歌词 */}
-      {lyricStagesOn && (
-        <LyricPage
-          lines={lyricLines}
-          loading={lyricLoading}
-          songKey={playerState.song ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}` : 'none'}
-          lsOpen={nowPlayingOpen}
-          title={playerState.song?.title ?? ''}
-        />
-      )}
+      <ErrorGuard name="版面歌词" resetKey={songKey} onError={() => sectionFailed('版面歌词')}>
+        {lyricStagesOn && (
+          <LyricPage
+            lines={lyricLines}
+            loading={lyricLoading}
+            songKey={songKey}
+            lsOpen={nowPlayingOpen}
+            title={playerState.song?.title ?? ''}
+          />
+        )}
+      </ErrorGuard>
       {/* 穿行（初版）：舞台实验室选「穿行」时，聆听中取代星云与漫游歌词 */}
-      {lyricStagesOn && (
-        <TravelStage
-          lines={lyricLines}
-          loading={lyricLoading}
-          songKey={playerState.song ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}` : 'none'}
-          lsOpen={nowPlayingOpen}
-          song={playerState.song ?? null}
-          cards={effectiveCards}
-          onNotice={overlays.setModeToast}
-        />
-      )}
+      <ErrorGuard name="穿行" resetKey={songKey} onError={() => sectionFailed('穿行')}>
+        {lyricStagesOn && (
+          <TravelStage
+            lines={lyricLines}
+            loading={lyricLoading}
+            songKey={songKey}
+            lsOpen={nowPlayingOpen}
+            song={playerState.song ?? null}
+            cards={effectiveCards}
+            onNotice={overlays.setModeToast}
+          />
+        )}
+      </ErrorGuard>
 
       <StageCanvas
         stageRef={stageRef}
@@ -841,86 +853,90 @@ export default function App() {
         />
       )}
 
-      <AccountDock
-        visible={edge.right}
-        selectedPlatform={drawerPlatform}
-        loginNonce={loginNonce}
-        accountListNonce={accountListNonce}
-        closeNonce={dockClose.right}
-        onReplayOnboarding={onboarding.enabled ? replayOnboarding : undefined}
-        platforms={platforms}
-        accounts={accounts}
-        bgSetting={bgSetting}
-        coverMode={bgCoverMode}
-        lyricSettings={lyricSettings}
-        uiHideCards={uiHideCards}
-        uiHideLyrics={uiHideLyrics}
-        onEnter={enterRight}
-        onLeave={leaveRight}
-        onSelectPlatform={setDrawerPlatform}
-        onRefreshAccount={refreshAccount}
-        onSelectBg={handleSelectBg}
-        onFile={handleBgFile}
-        onCoverMode={handleCoverMode}
-        onFontSize={handleLyricFontSize}
-        onLayerMode={handleLayerMode}
-        onCurrentScale={handleCurrentScale}
-        onLyricLayout={handleLyricLayout}
-        onLyricColorSource={handleLyricColorSource}
-        onCustomColor={handleCustomColor}
-        onLyricBold={handleLyricBold}
-        onListenSettings={handleListenSettings}
-        onToggleHideCards={toggleHideCards}
-        onToggleHideLyrics={toggleHideLyrics}
-        onOpenWallpapers={openWallpapers}
-        glassTheme={glassTheme}
-        onGlassTheme={setGlassTheme}
-        perfPriority={perfPriority}
-        onPerfPriority={setPerfPriority}
-        perfAutoLevel={perfAutoLevel}
-        near={near.right}
-        coverUrl={playerState.song?.cover ?? ''}
-        lyricLines={lyricLines}
-        onPinChange={pinRight}
-        onToast={setModeToast}
-      />
+      <ErrorGuard name="右侧面板" resetKey={edge.right} onError={() => sectionFailed('右侧面板')}>
+        <AccountDock
+          visible={edge.right}
+          selectedPlatform={drawerPlatform}
+          loginNonce={loginNonce}
+          accountListNonce={accountListNonce}
+          closeNonce={dockClose.right}
+          onReplayOnboarding={onboarding.enabled ? replayOnboarding : undefined}
+          platforms={platforms}
+          accounts={accounts}
+          bgSetting={bgSetting}
+          coverMode={bgCoverMode}
+          lyricSettings={lyricSettings}
+          uiHideCards={uiHideCards}
+          uiHideLyrics={uiHideLyrics}
+          onEnter={enterRight}
+          onLeave={leaveRight}
+          onSelectPlatform={setDrawerPlatform}
+          onRefreshAccount={refreshAccount}
+          onSelectBg={handleSelectBg}
+          onFile={handleBgFile}
+          onCoverMode={handleCoverMode}
+          onFontSize={handleLyricFontSize}
+          onLayerMode={handleLayerMode}
+          onCurrentScale={handleCurrentScale}
+          onLyricLayout={handleLyricLayout}
+          onLyricColorSource={handleLyricColorSource}
+          onCustomColor={handleCustomColor}
+          onLyricBold={handleLyricBold}
+          onListenSettings={handleListenSettings}
+          onToggleHideCards={toggleHideCards}
+          onToggleHideLyrics={toggleHideLyrics}
+          onOpenWallpapers={openWallpapers}
+          glassTheme={glassTheme}
+          onGlassTheme={setGlassTheme}
+          perfPriority={perfPriority}
+          onPerfPriority={setPerfPriority}
+          perfAutoLevel={perfAutoLevel}
+          near={near.right}
+          coverUrl={playerState.song?.cover ?? ''}
+          lyricLines={lyricLines}
+          onPinChange={pinRight}
+          onToast={setModeToast}
+        />
+      </ErrorGuard>
 
-      <PlaylistDock
-        visible={edge.left}
-        accounts={accounts}
-        importStatus={importer.importStatus}
-        importMessage={importer.importMessage}
-        onEnter={enterLeft}
-        onLeave={leaveLeft}
-        onImportPlaylist={importer.importPlaylistId}
-        onImportUrl={importer.importUrl}
-        onGoLogin={handleGoLogin}
-        onRefreshAll={handleRefreshAll}
-        songs={songs}
-        currentPlaylist={playlist.currentPlaylist}
-        onPlaySongFromList={playSongFromList}
-        onPlayPlaylist={playPlaylistFromStart}
-        onSongContextMenu={openContextMenu}
-        onOpenLocal={importer.openLocal}
-        near={near.left}
-        onPinChange={pinLeft}
-        openRequest={playlistDockRequest}
-        closeNonce={dockClose.left}
-        mergedPlaylists={merged.mergedPlaylists}
-        mergeBusy={merged.mergeBusy}
-        mergeError={merged.mergeError}
-        mergeNotice={merged.mergeNotice}
-        onImportMerged={importer.importMergedPlaylist}
-        onCreateMerged={handleCreateMerged}
-        onRefreshMerged={handleRefreshMerged}
-        onDeleteMerged={merged.deleteMerged}
-        onClearCurrentPlaylist={handleClearCurrentPlaylist}
-        onClearMergeFeedback={merged.clearMergeFeedback}
-        recommendationEnabled={recommendation.enabled}
-        onOpenRecommendation={recommendation.enabled ? openRecommendation : undefined}
-        inFlow={!!flow.view}
-        onToggleFlow={recommendation.enabled ? toggleFlow : undefined}
-      />
+      <ErrorGuard name="左侧面板" resetKey={edge.left} onError={() => sectionFailed('左侧面板')}>
+        <PlaylistDock
+          visible={edge.left}
+          accounts={accounts}
+          importStatus={importer.importStatus}
+          importMessage={importer.importMessage}
+          onEnter={enterLeft}
+          onLeave={leaveLeft}
+          onImportPlaylist={importer.importPlaylistId}
+          onImportUrl={importer.importUrl}
+          onGoLogin={handleGoLogin}
+          onRefreshAll={handleRefreshAll}
+          songs={songs}
+          currentPlaylist={playlist.currentPlaylist}
+          onPlaySongFromList={playSongFromList}
+          onPlayPlaylist={playPlaylistFromStart}
+          onSongContextMenu={openContextMenu}
+          onOpenLocal={importer.openLocal}
+          near={near.left}
+          onPinChange={pinLeft}
+          openRequest={playlistDockRequest}
+          closeNonce={dockClose.left}
+          mergedPlaylists={merged.mergedPlaylists}
+          mergeBusy={merged.mergeBusy}
+          mergeError={merged.mergeError}
+          mergeNotice={merged.mergeNotice}
+          onImportMerged={importer.importMergedPlaylist}
+          onCreateMerged={handleCreateMerged}
+          onRefreshMerged={handleRefreshMerged}
+          onDeleteMerged={merged.deleteMerged}
+          onClearCurrentPlaylist={handleClearCurrentPlaylist}
+          onClearMergeFeedback={merged.clearMergeFeedback}
+          recommendationEnabled={recommendation.enabled}
+          onOpenRecommendation={recommendation.enabled ? openRecommendation : undefined}
+          inFlow={!!flow.view}
+          onToggleFlow={recommendation.enabled ? toggleFlow : undefined}
+        />
+      </ErrorGuard>
 
       <button ref={centerRef} className="center-btn glass-g2" onClick={handleReset} aria-label="回到中心" data-tip="回到中心">
         {/* 准星（审查第 18 条），统一图标集 */}
@@ -940,25 +956,27 @@ export default function App() {
       <LyricSourceProbe info={lyricDebugInfo} />
       <SpaceLabPanel songCount={songs.length} />
 
-      <PlayerSurface variant="compact">
-        <BottomPlayer
-          qualities={playerState.qualities}
-          quality={playerState.quality || preferredQuality()}
-          mode={playerState.mode}
-          onSelectQuality={handleQualitySelect}
-          onLoadSources={loadPlaybackSources}
-          onSelectSource={handleSelectSource}
-          onCycleMode={cycleModeWithToast}
-          onOpenNowPlaying={openNowPlaying}
-          onOpenComments={openCommentsModal}
-          onOpenSongDetail={openSongDetailModal}
-          onOpenArtist={openArtistByName}
-          onRelogin={handleGoLogin}
-          loggedDirectCount={loggedDirectCount}
-          spotifyBlocked={spotifyBlocked}
-          onOpenAccounts={handleEmptyLogin}
-        />
-      </PlayerSurface>
+      <ErrorGuard name="播放条" resetKey={songKey} onError={() => sectionFailed('播放条')}>
+        <PlayerSurface variant="compact">
+          <BottomPlayer
+            qualities={playerState.qualities}
+            quality={playerState.quality || preferredQuality()}
+            mode={playerState.mode}
+            onSelectQuality={handleQualitySelect}
+            onLoadSources={loadPlaybackSources}
+            onSelectSource={handleSelectSource}
+            onCycleMode={cycleModeWithToast}
+            onOpenNowPlaying={openNowPlaying}
+            onOpenComments={openCommentsModal}
+            onOpenSongDetail={openSongDetailModal}
+            onOpenArtist={openArtistByName}
+            onRelogin={handleGoLogin}
+            loggedDirectCount={loggedDirectCount}
+            spotifyBlocked={spotifyBlocked}
+            onOpenAccounts={handleEmptyLogin}
+          />
+        </PlayerSurface>
+      </ErrorGuard>
 
       <OverlayStack
         nowPlayingOpen={nowPlayingOpen}
@@ -988,26 +1006,33 @@ export default function App() {
         onViewArtist={viewTrackArtist}
         onViewAlbum={viewTrackAlbum}
         onCopyLink={copyTrackLink}
+        onSectionError={setModeToast}
       />
-      {obRun > 0 && (
-        <Onboarding
-          appRef={appRef}
-          run={obRun}
-          accounts={accounts}
-          songCount={songs.length}
-          importing={importing}
-          playing={playerState.playing}
-          edge={edge}
-          winButtons={nativeShell && window.nebulaAPI?.platform !== 'darwin'}
-          onActiveChange={setObActive}
-          onCommand={handleObCommand}
-          onFinish={handleObFinish}
-          onToast={setModeToast}
-        />
-      )}
+      <ErrorGuard name="新手引导" onError={() => sectionFailed('新手引导', () => { setObActive(false); handleObFinish(null); })}>
+        {obRun > 0 && (
+          <Onboarding
+            appRef={appRef}
+            run={obRun}
+            accounts={accounts}
+            songCount={songs.length}
+            importing={importing}
+            playing={playerState.playing}
+            edge={edge}
+            winButtons={nativeShell && window.nebulaAPI?.platform !== 'darwin'}
+            onActiveChange={setObActive}
+            onCommand={handleObCommand}
+            onFinish={handleObFinish}
+            onToast={setModeToast}
+          />
+        )}
+      </ErrorGuard>
       <FirstTimeHints appRef={appRef} enabled={onboarding.enabled && onboarding.done && !obActive} playing={playerState.playing} />
-      <WhatsNew blocked={obActive} />
-      <LoginSheet onOpenChange={setLoginSheetOpen} />
+      <ErrorGuard name="更新说明">
+        <WhatsNew blocked={obActive} />
+      </ErrorGuard>
+      <ErrorGuard name="登录弹窗" onError={() => sectionFailed('登录弹窗', () => setLoginSheetOpen(false))}>
+        <LoginSheet onOpenChange={setLoginSheetOpen} />
+      </ErrorGuard>
       <TooltipLayer />
         </main>
       </VisualAtmosphereProvider>
