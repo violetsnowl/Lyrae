@@ -143,7 +143,7 @@ export interface ResolveResult {
   quality?: string;
   playable?: boolean;
   error?: string;
-  code?: 'NO_SOURCE' | 'TIMEOUT' | 'CANCELLED' | 'TRIAL_ONLY' | 'AUTH_EXPIRED';
+  code?: 'NO_SOURCE' | 'TIMEOUT' | 'CANCELLED' | 'TRIAL_ONLY' | 'AUTH_EXPIRED' | 'PAYMENT_REQUIRED';
   resolvedAt?: number;
   expiresAt?: number;
   traceId?: string;
@@ -193,6 +193,10 @@ export interface PlatformAdapter {
   fetchArtistAllSongs?(artistId: string): Promise<Track[]>;
   /** Quality options available for the current account (netease/qq). */
   listQualities?(songId?: string): Promise<QualityOption[]>;
+  /** 搜索结果里折叠的「同曲其他专辑版本」（酷狗），供取链挑候选；不进搜索界面。 */
+  otherEditions?(track: Track): Track[];
+  /** 当前账号对这个候选的可播程度：0 正常，1 只有标准档免费，2 已知要付费。只用来排候选先后。 */
+  rightsRank?(track: Track): number;
   /** 是否具备直接取流授权（如汽水车机授权；供手动切换播放来源判断是否展示该平台）。 */
   canPlayDirect?(): boolean;
 }

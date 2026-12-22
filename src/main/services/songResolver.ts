@@ -127,7 +127,7 @@ export class SongResolver {
     });
   }
   private report(result:ResolveResult,start:number):void {
-    this.log(JSON.stringify({traceId:result.traceId,ms:Date.now()-start,result:result.url?(result.trial?'TRIAL_ONLY':'OK'):result.code,platform:result.platform,fallback:result.fallback,timings:result.timings}));
+    this.log(JSON.stringify({traceId:result.traceId,ms:Date.now()-start,result:result.url?(result.trial?'TRIAL_ONLY':'OK'):result.code,platform:result.platform,fallback:result.fallback,quality:result.quality,timings:result.timings}));
   }
   private async stage<T>(timings: Timings, stage: string, platform: string, ms: number, fn: () => Promise<T>): Promise<T> {
     const at = Date.now(); let outcome = 'ok';
@@ -177,6 +177,19 @@ export class SongResolver {
       return null;
     }
   }
+  /** 从搜索结果挑最多两个同一录音的候选（含平台折叠的其他专辑版本）；已知要付费的排最后，其余先看匹配程度。 */
+  private pickCandidates(rows: Track[], track: Track, platform: Platform): Track[] {
+    const adapter = this.adapters[platform];
+    const seen = new Set<string>();
+    return rows
+      .flatMap((r) => [r, ...(adapter.otherEditions?.(r) ?? [])])
+      .filter((c) => !seen.has(c.sourceId) && !!seen.add(c.sourceId))
+      .map((c) => ({ c, score: matchScore(c, track), guard: filterCandidate(c, track), rights: adapter.rightsRank?.(c) ?? 0 }))
+      .filter((x) => x.guard.ok && x.score >= 0.55)
+      .sort((a, b) => Number(a.rights === 2) - Number(b.rights === 2) || a.guard.rank - b.guard.rank || a.rights - b.rights || b.score - a.score)
+      .slice(0, 2)
+      .map((x) => x.c);
+  }
   private async run(track: Track, quality?: string, fallbackOnly = false,traceId=`play-${++sequence}`,timings:Timings=[]): Promise<ResolveResult> {
     let direct: ResolveResult | null = null, result: ResolveResult;
     try {
@@ -193,6 +206,7 @@ export class SongResolver {
       const cause=timings.find(t=>t.stage==='availability'&&t.platform===track.platform)?.outcome;
       if(cause==='LOGIN_REQUIRED')result.error='当前平台需要登录，其他平台也未找到可用音源';
       if(cause==='RIGHTS_OR_UNAVAILABLE')result.error='当前账号没有可用音源，可能受权限或版权限制；其他平台也不可用';
+      if(cause==='PAYMENT_REQUIRED')result.error='这首歌在当前平台需要会员或单独购买；其他平台也不可用';
       if(cause==='NETWORK')result.error='平台连接失败，其他平台也暂时不可用';
       if(cause==='AUTH_UNVERIFIED')result.error='QQ 登录状态暂未核验，无法判定歌曲授权；其他平台也未找到可用音源';
       if(cause==='UPSTREAM_ERROR')result.error='QQ 取链接口返回异常，其他平台也未找到可用音源';
@@ -299,8 +313,7 @@ export class SongResolver {
           try { rows=await search('search'); } catch { throwIfCancelled(); }
           // 平台搜索偶尔返回空列表或超时（#205：261 首找不到的歌里 14 首重搜一次就找到了），隔一下再搜一次
           if (!rows.length) { await new Promise(r=>setTimeout(r,Math.min(250,this.policy.searchMs/4))); throwIfCancelled(); rows=await search('search-retry'); }
-          candidates=rows.map(c=>({c,score:matchScore(c,track),guard:filterCandidate(c,track)}))
-            .filter(x=>x.guard.ok && x.score>=.55).sort((a,b)=>a.guard.rank-b.guard.rank || b.score-a.score).slice(0,2).map(x=>x.c);
+          candidates=this.pickCandidates(rows,track,platform);
           if (candidates.length) remember(this.matches,matchKey,{at:Date.now(),tracks:candidates},512);
         }
         let localTrial: ResolveResult | null=null;
@@ -459,12 +472,7 @@ export class SongResolver {
                   throwIfCancelled();
                   rows = await runSearch('search-retry');
                 }
-                candidates = rows
-                  .map((c) => ({ c, score: matchScore(c, track), guard: filterCandidate(c, track) }))
-                  .filter((x) => x.guard.ok && x.score >= 0.55)
-                  .sort((a, b) => a.guard.rank - b.guard.rank || b.score - a.score)
-                  .slice(0, 2)
-                  .map((x) => x.c);
+                candidates = this.pickCandidates(rows, track, targetPlatform);
                 if (candidates.length) remember(this.matches, matchKey, { at: Date.now(), tracks: candidates }, 512);
               }
             }
@@ -483,6 +491,9 @@ export class SongResolver {
           }
           if (!candidates.length && searchTimedOut) {
             return { ...failure(track, 'TIMEOUT'), platform: targetPlatform, error: '该平台搜索超时，请稍后再试' };
+          }
+          if (!trial && timings.some((t) => t.stage === 'availability' && t.outcome === 'PAYMENT_REQUIRED')) {
+            return { ...failure(track, 'PAYMENT_REQUIRED'), platform: targetPlatform, error: '这首歌在该平台需要会员或单独购买' };
           }
           return trial ?? { ...failure(track, 'NO_SOURCE'), platform: targetPlatform, error: '该平台暂无此录音的可用音源' };
         },

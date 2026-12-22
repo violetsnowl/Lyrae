@@ -377,8 +377,20 @@ interface UrlCacheEntry {
 const VIP_TTL_MS = 5 * 60 * 1000;
 
 
+/** 歌单接口把各音质放在 `relate_goods` 里（4 = 320k、5 = 无损、6 = Hi-Res），不像搜索那样有 `SQFileHash` 这类字段。 */
+function relateHash(item: Record<string, any>, level: number): string {
+  const goods: any[] = Array.isArray(item.relate_goods) ? item.relate_goods : [];
+  return String(goods.find(g => Number(g?.level) === level)?.hash || '');
+}
+
+/** 网关明确回「要会员 / 要购买」（`fail_process` 含 pkg / buy），或手机路由回「需要付费」。 */
+function isPaymentRefusal(data: any): boolean {
+  const fail = data?.fail_process;
+  return (Array.isArray(fail) && fail.some((x: unknown) => x === 'pkg' || x === 'buy')) || /付费/.test(String(data?.error ?? ''));
+}
+
 /** H5 网关歌单歌曲映射 */
-function mapKugouPlaylistTrack(item: Record<string, any>): Track | null {
+export function mapKugouPlaylistTrack(item: Record<string, any>): Track | null {
   try {
     const artists = extractKugouArtists(item);
     const artistLabel = artists.map(a => a.name).join(' / ');
@@ -402,9 +414,9 @@ function mapKugouPlaylistTrack(item: Record<string, any>): Track | null {
       extra: {
         albumId: String(albumInfo.id || item.album_id || item.AlbumID || ''),
         mixSongId: String(item.mixsongid || item.MixSongID || item.album_audio_id || ''),
-        hqHash: item.HQFileHash || '',
-        sqHash: item.SQFileHash || '',
-        resHash: item.ResFileHash || '',
+        hqHash: item.HQFileHash || relateHash(item, 4),
+        sqHash: item.SQFileHash || relateHash(item, 5),
+        resHash: item.ResFileHash || relateHash(item, 6),
         privilege: Number(item.media_privilege ?? item.privilege ?? item.Privilege ?? 0),
       },
     };
@@ -423,6 +435,8 @@ export class KugouAdapter implements PlatformAdapter {
 
   private vipCache: VipStatus | null = null;
   private urlCache = new Map<string, UrlCacheEntry>();
+  private editions = new WeakMap<Track, Track[]>();
+  private goodsCache = new Map<string, Record<string, string>>();
 
   constructor(
     private http: HttpClient,
@@ -585,11 +599,29 @@ export class KugouAdapter implements PlatformAdapter {
         `https://songsearch.kugou.com/song_search_v2?keyword=${encodeURIComponent(keyword)}&page=1&pagesize=${pageSize}&platform=WebFilter&tag=em&filter=2&iscorrection=1&privilege_filter=0`,
         { platform: 'kugou' },
       );
-      return (data?.data?.lists ?? []).map(mapKugouTrack).filter((t): t is Track => !!t);
+      return (data?.data?.lists ?? []).flatMap(raw => {
+        const track = mapKugouTrack(raw);
+        if (!track) return [];
+        const others = (Array.isArray(raw.Grp) ? raw.Grp : []).map(mapKugouTrack).filter((t: Track | null): t is Track => !!t);
+        if (others.length) this.editions.set(track, others);
+        return [track];
+      });
     } catch (err) {
       console.warn("[KugouAdapter] 搜索失败:");
       return [];
     }
+  }
+
+  /** 搜索把同一首歌的不同专辑版本折叠在 `Grp` 里；常见主条目要付费、另一张专辑的同一录音免费。 */
+  otherEditions(track: Track): Track[] {
+    return this.editions.get(track) ?? [];
+  }
+
+  /** `privilege` 10 要会员或购买，8 只有标准档免费。会员不受影响。 */
+  rightsRank(track: Track): number {
+    if (this.vipCache?.isVip) return 0;
+    const privilege = Number(track.extra?.privilege ?? 0);
+    return privilege === 10 ? 2 : privilege === 8 ? 1 : 0;
   }
 
   /**
@@ -818,6 +850,43 @@ export class KugouAdapter implements PlatformAdapter {
   }
 
   /**
+   * 按标准档 hash 补查各音质的 hash 和歌曲编号（酷狗自己的权限查询，实测约 30ms）。
+   * 旧版本存下的歌单、整合歌单、中途切到酷狗的歌都没带这些信息，缺了就只能放标准档。查不到返回空，按原来的信息继续。
+   */
+  private async lookupGoods(hash: string): Promise<Record<string, string>> {
+    const known = this.goodsCache.get(hash);
+    if (known) return known;
+    const ticket = parseKugouTicket(this.cookies.get('kugou')?.cookies);
+    if (!ticket?.mobile) return {};
+    try {
+      const params = kugouCommonParams(ticket);
+      const body = {
+        appid: ANDROID_APPID, area_code: 1, behavior: 'play', clientver: ANDROID_CLIENTVER,
+        need_hash_offset: 1, relate: 1, support_verify: 1,
+        resource: [{ type: 'audio', page_id: 0, hash, album_id: 0 }],
+        qualities: ['128', '320', 'flac', 'high'],
+      };
+      const qs = kugouSignedQuery(params, p => kugouMobileSign(p, JSON.stringify(body)));
+      const data = await withRequestScope(800, () => this.http.requestJson<{ status?: number; data?: Array<Record<string, any>> }>(
+        `https://gateway.kugou.com/v2/get_res_privilege/lite?${qs}`,
+        {
+          platform: 'kugou', method: 'POST', body, cookie: '',
+          headers: { ...kugouMobileHeaders(ticket.mid, ticket.dfid || '-', params.clienttime), 'x-router': 'media.store.kugou.com' },
+        },
+      ));
+      const item = data?.status === 1 ? data.data?.[0] : undefined;
+      if (!item) return {};
+      const found = {
+        hqHash: relateHash(item, 4), sqHash: relateHash(item, 5), resHash: relateHash(item, 6),
+        mixSongId: String(item.album_audio_id || ''),
+      };
+      this.goodsCache.set(hash, found);
+      if (this.goodsCache.size > 512) this.goodsCache.delete(this.goodsCache.keys().next().value!);
+      return found;
+    } catch { throwIfCancelled(); return {}; }
+  }
+
+  /**
    * 四路取链：hash 质量链（Res→SQ→HQ→File）× 四路（H5→Mobile→Web→Gateway）
    * H5 为主路径，音质受限时逐路降级补偿。
    */
@@ -825,6 +894,10 @@ export class KugouAdapter implements PlatformAdapter {
     // 指定档位向下尝试；不同音质的 hash 不能总从最高档开始。
     // 每个候选 hash 按它自己那一档向网关要（#448）：以前一律传请求档位，请求 Hi-Res 时连无损 / 320k 的 hash
     // 也带着无效的 `hires` 去要，四路全回 20010——别的平台偏好「超清母带」映射过来时整首取不到。
+    if (quality && quality !== '128' && !extra?.hqHash && !extra?.sqHash && !extra?.resHash) {
+      const found = await this.lookupGoods(hash);
+      extra = { ...extra, ...found, mixSongId: extra?.mixSongId || extra?.albumAudioId || found.mixSongId };
+    }
     const all=[{level:'hires',hash:extra?.resHash},{level:'flac',hash:extra?.sqHash},{level:'320',hash:extra?.hqHash},{level:'128',hash}];
     const at=all.findIndex(x=>x.level===quality);
     const seenHash=new Set<string>();
@@ -837,8 +910,12 @@ export class KugouAdapter implements PlatformAdapter {
     const token = this.extractKugouToken(rec?.cookies || '') || '';
     const mid = this.extractCookieValue(cookie, 'kg_mid') || String(Math.floor(Math.random() * 1e10));
     const dfid = this.extractCookieValue(cookie, 'kg_dfid') || '';
+    // 网关按「歌曲编号」核对权限。以前误传专辑编号：部分免费歌被拒，部分付费歌又漏过了权限检查。没有编号时传空，不拿专辑号顶替。
+    const mixSongId = String(extra?.mixSongId || extra?.albumAudioId || '');
+    let paid = false;
 
-    for (const { level: hashLevel, hash: h } of candidates) {
+    for (let i = 0; i < candidates.length; i++) {
+      const { level: hashLevel, hash: h } = candidates[i]!;
       // 没指定档位（新用户还没存偏好）时保持旧行为：每个 hash 都按 320 要，第一路就能出声，不多走候选
       const gatewayQuality = at < 0 ? (quality || '320') : KUGOU_GATEWAY_QUALITY[hashLevel] || '320';
       // 检查缓存
@@ -848,22 +925,35 @@ export class KugouAdapter implements PlatformAdapter {
         return { url: cached.url, quality: cached.quality, expiresAt:cached.expiresAt };
       }
 
+      let denied = false;
+      const refused = () => { denied = true; };
       // 不让失效的旧 mobile 路由挡住 web/H5；每路都继承父预算。
       const routes: Array<() => Promise<SongUrl | null>> = [
-        () => this.fetchH5(h, hashLevel, albumId, gatewayQuality, userid, token, mid, dfid, cookie),
+        () => this.fetchH5(h, hashLevel, albumId, gatewayQuality, userid, token, mid, dfid, cookie, mixSongId, refused),
         // 手机路由的 vip 参数按账号真实会员状态传（#387）：以前有 token 就固定报 vip=1，等于冒充会员
-        () => (token ? this.probeVip() : Promise.resolve(null)).then(v => this.fetchMobile(h, hashLevel, albumId, userid, token, !!v?.isVip)),
+        () => (token ? this.probeVip() : Promise.resolve(null)).then(v => this.fetchMobile(h, hashLevel, albumId, userid, token, !!v?.isVip, refused)),
         () => this.fetchWeb(h, hashLevel, albumId, mid, dfid, userid, token),
-        () => this.fetchGateway(h, hashLevel, albumId, gatewayQuality, userid, token, mid, dfid),
+        () => this.fetchGateway(h, hashLevel, albumId, gatewayQuality, userid, token, mid, dfid, mixSongId, refused),
       ];
       const control=new AbortController();
+      // 手机页那一路不管要哪档都只给 128k，先到就采用会把无损丢掉：低于所要档位的先留作备用，最多再等 400ms。
+      const order=['128','320','flac'];
+      const want=at < 0 ? 0 : order.indexOf(hashLevel === 'hires' ? 'flac' : hashLevel);
+      const rankOf=(r: SongUrl)=>r.quality === 'hires' ? 2 : order.indexOf(r.quality || '');
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         const result=await new Promise<SongUrl>((resolve,reject)=> {
-          let remaining=routes.length;
+          let remaining=routes.length, backup: SongUrl | null=null;
+          const settle=()=>{ if(--remaining===0){ if(backup)resolve(backup);else reject(new Error('NO_SOURCE')); } };
           routes.forEach(route=> {
             void withRequestScope(1500,route,{signal:control.signal}).then(r=> {
-              if(r?.url)resolve(r);else if(--remaining===0)reject(new Error('NO_SOURCE'));
-            }).catch(()=>{if(--remaining===0)reject(new Error('NO_SOURCE'))});
+              if(r?.url && (at < 0 || rankOf(r)>=want)){resolve(r);return;}
+              if(r?.url && (!backup || rankOf(r)>rankOf(backup))){
+                backup=r;
+                timer ??= setTimeout(()=>resolve(backup!),400);
+              }
+              settle();
+            }).catch(settle);
           });
         });
         const timing=sourceTiming('kugou',Date.now(),result.expiresAt);
@@ -871,13 +961,19 @@ export class KugouAdapter implements PlatformAdapter {
         if(this.urlCache.size>256)this.urlCache.delete(this.urlCache.keys().next().value!);
         return {...result,...timing};
       } catch { throwIfCancelled(); }
-      finally { control.abort(); }
+      finally { clearTimeout(timer); control.abort(); }
+      if (denied) {
+        paid = true;
+        // 非会员在高档位被要求付费时，中间档位同样要付费，直接试标准档，别拖慢换源
+        if (!this.vipCache?.isVip) i = Math.max(i, candidates.length - 2);
+      }
     }
 
+    if (paid) return { url: '', playable: false, trial: false, code: 'PAYMENT_REQUIRED', error: '这首歌在酷狗需要会员或单独购买' };
     return { url: '', playable: false, trial: false, error: '酷狗四路取链均失败' };
   }
 
-  private async fetchH5(hash: string, hashLevel: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string, cookie: string): Promise<SongUrl | null> {
+  private async fetchH5(hash: string, hashLevel: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string, cookie: string, mixSongId = '', refused?: () => void): Promise<SongUrl | null> {
     if (!userid || !token) return null;
     const params: Record<string, string> = {
       srcappid: String(H5_SRC_APPID),
@@ -888,7 +984,8 @@ export class KugouAdapter implements PlatformAdapter {
       area_code: '1', hash,
       ssa_flag: 'is_fromtrack', version: '11430',
       quality: quality || '320',
-      album_audio_id: albumId || '',
+      album_id: albumId || '',
+      album_audio_id: mixSongId,
       behavior: 'play', pid: '2', cmd: '26', pidversion: '3001',
       IsFreePart: '0', cdnBackup: '1', module: '',
     };
@@ -897,7 +994,7 @@ export class KugouAdapter implements PlatformAdapter {
     const qs = Object.entries({...params, signature}).map(([k, v]) => k + '=' + encodeURIComponent(v)).join('&');
     const data = await this.http.requestJson<{
       status?: number;
-      url?: string;
+      url?: string | string[];
       bitRate?: number;
       fileSize?: number;
     }>(
@@ -911,14 +1008,17 @@ export class KugouAdapter implements PlatformAdapter {
         cookie: cookie || undefined,
       },
     );
-    if (data?.status === 1 && data.url) {
-      const url = data.url.replace(/^http:/, 'https:');
+    // 和手机端网关一样，url 可能是候选数组（以前当字符串处理，这一路拿到地址也用不上）
+    const rawUrl = Array.isArray(data?.url) ? data.url.find(Boolean) : data?.url;
+    if (data?.status === 1 && rawUrl) {
+      const url = String(rawUrl).replace(/^http:/, 'https:');
       return { url, quality: kugouActualLevel(url, data.bitRate, hashLevel) };
     }
+    if (isPaymentRefusal(data)) refused?.();
     return null;
   }
 
-  private async fetchMobile(hash: string, hashLevel: string, albumId: string | undefined, userid: string, token: string, isVip: boolean): Promise<SongUrl | null> {
+  private async fetchMobile(hash: string, hashLevel: string, albumId: string | undefined, userid: string, token: string, isVip: boolean, refused?: () => void): Promise<SongUrl | null> {
     const key = mobileKey(hash);
     const qs = `cmd=playInfo&hash=${encodeURIComponent(hash)}&key=${key}${albumId ? '&album_id=' + encodeURIComponent(albumId) : ''}&pid=1&forceDown=0&vip=${isVip ? '1' : '65530'}${userid ? '&userid=' + userid : ''}${token ? '&token=' + token : ''}`;
     const data = await this.http.requestJson<{
@@ -933,6 +1033,7 @@ export class KugouAdapter implements PlatformAdapter {
         headers: { Referer: 'http://m.kugou.com/' },
       },
     );
+    if (isPaymentRefusal(data)) refused?.();
     // vip=65530 表示 VIP 限制
     if (data?.vip === 65530) return null;
     if (data?.url) {
@@ -974,13 +1075,14 @@ export class KugouAdapter implements PlatformAdapter {
    * （"k=v" 直接拼接、GET 无请求体），请求头带手机端标识和 x-router。
    * 手机端票据才被这个网关认可；网页票据会被拒绝，这一路自然落空，由其余三路补。
    */
-  private async fetchGateway(hash: string, hashLevel: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string): Promise<SongUrl | null> {
+  private async fetchGateway(hash: string, hashLevel: string, albumId: string | undefined, quality: string | undefined, userid: string, token: string, mid: string, dfid: string, mixSongId = '', refused?: () => void): Promise<SongUrl | null> {
     if (!userid || !token) return null;
     const params = kugouCommonParams({ mid, dfid, userid, token }, {
       area_code: 1, hash,
       ssa_flag: 'is_fromtrack', version: 11430,
       quality: quality || '320',
-      album_audio_id: albumId || '',
+      album_id: albumId || '',
+      album_audio_id: mixSongId,
       behavior: 'play', pid: 2, cmd: 26, pidversion: 3001,
       IsFreePart: 0, cdnBackup: 1, module: '',
     });
@@ -1004,18 +1106,18 @@ export class KugouAdapter implements PlatformAdapter {
       const url = String(rawUrl).replace(/^http:/, 'https:');
       return { url, quality: kugouActualLevel(url, data.bitRate, hashLevel) };
     }
+    if (isPaymentRefusal(data)) refused?.();
     return null;
   }
 
+  /** 四档都列：实测非会员的免费歌也给无损 / Hi-Res，普通会员也能拿 Hi-Res，按账号等级藏起来反而选不到；拿不到时播放条照实提示。 */
   async listQualities(): Promise<QualityOption[]> {
-    const vip = await this.probeVip();
-    const base: QualityOption[] = [
+    return [
       { level: '128', label: '标准 128k' },
       { level: '320', label: '高品 320k' },
+      { level: 'flac', label: '无损 FLAC' },
+      { level: 'hires', label: 'Hi-Res' },
     ];
-    if (vip.isVip) base.push({ level: 'flac', label: '无损 FLAC', needsVip: true });
-    if (vip.isSvip) base.push({ level: 'hires', label: 'Hi-Res', needsSvip: true });
-    return base;
   }
 
   /** 最近一次「我的歌单」请求的失败信息；成功或未请求时为 null。供上层区分「没有歌单」和「票据失效 / 接口出错」。 */

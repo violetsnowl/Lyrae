@@ -304,7 +304,7 @@ await test('probeVip：手机端票据走手机端会员接口，会员档位进
  const adapter=new KugouAdapter(http,newStore(MOBILE_COOKIE));
  const v=await adapter.probeVip();
  assert.equal(v.isVip,true);assert.equal(v.isSvip,false);
- assert.deepEqual((await adapter.listQualities()).map(x=>x.level),['128','320','flac']);
+ assert.deepEqual((await adapter.listQualities()).map(x=>x.level),['128','320','flac','hires']);
 });
 await test('歌名「歌手1、歌手2 - 歌名」：左边全是这首的歌手才去掉（#211）；不是歌手的「 - 副标题」保留',()=>{
  const f=api.stripKugouFileName;
@@ -372,6 +372,100 @@ await test('取链没指定档位：保持旧行为，每个 hash 都按 320 要
  const r=await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASEHASH',undefined,undefined,{resHash:'RESHASH'});
  assert.equal(r.quality,'320');
  assert.ok(seen.length>0&&seen.every(x=>x==='320'));
+});
+await test('歌单歌曲带上各音质 hash（relate_goods 4 / 5 / 6 = 320k / 无损 / Hi-Res）和歌曲编号',()=>{
+ const t=api.mapKugouPlaylistTrack({hash:'H128',name:'编的甲 - 编的歌',singerinfo:[{id:1,name:'编的甲'}],album_id:'11',mixsongid:22,relate_goods:[{level:2,hash:'H128'},{level:4,hash:'H320'},{level:5,hash:'HSQ'},{level:6,hash:'HRES'}]});
+ assert.equal(t.extra.hqHash,'H320');assert.equal(t.extra.sqHash,'HSQ');assert.equal(t.extra.resHash,'HRES');assert.equal(t.extra.mixSongId,'22');
+ const bare=api.mapKugouPlaylistTrack({hash:'H',name:'编的歌'});
+ assert.equal(bare.extra.sqHash,'','没有 relate_goods 时留空');
+});
+const v5=(reply,seen=[])=>({seen,requestJson:async url=>{
+ const u=new URL(url);
+ if(u.pathname==='/v1/get_union_vip')return {status:1,error_code:0,data:{is_vip:0}};
+ if(u.pathname!=='/v5/url')return null;
+ seen.push(Object.fromEntries(u.searchParams));return reply(Object.fromEntries(u.searchParams));
+}});
+await test('取链两路网关都传歌曲编号，不再拿专辑编号顶替；没有编号时传空',async()=>{
+ const http=v5(()=>({status:2,fail_process:['pkg','buy']}));
+ await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','11','128',{mixSongId:'22'});
+ assert.deepEqual(http.seen.map(q=>q.appid).sort(),['1005','1014']);
+ assert.ok(http.seen.every(q=>q.album_audio_id==='22'&&q.album_id==='11'));
+ const none=v5(()=>({status:2}));
+ await new KugouAdapter(none,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','11','128',{});
+ assert.ok(none.seen.length&&none.seen.every(q=>q.album_audio_id===''));
+});
+await test('网页网关的 url 是候选数组也能取',async()=>{
+ const http=v5(q=>q.appid==='1014'?{status:1,url:['http://cdn.example.invalid/w.flac','http://cdn.example.invalid/x.flac'],bitRate:900000}:{status:0});
+ const r=await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','11','flac',{mixSongId:'22',sqHash:'SQ'});
+ assert.equal(r.url,'https://cdn.example.invalid/w.flac');assert.equal(r.quality,'flac');
+});
+await test('要付费：回 PAYMENT_REQUIRED；非会员高档被拒后直接试标准档，标准档免费就照放',async()=>{
+ const extra={mixSongId:'22',hqHash:'HQ',sqHash:'SQ',resHash:'RES'};
+ const all=v5(()=>({status:2,fail_process:['pkg','buy']}));
+ const no=await new KugouAdapter(all,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','11','hires',extra);
+ assert.equal(no.url,'');assert.equal(no.code,'PAYMENT_REQUIRED');
+ assert.deepEqual([...new Set(all.seen.map(q=>q.hash))],['RES','BASE']);
+ const base=v5(q=>q.hash==='BASE'?{status:1,url:['http://cdn.example.invalid/b.mp3'],bitRate:128000}:{status:2,fail_process:['pkg','buy']});
+ const ok=await new KugouAdapter(base,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','11','flac',extra);
+ assert.equal(ok.quality,'128');
+ const gone=v5(()=>({status:0,error_code:20010}));
+ assert.notEqual((await new KugouAdapter(gone,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','11','flac',extra)).code,'PAYMENT_REQUIRED','不是付费原因不乱说');
+});
+await test('曲目缺高音质信息（旧歌单 / 整合歌单 / 中途切来）：先补查再取，查一次就记住；查不到照旧放标准',async()=>{
+ let lookups=0,okLookup=true;
+ const http={requestJson:async(url,o)=>{
+  const u=new URL(url),q=u.searchParams;
+  if(u.pathname==='/v2/get_res_privilege/lite'){lookups++;assert.equal(o.body.resource[0].hash,'BASE');assert.equal(q.get('signature'),kugouMobileSign(withoutSig(query(url)),JSON.stringify(o.body)));
+   return okLookup?{status:1,data:[{album_audio_id:77,relate_goods:[{level:2,hash:'BASE'},{level:5,hash:'SQ'},{level:6,hash:'RES'}]}]}:{status:0};}
+  if(u.pathname!=='/v5/url')return null;
+  if(okLookup)assert.equal(q.get('album_audio_id'),'77');
+  return {status:1,url:['http://cdn.example.invalid/'+q.get('hash')+(q.get('hash')==='BASE'?'.mp3':'.flac')],bitRate:q.get('hash')==='BASE'?128000:q.get('hash')==='RES'?1700000:900000};
+ }};
+ const a=new KugouAdapter(http,newStore(MOBILE_COOKIE));
+ assert.equal((await a.fetchSongUrl('BASE',undefined,'flac',undefined)).quality,'flac');
+ assert.equal((await a.fetchSongUrl('BASE',undefined,'hires',{albumId:'1'})).quality,'hires');
+ assert.equal(lookups,1);
+ okLookup=false;
+ assert.equal((await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE',undefined,'flac',{})).quality,'128');
+});
+await test('切到酷狗时把同曲其他专辑版本也当候选：非会员先试免费的，会员照旧按匹配程度，对不上的版本不收',async()=>{
+ const row=(hash,priv,extra={})=>({FileHash:hash,SongName:'编的歌',SingerName:'编的甲',AlbumName:'编的专辑',Duration:200,Privilege:priv,MixSongID:hash,...extra});
+ const run=async vip=>{
+  const tried=[];
+  const http={requestJson:async url=>{
+   const u=new URL(url);
+   if(u.pathname==='/song_search_v2')return {data:{lists:[row('PAID',10,{Grp:[row('LIVE',0,{SongName:'编的歌 (Live)'}),row('FREE',0,{AlbumName:'另一张'})]})]}};
+   if(u.pathname==='/v1/get_union_vip')return {status:1,error_code:0,data:{is_vip:vip?1:0}};
+   if(u.pathname==='/v5/url'){const h=u.searchParams.get('hash');tried.push(h);return vip||h!=='PAID'?{status:1,url:['http://cdn.example.invalid/'+h+'.mp3'],bitRate:128000}:{status:2,fail_process:['pkg','buy']};}
+   return null;
+  }};
+  const a=new KugouAdapter(http,newStore(MOBILE_COOKIE));await a.probeVip();
+  const r=await new api.SongResolver({kugou:a},()=>{}).resolveOnPlatform({id:'n',title:'编的歌',artist:'编的甲',artists:['编的甲'],album:'编的专辑',cover:'',duration:200,platform:'netease',sourceId:'1',originalUrl:'',fallbackUrl:''},'kugou','128');
+  assert.ok(!tried.includes('LIVE'));
+  return r.sourceId;
+ };
+ assert.equal(await run(false),'FREE');
+ assert.equal(await run(true),'PAID');
+});
+await test('多路抢答：只给 128k 的手机页先到，也等无损那一路；其余都没有才用 128k，且不久等',async()=>{
+ const run=async mode=>{
+  const http={requestJson:async url=>{
+   const u=new URL(url);
+   if(u.pathname.includes('getSongInfo'))return {url:'http://cdn.example.invalid/m.mp3',bitRate:128};
+   if(u.pathname==='/v5/url'){if(mode==='挂住')return new Promise(()=>{});await new Promise(r=>setTimeout(r,60));return mode==='有'?{status:1,url:['http://cdn.example.invalid/s.flac'],bitRate:0}:{status:0};}
+   return null;
+  }};
+  const s=Date.now(),r=await new KugouAdapter(http,newStore(MOBILE_COOKIE)).fetchSongUrl('BASE','1','flac',{sqHash:'SQ',mixSongId:'2'});
+  return [r.quality,Date.now()-s];
+ };
+ assert.equal((await run('有'))[0],'flac');
+ assert.equal((await run('无'))[0],'128');
+ const [q,ms]=await run('挂住');assert.equal(q,'128');assert.ok(ms<1000,`等了 ${ms}ms`);
+});
+await test('手动切到酷狗遇到付费歌，解析结果带 PAYMENT_REQUIRED',async()=>{
+ const r=new api.SongResolver({kugou:{fetchSongUrl:async()=>({url:'',playable:false,code:'PAYMENT_REQUIRED'})}},()=>{});
+ const x=await r.resolveOnPlatform({id:'k',title:'编的歌',artist:'编的甲',artists:['编的甲'],album:'',cover:'',duration:200,platform:'kugou',sourceId:'H',originalUrl:'',fallbackUrl:''},'kugou','flac');
+ assert.equal(x.code,'PAYMENT_REQUIRED');assert.equal(x.url,'');
 });
 fs.rmSync(tmp,{recursive:true,force:true});
 console.log(`酷狗登录回归全部通过：${passed} 项`);

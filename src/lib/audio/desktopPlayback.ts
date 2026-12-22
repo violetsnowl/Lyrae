@@ -141,7 +141,7 @@ export async function loadPlaybackSources(): Promise<DesktopPlaybackSourceOption
 
 export interface PlaybackSourceSwitchResult {
   ok: boolean;
-  status: 'switched' | 'noop' | 'cancelled' | 'trial' | 'unavailable' | 'auth_expired' | 'timeout' | 'error';
+  status: 'switched' | 'noop' | 'cancelled' | 'trial' | 'unavailable' | 'paid' | 'auth_expired' | 'timeout' | 'error';
   message?: string;
   quality?: string;
 }
@@ -190,6 +190,12 @@ export function selectPlaybackSource(
           flash(msg, 3200);
           onNotify?.(msg);
           return { ok: false, status: 'timeout', message: msg };
+        }
+        if (res.ok && res.data?.code === 'PAYMENT_REQUIRED') {
+          const msg = `这首在${label}需要会员或单独购买，已保持当前播放`;
+          flash(msg, 3200);
+          onNotify?.(msg);
+          return { ok: false, status: 'paid', message: msg };
         }
         const isTrial = Boolean(res.ok && res.data?.trial);
         const reason = isTrial ? '仅有试听片段' : '暂无可用整曲音源';

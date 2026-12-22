@@ -6,6 +6,13 @@
   - **`EmailAddress` 对象必须带字符串 `name`**：`infra/feedback-worker/index.js` 传 `to: [{ email: toEmail }]` 时未写 `name`，Cloudflare 运行时报错 `Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'`。传 `{ email, name: 'Lyrae' }`（非空字符串）即可。
   - **文本附件不要传 Base64 字符串**：Cloudflare Email Sending 会对 `string` 类型的 `attachment.content` 再做一层 Base64 编码；预先编码后收件人下载 `lyrae-main.log` 会变成一整行 Base64 文本（`4oCm4oCm...`）。改为直接传 `new TextEncoder().encode(logText)`（UTF-8 `Uint8Array`），收件人下载即直接可读。
 
+- **酷狗取链按歌曲编号核对权限（2026-12-21，#452）**：
+  - 网关 `/v5/url` 的 `album_audio_id` 要填 `mixsongid`，专辑编号另走 `album_id`。填错时结果不可信：免费歌可能被拒，付费歌可能误放。没有编号就传空，别拿专辑编号顶替。
+  - 歌单接口没有 `SQFileHash` 这类字段，各音质在 `relate_goods`（`level` 4 / 5 / 6 = 320k / 无损 / Hi-Res）；`privilege` 10 是要付费，同一首各档位可以不同。
+  - 曲目只剩标准档 hash 时，用 `/v2/get_res_privilege/lite`（`x-router: media.store.kugou.com`）按 hash 补查各档 hash，约 30ms。改映射只影响新导入的歌，已存的歌单要靠它兜住。
+  - 搜索结果的 `Grp` 是同曲其他专辑版本，主条目要付费时里面常有免费的同一录音；只看主条目会误判成整首都要付费。
+  - 排查「酷狗总换源」先看 `fail_process`：含 `pkg` / `buy` 就是要会员或购买，不是我们取不到。
+
 - **安装包冒烟要传绝对路径**（2026-12-17，0.9.4 发版）：`node scripts/package-smoke.cjs ../lyrae-build/dist/win-unpacked/Lyrae.exe` 用相对路径时，读 `app.asar` 的三项（kuromoji、解灰闸、node-librespot 加载）会失败——它们由 `package-smoke-asar.cjs` 在另一个工作目录里起的子进程执行，相对路径解析不到。传 `E:/CUFE/vibecoding/lyrae-build/dist/win-unpacked/Lyrae.exe` 即 23 项全过。
 - **音质标签必须看真实文件（2026-12-17，#448）**：
   - **酷我取链接口只回 `code / msg / url`，没有任何码率或格式字段**：拿请求档位当标签必然虚标（非会员请求 320k / flac 拿到的是同一个 128k MP3）。现在按地址扩展名 + `Content-Range` 总字节 ÷ 时长判（`kuwoActualLevel`）；旧的完整性下限「请求档位码率 × 0.4」恰好让 128k 文件混过 320k 档，改成按实际格式核对（MP3 至少 128k 的七成、FLAC 至少 360k）。

@@ -30,6 +30,7 @@ function tierTag(opt: DesktopPlaybackSourceOption): string {
 
 function failTag(status: PlaybackSourceSwitchResult['status']): string {
   if (status === 'trial') return '仅试听';
+  if (status === 'paid') return '需付费';
   if (status === 'timeout') return '超时';
   if (status === 'auth_expired') return '需重登';
   return '无整曲';
