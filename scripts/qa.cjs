@@ -2305,6 +2305,8 @@ async function main() {
   await page.waitForFunction(() => !document.querySelector('.app[data-lk]'), null, { timeout: 3000 }).catch(() => {});
   await page.waitForFunction(() => !!document.querySelector('.app[data-lk-full]'), null, { timeout: 9000 }).catch(() => {});
   await page.waitForTimeout(1600);
+  // 封面图要读完才画得出来，机器忙时不止 1.6 秒：等到有封面再量，一直没有就由下面的判定报失败
+  await page.waitForFunction(() => window.__nebulaTravel?.probe().covers > 0, null, { timeout: 6000 }).catch(() => {});
   // 穿行正式版「空间歌词」（NEBULA_UI_SYSTEM §7.1c）：选择「穿行」直接进入 WebGL2 三维舞台，
   // 封面与路径歌词都画出来、没唱完的句子不出画面、帧耗时低、小曲库弹轻量提示、星云与漫游歌词退让隐藏
   const travelOn = await page.evaluate(() => {

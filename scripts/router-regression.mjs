@@ -152,10 +152,19 @@ const proxy=new AudioProxy({getHeader:p=>`account=${p}`},classify);await proxy.s
 try {
  await test('代理 Range/HEAD、重定向重新注入 Cookie、复用端口',async()=>{
   const u=proxy.urlFor(root+'/redirect'),response=await fetch(u,{headers:{Range:'bytes=0-31'}});
+  assert.equal(response.headers.get('cache-control'),'no-store','在线音频不进磁盘缓存');
   assert.equal(response.status,206);assert.equal(response.headers.get('content-range'),'bytes 0-31/4096');assert.equal((await response.arrayBuffer()).byteLength,32);
   assert.equal(seen.at(-1).cookie,'account=netease');assert.equal(seen.at(-1).range,'bytes=0-31');
   assert.equal((await fetch(proxy.urlFor(root+'/audio'),{method:'HEAD'})).status,200);
   assert.equal(proxy.urlFor(u.replace(/127\.0\.0\.1:\d+/,'127.0.0.1:1')),u);
+ });
+ await test('没有钥匙的地址一律 404，不碰上游也不带出登录凭据；每次启动钥匙都不同',async()=>{
+  const good=new URL(proxy.urlFor(root+'/audio')),before=seen.length,q=good.search;
+  for(const path of ['/api/audio','/api/audio/','/api/audio/'+'0'.repeat(32),good.pathname+'x',good.pathname.slice(0,-1)])
+   assert.equal((await fetch(good.origin+path+q,{headers:{Origin:'https://evil.example'}})).status,404,path);
+  assert.equal(seen.length,before);assert.equal((await fetch(good)).status,200);
+  const other=new AudioProxy({getHeader:()=>''},classify);await other.start();
+  try{assert.notEqual(new URL(other.urlFor(root+'/audio')).pathname,good.pathname)}finally{other.dispose()}
  });
  await test('重定向到未授权域名被拒绝',async()=>{assert.equal((await fetch(proxy.urlFor(root+'/forbidden'))).status,403)});
  await test('上游中断导致下游失败而非永远等待',async()=>{const r=await fetch(proxy.urlFor(root+'/broken'));await assert.rejects(r.arrayBuffer())});

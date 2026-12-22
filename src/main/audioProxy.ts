@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import http from 'node:http';
 import https from 'node:https';
 import type { CookieStore } from './cookieStore';
@@ -42,11 +43,18 @@ export function inferAudioMime(url: URL, rawType?: string | string[]): string | 
   return (m && MIME_BY_EXT[m[0]]) || ct;
 }
 
-/** 仅代理受信音频域名；每一跳重新校验并生成对应平台的凭证头。 */
+const AUDIO_PATH = '/api/audio';
+
+/**
+ * 仅代理受信音频域名；每一跳重新校验并生成对应平台的凭证头。
+ * 代理会替请求带上用户的登录凭据，所以地址里有一把每次启动随机生成的钥匙：
+ * 浏览器里的网页就算扫到端口，没有钥匙也只能拿到 404。
+ */
 export class AudioProxy {
   private server: http.Server | null = null;
   private starting: Promise<void> | null = null;
   private port = 0;
+  private readonly audioPath = `${AUDIO_PATH}/${randomBytes(16).toString('hex')}`;
   private active = 0;
   private httpAgent = new http.Agent({keepAlive:true,maxSockets:8,maxTotalSockets:16,maxFreeSockets:4});
   private httpsAgent = new https.Agent({keepAlive:true,maxSockets:8,maxTotalSockets:16,maxFreeSockets:4});
@@ -79,9 +87,9 @@ export class AudioProxy {
     }
     try {
       let url = new URL(raw);
-      if (url.hostname === '127.0.0.1' && url.pathname === '/api/audio') url = new URL(url.searchParams.get('url') || '');
+      if (url.hostname === '127.0.0.1' && url.pathname.startsWith(AUDIO_PATH)) url = new URL(url.searchParams.get('url') || '');
       if (!this.classify(url)) return '';
-      return `http://127.0.0.1:${this.port}/api/audio?url=${encodeURIComponent(url.href)}`;
+      return `http://127.0.0.1:${this.port}${this.audioPath}?url=${encodeURIComponent(url.href)}`;
     } catch { return ''; }
   }
   dispose(): void {
@@ -92,6 +100,8 @@ export class AudioProxy {
   private async handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
     res.setHeader('Access-Control-Allow-Origin','*');
     res.setHeader('Access-Control-Allow-Headers','Range, Content-Type');
+    // 在线音频只在播放时读，不进磁盘缓存；地址每次启动都变，存下来也不会再命中
+    res.setHeader('Cache-Control','no-store');
     const fail = (status: number, message: string) => {
       if (res.destroyed || res.writableEnded) return;
       if (res.headersSent) res.destroy();
@@ -114,7 +124,7 @@ export class AudioProxy {
     }
     let current: URL;
     try {
-      if (local.pathname !== '/api/audio') { fail(404,'not found'); return; }
+      if (local.pathname !== this.audioPath) { fail(404,'not found'); return; }
       current = new URL(local.searchParams.get('url') || '');
     } catch { fail(400,'invalid url'); return; }
     const range = req.headers.range;
@@ -151,7 +161,7 @@ export class AudioProxy {
               finish(target); return;
             }
             res.statusCode=status;
-            for (const key of ['content-type','content-length','content-range','accept-ranges','etag','cache-control']) {
+            for (const key of ['content-type','content-length','content-range','accept-ranges','etag']) {
               const value = key === 'content-type'
                 ? inferAudioMime(current, upstream.headers[key])
                 : upstream.headers[key];
