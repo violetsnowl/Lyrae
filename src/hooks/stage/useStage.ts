@@ -12,7 +12,7 @@ import { listenBus, onListenFrame, partOffset } from '../../lib/listenMode';
 import { easeCardFilter, settleCardFilters } from '../../lib/space/cardFilter';
 import { stageShapeBus } from '../../lib/listen/stageBus';
 import type { PanFrame } from '../../lib/panEngine';
-import { hasDesktopAPI, toBackendTrack, toFrontendTrack, viaOf } from '../../lib/playlist/ipcClient';
+import { hasDesktopAPI, toFrontendTrack } from '../../lib/playlist/ipcClient';
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
 import { libraryService } from '../../lib/library';
 import { isDemoNebulaEnabled } from '../../lib/catalog';
@@ -22,7 +22,6 @@ import {
   restoreAudioAndRecordBaseline,
   type SavedSession,
 } from '../../lib/session';
-import { preferredQuality } from '../../lib/preferences';
 import type { ImportStatus } from '../../lib/playlistTypes';
 import { getSpaceLab, registerSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../../lib/space/lab';
 import { buildChroma, buildCluster, buildRandom, queryRect, zoomFloor, type SpaceWorld } from '../../lib/space/world';
@@ -158,7 +157,7 @@ export function useStage({
   const pickPoolRef = useRef<Pick[]>([]);
   const tintAtRef = useRef(0);
   const lastStarFrameRef = useRef<StarFrame | null>(null);
-  const handleCardPlayRef = useRef<(songId: number) => Promise<void>>(async () => {});
+  const handleCardPlayRef = useRef<(songId: number) => void>(() => {});
   const onContextMenuRef = useRef(onContextMenu);
   onContextMenuRef.current = onContextMenu;
 
@@ -562,7 +561,7 @@ export function useStage({
       if (!d || Math.hypot(e.clientX - d.x, e.clientY - d.y) > 5) return;
       if ((e.target as Element | null)?.closest('.music-card')) return;
       const id = hitAt(e.clientX, e.clientY);
-      if (id >= 0) void handleCardPlayRef.current(id);
+      if (id >= 0) handleCardPlayRef.current(id);
     };
     const onCtx = (e: MouseEvent) => {
       if ((e.target as Element | null)?.closest('.music-card')) return;
@@ -818,26 +817,12 @@ export function useStage({
     setLikedIds(new Set());
   }, []);
 
-  /** 卡片点播：解析（桌面取链）→ 播放。不再自动打开二级页（NEBULA_UI_SYSTEM §10，用户 2026-11-09 确认）；
-   *  二级页从底部播放条封面进入。 */
-  const handleCardPlay = useCallback(async (songId: number) => {
+  /** 卡片点播：直接交给播放器，取链、取消上一次点播、加载提示都由它负责。不能先在这里取好地址再交过去：
+   *  连点两张时，先点的那张回来得晚会把后点的顶掉，等待期间界面也没有任何反应。
+   *  不再自动打开二级页（NEBULA_UI_SYSTEM §10，用户 2026-11-09 确认）；二级页从底部播放条封面进入。 */
+  const handleCardPlay = useCallback((songId: number) => {
     const song = songsRef.current[songId];
-    if (!song) return;
-    let target = song;
-    if (!target.audio && hasDesktopAPI()) {
-      const res = await window.nebulaAPI!.resolveSong(toBackendTrack(target), preferredQuality() || undefined);
-      if (res.ok && res.data?.url) {
-        target = {
-          ...target,
-          audio: res.data.url,
-          trial: res.data.trial,
-          trialEndTime: res.data.trialEndTime,
-          quality: res.data.quality,
-          via: viaOf(res.data),
-        };
-      }
-    }
-    audioPlayer.playSong(target, songsRef.current);
+    if (song) audioPlayer.playSong(song, songsRef.current);
   }, []);
 
   handleCardPlayRef.current = handleCardPlay;

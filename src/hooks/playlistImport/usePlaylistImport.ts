@@ -36,6 +36,12 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
   const [importMessage, setImportMessage] = useState('');
   const [localBusy, setLocalBusy] = useState(false);
 
+  // 载入序号：每开始一次载入加一。慢的歌单晚回来时，序号已经不是它的了，结果和报错都丢掉——画面停在最后点的那个
+  const seqRef = useRef(0);
+  const sequence = useCallback(() => seqRef.current, []);
+  /** 换歌单不经过这里的入口（推荐星座）调用：让还没回来的载入作废。 */
+  const supersede = useCallback(() => void ++seqRef.current, []);
+
   // 本地文件夹的提示（取消 / 空文件夹）只是一句短提示：几秒后自动消失，下一次导入开始时也立刻清掉
   const warnTimerRef = useRef(0);
   const clearWarnTimer = useCallback(() => {
@@ -63,12 +69,14 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
 
   const importUrl = useCallback(
     async (url: string) => {
+      const seq = ++seqRef.current;
       clearWarnTimer();
       setImportStatus('parsing');
       setImportMessage('');
       onSessionStart();
       try {
         const { adapterName, songs, simulated, note } = await resolvePlaylist(url);
+        if (seq !== seqRef.current) return;
         onImported({
           adapterName,
           tracks: songs,
@@ -77,6 +85,7 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
           meta: { platform: adapterName, id: 'manual', name: '手动链接导入', cover: '' },
         });
       } catch (err) {
+        if (seq !== seqRef.current) return;
         setImportStatus('error');
         setImportMessage(`歌单解析失败：${err instanceof Error ? err.message : String(err)}`);
       }
@@ -87,12 +96,14 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
   const importPlaylistId = useCallback(
     async (platform: string, id: string) => {
       if (!hasDesktopAPI()) return;
+      const seq = ++seqRef.current;
       clearWarnTimer();
       setImportStatus('parsing');
       setImportMessage('');
       onSessionStart();
       try {
         const res = await window.nebulaAPI!.importPlaylistId(platform, id);
+        if (seq !== seqRef.current) return;
         if (!res.ok) throw new Error(res.error);
         onImported({
           adapterName: res.data.platformName,
@@ -101,6 +112,7 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
           meta: { platform: res.data.platformName, id, name: res.data.name, cover: res.data.cover },
         });
       } catch (err) {
+        if (seq !== seqRef.current) return;
         setImportStatus('error');
         setImportMessage(`歌单导入失败：${err instanceof Error ? err.message : String(err)}`);
       }
@@ -112,9 +124,13 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
     if (!hasDesktopAPI()) return;
     clearWarnTimer();
     setLocalBusy(true);
+    // 选文件夹可以取消，所以打开时不占序号；读完时已经换了别的歌单就不再覆盖它
+    const started = seqRef.current;
     try {
       const res = await window.nebulaAPI!.openLocalDirectory();
+      if (started !== seqRef.current) return;
       if (res.ok && res.data?.tracks?.length) {
+        ++seqRef.current;
         setImportStatus('parsing');
         setImportMessage('');
         onSessionStart();
@@ -134,8 +150,11 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
     }
   }, [onSessionStart, onImported, clearWarnTimer, flashWarn]);
 
+  /** started = 合并 / 刷新开始时的 sequence()：期间用户已换到别的歌单就只保存、不切过去。 */
   const commitMergedResult = useCallback(
-    (data: DesktopMergedPlaylistResponse, note?: string) => {
+    (data: DesktopMergedPlaylistResponse, note: string | undefined, started: number) => {
+      if (started !== seqRef.current) return;
+      ++seqRef.current;
       clearWarnTimer();
       setImportStatus('parsing');
       setImportMessage('');
@@ -163,12 +182,14 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
   const importMergedPlaylist = useCallback(
     async (id: string, note?: string) => {
       if (!hasDesktopAPI() || !window.nebulaAPI?.mergedGet) return;
+      const seq = ++seqRef.current;
       clearWarnTimer();
       setImportStatus('parsing');
       setImportMessage('');
       onSessionStart();
       try {
         const res = await window.nebulaAPI.mergedGet(id);
+        if (seq !== seqRef.current) return;
         if (!res.ok) throw new Error(res.error);
         const pl = res.data.playlist;
         onImported({
@@ -187,6 +208,7 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
           },
         });
       } catch (err) {
+        if (seq !== seqRef.current) return;
         setImportStatus('error');
         setImportMessage(`整合歌单读取失败：${err instanceof Error ? err.message : String(err)}`);
       }
@@ -204,6 +226,8 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
     importStatus,
     importMessage,
     localBusy,
+    sequence,
+    supersede,
     importUrl,
     importPlaylistId,
     importMergedPlaylist,

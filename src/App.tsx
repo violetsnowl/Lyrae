@@ -482,10 +482,11 @@ export default function App() {
   const openRecommendation = useCallback((meta: PlaylistMeta, tracks: DesktopTrack[]) => {
     dismissFoyer();
     flow.leave();
+    importer.supersede();
     resetImportState();
     playlist.setCurrent(meta);
     beginImport(meta.name, tracks.map((track, index) => toFrontendTrack(track, index)));
-  }, [beginImport, dismissFoyer, flow.leave, playlist.setCurrent, resetImportState]);
+  }, [beginImport, dismissFoyer, flow.leave, importer.supersede, playlist.setCurrent, resetImportState]);
 
   useEffect(() => {
     audioPlayer.retryResolver = resolveTrackForPlay;
@@ -518,7 +519,7 @@ export default function App() {
 
   // 右键菜单（审查第 17 条）：立即播放走和点击卡片相同的路径（handleCardPlay）；
   // 歌手 / 专辑复用二级页的打开逻辑（多歌手只取第一位，其余歌手可在歌手页 / 详情里进入）
-  const playTrackNow = useCallback((track: Track) => void handleCardPlay(track.id), [handleCardPlay]);
+  const playTrackNow = useCallback((track: Track) => handleCardPlay(track.id), [handleCardPlay]);
   const viewTrackArtist = useCallback(
     (track: Track) => openArtistByName(track.artist.split(/[\/、&,，]/)[0]!.trim(), track),
     [openArtistByName],
@@ -647,20 +648,22 @@ export default function App() {
 
   const handleCreateMerged = useCallback(
     async (sources: MergeSourceRef[], name: string) => {
+      const started = importer.sequence();
       const res = await merged.createMerged(sources, name, accounts);
-      if (res.ok && res.response) importer.commitMergedResult(res.response, res.notice);
+      if (res.ok && res.response) importer.commitMergedResult(res.response, res.notice, started);
       return res;
     },
-    [merged.createMerged, accounts, importer.commitMergedResult],
+    [merged.createMerged, accounts, importer.sequence, importer.commitMergedResult],
   );
 
   const handleRefreshMerged = useCallback(
     async (id: string) => {
+      const started = importer.sequence();
       const res = await merged.refreshMerged(id, accounts);
-      if (res.ok && res.response) importer.commitMergedResult(res.response, res.notice);
+      if (res.ok && res.response) importer.commitMergedResult(res.response, res.notice, started);
       return res;
     },
-    [merged.refreshMerged, accounts, importer.commitMergedResult],
+    [merged.refreshMerged, accounts, importer.sequence, importer.commitMergedResult],
   );
 
   const handleClearCurrentPlaylist = useCallback(() => playlist.setCurrent(null), [playlist.setCurrent]);
