@@ -87,6 +87,15 @@ interface UseStageOptions {
   worldRef: MutableRefObject<SpaceWorld>;
 }
 
+/** 悬停放大（NEBULA_UI_SYSTEM §8.3）的倍率：跟着镜头缩放走，所以指针停在卡上滚轮缩放时每帧都要重写，只在进入时写一次会冻住。 */
+function writeHover(el: HTMLElement, s: number, u: number): void {
+  const t = Math.min(1, Math.max(0, (u - 0.35) / 0.65));
+  const edge = t * t * (3 - 2 * t);
+  const base = Math.min(3.4, s);
+  el.style.setProperty('--hover-s', String(Math.max(base * (1.3 - 0.12 * edge), 0.95 - 0.25 * edge, base * 1.12)));
+  el.style.setProperty('--hover-z', `${Math.round(130 - 55 * edge)}px`);
+}
+
 /**
  * 舞台领域（docs/project/ARCHITECTURE.md §2，最后迁移的高风险块）：
  * 拥有 hovered/visible/failed/liked/渐进揭示/PanController/虚拟化渲染数据；
@@ -104,6 +113,9 @@ export function useStage({
   worldRef,
 }: UseStageOptions) {
   const [hoveredId, setHoveredId] = useState<number | null>(null);
+  /** 逐帧回调是稳定的，用 ref 读正悬停的卡片。 */
+  const hoveredIdRef = useRef<number | null>(null);
+  hoveredIdRef.current = hoveredId;
   const [visibleIds, setVisibleIds] = useState<number[]>([]);
   const [revealedCount, setRevealedCount] = useState(() => songs.length);
   const [failedIds, setFailedIds] = useState<ReadonlySet<number>>(new Set());
@@ -206,15 +218,7 @@ export function useStage({
           const xf: ScreenXf | null =
             sinkK > 0.0005 ? { f: 1 - 0.14 * sinkK, ox: f.vw / 2, oy: f.vh * 0.45, ty: f.vh * 0.04 * sinkK } : null;
           const p = applyXf(project(w.px[id]!, w.py[id]!, f, delta, projRef.current, w.period), xf);
-          const t = Math.min(1, Math.max(0, (p.u - 0.35) / 0.65));
-          const edge = t * t * (3 - 2 * t);
-          const baseScale = Math.min(3.4, p.s);
-          const mul = 1.3 - 0.12 * edge;
-          const floor = 0.95 - 0.25 * edge;
-          const hoverScale = Math.max(baseScale * mul, floor, baseScale * 1.12);
-          const hoverZ = Math.round(130 - 55 * edge);
-          el.style.setProperty('--hover-s', String(hoverScale));
-          el.style.setProperty('--hover-z', `${hoverZ}px`);
+          writeHover(el, p.s, p.u);
         }
       }
       setHoveredId(hovered ? id : null);
@@ -403,6 +407,7 @@ export function useStage({
       el.style.setProperty('--card-x', `${x}px`);
       el.style.setProperty('--card-y', `${y}px`);
       el.style.setProperty('--card-scale', String(scale));
+      if (q.id === hoveredIdRef.current) writeHover(el, q.s, q.u);
       el.style.setProperty('--card-a', airA.toFixed(3));
       let lit = 0;
       if (lightK > 0.01) {

@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应；悬停时缩放不冻住。
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -109,6 +109,24 @@ const setup = () => {
       await page.waitForFunction((id) => { const s = window.__nebula.player.getState(); return s.song?.id === id && s.playing; }, a.id, { timeout: 3000 });
       const key = await page.evaluate((id) => window.__nebula.songsData()[id].sourceId, a.id);
       assert.equal(await page.evaluate((k) => window.__resolved.filter((x) => x === k).length, key), 1);
+    }),
+    test('指针停在封面上滚轮缩放：悬停的那张跟着一起变大变小', async (page) => {
+      const [a] = await cards(page);
+      await page.mouse.move(a.x, a.y);
+      await page.waitForSelector('.music-card.is-hovered');
+      const read = () => page.evaluate(() => {
+        const n = document.querySelector('.music-card.is-hovered');
+        return n && { hover: Number(n.style.getPropertyValue('--hover-s')), base: Number(n.style.getPropertyValue('--card-scale')) };
+      });
+      const start = await read();
+      const wheel = async (dy, n) => { for (let i = 0; i < n; i++) { await page.mouse.wheel(0, dy); await page.waitForTimeout(16); } await page.waitForTimeout(500); };
+      await wheel(-120, 8);
+      const near = await read();
+      assert.ok(near && near.base > start.base * 1.3, '镜头确实拉近了');
+      assert.ok(near.hover >= near.base * 1.1, `拉近后悬停的那张不能比原样还小（${JSON.stringify(near)}）`);
+      await wheel(120, 14);
+      const far = await read();
+      if (far) assert.ok(far.hover < near.hover * 0.8 && far.hover >= far.base * 1.1, `拉远后要一起变小（${JSON.stringify({ near, far })}）`);
     }),
     test('先点慢歌单再点快歌单：画面停在后点的歌单', async (page) => {
       await page.evaluate(() => { window.__delay.slow = 2200; });
