@@ -6,10 +6,12 @@
 const crypto = require('node:crypto');
 
 /**
- * 内置公钥（Ed25519，SPKI DER 的 base64），任一把验过即可；换钥匙时先发一版两把都认的，再停用旧的。
- * 空着表示还没启用：清单不验签，行为和以前一样。填上之后，没有签名或签名不对的更新一律不装。
+ * 内置公钥（Ed25519，SPKI DER 的 base64），任一把验过即可；没有签名或签名不对的更新一律不装。
+ * 换钥匙时先发一版两把都认的，等大家升上来再停用旧的，直接换掉会让已装的软件收不到更新。私钥在仓库 Secret LYRAE_UPDATE_KEY 里。
  */
-const UPDATE_PUBLIC_KEYS = [];
+const UPDATE_PUBLIC_KEYS = [
+  'MCowBQYDK2VwAyEASMRUmYWKy/3u3IPoxwVblNvHxgD4Rc8Uh6y9fVY5a7c=', // 2026-12-22
+];
 
 const FIELD = 'lyraeSignature';
 const SHA512_B64 = /^[A-Za-z0-9+/]{86}==$/;

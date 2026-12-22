@@ -36,16 +36,17 @@ GitHub Release 照常每版都建，它是存档和发布说明页；R2 桶是�
 | `R2_BUCKET` | 桶名，例如 `lyrae-releases` |
 | `R2_ACCESS_KEY_ID` / `R2_SECRET_ACCESS_KEY` | R2 → Manage API tokens 建的令牌，权限选 Object Read & Write，只限这个桶 |
 
-### 启用更新清单签名（还没启用）
-
-软件装更新前要核对清单上的签名，签名的私钥不放在桶里，所以桶、域名或上传令牌被人拿到，也推不了假的更新。启用只做一次：
-
-1. 本机运行 `node scripts/update-sign.mjs keygen --out <仓库外的文件夹>`，得到私钥文件 `lyrae-update-private.pem`，屏幕上会打印公钥。
-2. 私钥全文存进仓库 Secret `LYRAE_UPDATE_KEY`，另存一份到密码管理器。**丢了就没法再给已装的软件推自动更新**，用户只能手动下载。
-3. 公钥填进 `electron/updateSignature.cjs` 的 `UPDATE_PUBLIC_KEYS`，随下一版发出去。从装上那一版起，没有签名的更新一律不装。
-4. 换钥匙：先发一版同时认新旧两把公钥，等大家升上来再换私钥、去掉旧公钥。
-
 粘贴 Secret 时末尾容易带上换行，`aws` 会因此报 `Invalid endpoint`（第一次补货就遇到过）。脚本现在会自动去掉四个值首尾的空白；端点末尾多带了 `/<桶名>` 也会自动去掉。这两种情况都会在运行日志里留一条黄色警告，看到了就去 Settings 里把那个 Secret 重新粘贴一次。
+
+### 更新清单签名（2026-12-22 #466 起）
+
+软件装更新前要核对清单上的签名。签名的私钥不放在桶里，所以桶、域名或上传令牌被人拿到，也推不了假的更新。从带公钥的那一版起，没有签名的更新一律不装。
+
+- 私钥在仓库 Secret `LYRAE_UPDATE_KEY`（`lyrae-update-private.pem` 全文），另外要有一份离线备份。**丢了就没法再给已装的软件推自动更新**，用户只能手动下载。
+- 公钥在 `electron/updateSignature.cjs` 的 `UPDATE_PUBLIC_KEYS`。
+- 存好或换过私钥后：Actions → **Check update signing key** → Run workflow，绿了就是对的。正式发版时也会先查这一步，不对就停在打包之前。
+- 换钥匙（没泄露时）：运行 `node scripts/update-sign.mjs keygen --out <仓库外的文件夹>`，先发一版同时认新旧两把公钥，等大家升上来再换 Secret、去掉旧公钥。
+- 私钥泄露时：光有私钥推不了更新，还要能改桶里的文件。先换掉 R2 令牌，再尽快走一遍换钥匙。
 
 ## 第一次切换（2026-12-08 已完成，#423）
 

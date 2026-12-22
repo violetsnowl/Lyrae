@@ -4,9 +4,9 @@
  *   node scripts/update-sign.mjs keygen --out <仓库外的目录>   生成一对钥匙：私钥写进文件，公钥打印出来
  *   node scripts/update-sign.mjs sign --dir <资产目录>          给 latest.yml / latest-linux.yml 签名，签完立刻验一遍
  *   node scripts/update-sign.mjs verify --dir <资产目录>        只验
+ *   node scripts/update-sign.mjs check-key                      核对私钥和软件里内置的公钥是不是一对（发版流程一开头就跑）
  *
  * 私钥从环境变量 LYRAE_UPDATE_KEY 读（PEM 全文），不接受命令行参数，免得留在命令历史和日志里。
- * 内置公钥还没填时，sign / verify 什么都不做，只说明一句。
  */
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -42,6 +42,23 @@ export function generateKeys() {
   return { privatePem: privateKey.export({ format: 'pem', type: 'pkcs8' }), publicB64: publicKey.export({ format: 'der', type: 'spki' }).toString('base64') };
 }
 
+/** 读私钥。从网页粘贴 Secret 时换行可能丢掉或变成空格，所以只取中间那段内容重新拼，不要求格式完好。 */
+export function loadPrivateKey(text) {
+  const body = String(text ?? '').replace(/-----[^-]+-----/g, '').replace(/\s+/g, '');
+  try {
+    const key = crypto.createPrivateKey({ key: Buffer.from(body, 'base64'), format: 'der', type: 'pkcs8' });
+    if (key.asymmetricKeyType === 'ed25519') return key;
+  } catch {
+    /* 下面统一报错；不带出原始错误，免得把内容写进日志 */
+  }
+  throw new Error('私钥读不出来：应是 keygen 生成的 lyrae-update-private.pem 全文');
+}
+
+/** 私钥对应的公钥是否在内置名单里。 */
+export function keyMatches(text, keys = UPDATE_PUBLIC_KEYS) {
+  return keys.includes(crypto.createPublicKey(loadPrivateKey(text)).export({ format: 'der', type: 'spki' }).toString('base64'));
+}
+
 /** 给一份清单文本补上签名行（已有就换掉）。先核对安装包文件与清单里的 sha512 一致，再签。 */
 export function signManifest(text, { privatePem, dir }) {
   const body = text.split(/\r?\n/).filter((l) => !l.startsWith(`${FIELD}:`)).join('\n').trimEnd();
@@ -53,7 +70,7 @@ export function signManifest(text, { privatePem, dir }) {
     const actual = crypto.createHash('sha512').update(fs.readFileSync(file)).digest('base64');
     if (actual !== f.sha512) throw new Error(`${path.basename(file)} 和清单里的 sha512 对不上`);
   }
-  return `${body}\n${FIELD}: ${crypto.sign(null, payload, crypto.createPrivateKey(privatePem)).toString('base64')}\n`;
+  return `${body}\n${FIELD}: ${crypto.sign(null, payload, loadPrivateKey(privatePem)).toString('base64')}\n`;
 }
 
 /** 逐份验清单；有问题就抛错。 */
@@ -83,12 +100,19 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(file, keys.privatePem, { mode: 0o600 });
     console.log(`[更新签名] 私钥已写到 ${file}\n[更新签名] 公钥（填进 electron/updateSignature.cjs）：${keys.publicB64}`);
+  } else if (cmd === 'check-key') {
+    const text = String(process.env.LYRAE_UPDATE_KEY || '').trim();
+    if (!text) fail('没有读到私钥：仓库 Settings → Secrets and variables → Actions 里缺 LYRAE_UPDATE_KEY');
+    let ok = false;
+    try {
+      ok = keyMatches(text);
+    } catch (err) {
+      fail(err.message);
+    }
+    if (!ok) fail('私钥和软件里内置的公钥不是一对，用它签的更新软件不会认');
+    console.log('[更新签名] ✔ 私钥和软件里的公钥是一对');
   } else if (cmd === 'sign' || cmd === 'verify') {
     const dir = path.resolve(val('--dir') || fail('缺少 --dir <资产目录>'));
-    if (!UPDATE_PUBLIC_KEYS.length) {
-      console.log('[更新签名] 还没有内置公钥，跳过');
-      process.exit(0);
-    }
     try {
       if (cmd === 'sign') {
         const privatePem = String(process.env.LYRAE_UPDATE_KEY || '').trim();
@@ -103,5 +127,5 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
       fail(err.message);
     }
     console.log(`[更新签名] ✔ ${SIGNED_MANIFESTS.join('、')} ${cmd === 'sign' ? '已签名并验过' : '签名正确'}`);
-  } else fail('用法：keygen --out <目录> | sign --dir <目录> | verify --dir <目录>');
+  } else fail('用法：keygen --out <目录> | check-key | sign --dir <目录> | verify --dir <目录>');
 }

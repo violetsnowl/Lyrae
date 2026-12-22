@@ -16,6 +16,22 @@ permissions:
   contents: read
 
 jobs:
+  # 签名私钥缺了或和软件里的公钥对不上时，最后才发现就白打三个平台的包：放在最前面查。只有推标签正式发版才查
+  signing-key:
+    name: 核对更新签名的钥匙
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '24'
+
+      - if: github.event_name == 'push'
+        env:
+          LYRAE_UPDATE_KEY: ${{ secrets.LYRAE_UPDATE_KEY }}
+        run: node scripts/update-sign.mjs check-key
+
   preflight:
     name: 版本核对与纯本地检查
     runs-on: ubuntu-latest
@@ -69,7 +85,7 @@ jobs:
 
   package:
     name: 打包 (${{ matrix.name }})
-    needs: preflight
+    needs: [signing-key, preflight]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -176,7 +192,7 @@ jobs:
             --out "${{ runner.temp }}/all-assets/latest.json" \
             --notes "Lyrae ${{ github.ref_name }}，完整更新说明见发布页。"
 
-      # 软件只装清单签名对得上的更新（electron/updateSignature.cjs）。内置公钥还空着时这一步会直接跳过。
+      # 软件只装清单签名对得上的更新（electron/updateSignature.cjs）
       - name: 给更新清单签名
         env:
           LYRAE_UPDATE_KEY: ${{ secrets.LYRAE_UPDATE_KEY }}

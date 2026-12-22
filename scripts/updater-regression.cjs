@@ -221,7 +221,8 @@ function fakeAutoUpdater(onCheck) {
   };
   return au;
 }
-function harness({ au, app = fakeApp(), platform = 'win32', arch = 'x64', argv = [], fetchFn, ...rest } = {}) {
+/** publicKeys 默认给空（不验签）：状态机用例用的是没签名的假更新；验签有专门的用例。 */
+function harness({ au, app = fakeApp(), platform = 'win32', arch = 'x64', argv = [], fetchFn, publicKeys = [], ...rest } = {}) {
   const pushed = [];
   const warns = [];
   const shell = fakeShell();
@@ -234,6 +235,7 @@ function harness({ au, app = fakeApp(), platform = 'win32', arch = 'x64', argv =
     argv,
     loadUpdater: () => au,
     fetchFn,
+    publicKeys,
     warn: (m) => warns.push(m),
     info: () => {},
     ...rest,
@@ -696,11 +698,17 @@ test('第三方声明：安装包里的依赖和打进 bundle 的依赖都有条
 });
 
 // ---------- 更新清单签名 ----------
-test('更新清单签名：签对了才下载；没签名、换版本、换安装包、别人的钥匙一律拒绝，内置公钥为空时行为不变', async () => {
-  const { generateKeys, readManifest, signManifest, verifyManifests, SIGNED_MANIFESTS } = await import('./update-sign.mjs');
+test('更新清单签名：签对了才下载；没签名、换版本、换安装包、别人的钥匙一律拒绝，内置公钥可用', async () => {
+  const { generateKeys, keyMatches, readManifest, signManifest, verifyManifests, SIGNED_MANIFESTS } = await import('./update-sign.mjs');
   const yaml = require('node:module').createRequire(fs.realpathSync(require.resolve('electron-updater')))('js-yaml');
   const mine = generateKeys();
   const other = generateKeys();
+  // 粘贴进 Secret 时换行丢了、变成空格、多了 Windows 换行，都要认得；内容坏了要报错，且不带出内容
+  for (const text of [mine.privatePem, mine.privatePem.replace(/\n/g, ' '), mine.privatePem.replace(/\n/g, ''), `\r\n${mine.privatePem.replace(/\n/g, '\r\n')}`]) {
+    assert.equal(keyMatches(text, [other.publicB64, mine.publicB64]), true);
+    assert.equal(keyMatches(text, [other.publicB64]), false);
+  }
+  assert.throws(() => keyMatches(mine.privatePem.slice(0, 60), [mine.publicB64]), (e) => /读不出来/.test(e.message) && !e.message.includes(mine.privatePem.slice(30, 50)));
   fs.mkdirSync(tmpBaseDir(), { recursive: true });
   const dir = fs.mkdtempSync(path.join(tmpBaseDir(), 'sign-'));
   try {
@@ -747,6 +755,20 @@ test('更新清单签名：签对了才下载；没签名、换版本、换安�
       assert.match(r.warn, why);
     }
     assert.deepEqual(await run(plain, []), { status: 'ready', downloads: 1, warn: '' });
+    // 内置的公钥必须是能用的 Ed25519 公钥；空了或写坏了，等于不验签或者再也更新不了
+    const { UPDATE_PUBLIC_KEYS } = require('../electron/updateSignature.cjs');
+    assert.ok(UPDATE_PUBLIC_KEYS.length > 0);
+    for (const k of UPDATE_PUBLIC_KEYS) {
+      assert.equal(require('node:crypto').createPublicKey({ key: Buffer.from(k, 'base64'), format: 'der', type: 'spki' }).asymmetricKeyType, 'ed25519');
+    }
+    // 不传 publicKeys（软件里就是这样用的）：默认就要验，别的钥匙签的不认
+    const real = new EventEmitter();
+    Object.assign(real, { downloads: 0, downloadUpdate: async () => void real.downloads++, checkForUpdates: async () => {
+      real.emit('update-available', yaml.load(signed));
+      return { isUpdateAvailable: true, updateInfo: yaml.load(signed) };
+    } });
+    const byDefault = createUpdater({ app: fakeApp(), shell: fakeShell(), platform: 'win32', arch: 'x64', argv: [], loadUpdater: () => real, warn: () => {}, info: () => {} });
+    assert.deepEqual([(await byDefault.check()).status, real.downloads, real.autoDownload], ['error', 0, false]);
 
     for (const name of SIGNED_MANIFESTS) fs.writeFileSync(path.join(dir, name), signed);
     verifyManifests(dir, [mine.publicB64]);
