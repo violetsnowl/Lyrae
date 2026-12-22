@@ -618,6 +618,10 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
     fs.mkdirSync(stubDir, { recursive: true });
     fs.writeFileSync(path.join(stubDir, 'package.json'), JSON.stringify({ version: '0.0.0-lyrae-disabled' }));
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'lyrae', version: '0.1.0' }));
+    // 没有许可证正文和第三方声明就不让发
+    assert.throws(() => checkStagedApp(staging, '0.1.0'), /缺少 LICENSE\.txt[^]*没有 qrc-decoder/);
+    fs.copyFileSync(path.join(__dirname, '..', 'LICENSE'), path.join(staging, 'LICENSE.txt'));
+    fs.writeFileSync(path.join(staging, 'THIRD-PARTY-NOTICES.txt'), ['react 1', 'qrc-decoder 1', 'kuromoji 1', '@neteasecloudmusicapienhanced/api 1', 'librespot（x）', 'Mineradio（x）'].join('\n'));
     assert.equal(checkStagedApp(staging, '0.1.0').version, '0.1.0');
 
     // Mac dmg 无背景图时不设 background，有 build/dmg-background.png 时自动带上
@@ -647,6 +651,43 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
     // 含测试字段或原生文件时拦截
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ name: 'lyrae', version: '0.1.0', lyraeTestNativeShell: true }));
     assert.throws(() => checkStagedApp(staging, '0.1.0'), /lyraeTestNativeShell/);
+  } finally {
+    fs.rmSync(staging, { recursive: true, force: true });
+  }
+});
+
+test('第三方声明：安装包里的依赖和打进 bundle 的依赖都有条目与许可正文，找不到正文就失败', async () => {
+  const { buildNotices, collectPackages } = await import('./third-party-notices.mjs');
+  const esbuild = require('esbuild');
+  const root = path.join(__dirname, '..');
+  fs.mkdirSync(tmpBaseDir(), { recursive: true });
+  const staging = fs.mkdtempSync(path.join(tmpBaseDir(), 'notices-'));
+  try {
+    const dep = (name, pkg, license) => {
+      const dir = path.join(staging, 'node_modules', name);
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', ...pkg }));
+      if (license) fs.writeFileSync(path.join(dir, 'LICENSE'), license);
+    };
+    dep('with-text', { license: 'MIT' }, '某某的许可正文');
+    dep('no-text', { license: 'MIT', author: 'Someone <a@b.c>' });
+    fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ version: '1.2.3', dependencies: { kuromoji: '1', '@neteasecloudmusicapienhanced/api': '1', 'electron-updater': '1' } }));
+    const text = buildNotices(staging);
+    assert.ok(text.includes('/tree/v1.2.3'), '写明对应版本的源码地址');
+    assert.ok(text.includes('某某的许可正文') && /no-text 1\.0\.0[^]*?Copyright \(c\) Someone\n/.test(text));
+    // 主进程与界面两个 bundle 里实际出现的包，一个都不能少
+    const common = { absWorkingDir: root, bundle: true, write: false, metafile: true, logLevel: 'silent', outdir: 'x' };
+    const loader = { '.webp': 'empty', '.png': 'empty', '.jpg': 'empty', '.svg': 'empty', '.woff2': 'empty', '.md': 'text' };
+    const built = await Promise.all([
+      esbuild.build({ ...common, entryPoints: ['src/main/index.ts'], platform: 'node', format: 'cjs', external: ['@neteasecloudmusicapienhanced/*', 'qrcode', 'kuromoji', '@lox-audioserver/node-librespot'] }),
+      esbuild.build({ ...common, entryPoints: ['src/main.tsx'], platform: 'browser', format: 'esm', loader, external: ['/fonts/*'] }),
+    ]);
+    const bundled = new Set(built.flatMap((b) => Object.keys(b.metafile.inputs)).map((f) => /.*node_modules\/((?:@[^/]+\/)?[^/]+)/.exec(f)?.[1]).filter(Boolean));
+    assert.ok(bundled.has('qrc-decoder') && bundled.has('react-dom'));
+    const listed = new Set(collectPackages(staging).map((p) => p.name));
+    assert.deepEqual([...bundled].filter((n) => !listed.has(n)), []);
+    dep('mystery', { license: 'SEE LICENSE IN 某处' });
+    assert.throws(() => buildNotices(staging), /mystery@1\.0\.0/);
   } finally {
     fs.rmSync(staging, { recursive: true, force: true });
   }

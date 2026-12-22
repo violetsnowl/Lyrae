@@ -36,6 +36,11 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
       'node_modules/**',
       'package.json',
     ],
+    // GPL-3.0 正文与第三方声明（package-app.mjs 写进暂存目录）：放在 asar 外，用户能直接打开看
+    extraResources: [
+      { from: 'LICENSE.txt', to: 'LICENSE.txt' },
+      { from: 'THIRD-PARTY-NOTICES.txt', to: 'THIRD-PARTY-NOTICES.txt' },
+    ],
     // 日语罗马音词典：kuromoji 用 path 读 dict 目录，放在 asar 外最稳。
     // Spotify 原生音频模块（@lox-audioserver/node-librespot）：.node 插件必须解包出 asar 才能加载。
     // 网易云接口库是否需要 unpack 以实测为准（它运行时 require 自己的 module/*.js，asar 支持）。

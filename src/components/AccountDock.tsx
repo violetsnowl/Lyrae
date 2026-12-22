@@ -25,6 +25,7 @@ import {
   copyTextToClipboard,
   loadFeedbackDiagnostics,
   openExternalUrl,
+  SOURCE_URL,
   submitUserFeedback,
   type FeedbackUiSnapshot,
 } from '../lib/feedback';
@@ -611,7 +612,7 @@ function WindowShellGroup() {
 }
 
 /**
- * 设置 › 通用 › 关于（应用内更新，桌面版才有）：一行，名称 = Lyrae + 当前版本，小字随状态变，行尾按状态三选一
+ * 设置 › 通用 › 关于（应用内更新，桌面版才有）：下面两行是开源许可与源代码；第一行名称 = Lyrae + 当前版本，小字随状态变，行尾按状态三选一
  * （刷新图标 / 「现在重启」/「去下载…」/ 什么都不放）。图标规则同 §6「行尾图标」：检查中旋转、此时点击无效；
  * 只有用户手动点的那次检查结果是「已是最新」时换成勾，1.5 秒后复原，后台自动检查不换勾。
  */
@@ -678,6 +679,22 @@ function UpdateGroup({ version }: { version: string }) {
           </span>
           {tail}
         </div>
+        <RowButton onClick={() => void window.nebulaAPI?.openLicenses?.()}>
+          <span className="lbl">
+            开源许可<small>GPL-3.0，以及用到的开源项目</small>
+          </span>
+          <span className="act">
+            <IconExternal size={15} />
+          </span>
+        </RowButton>
+        <RowButton onClick={() => void openExternalUrl(SOURCE_URL)}>
+          <span className="lbl">
+            源代码<small>{SOURCE_URL.replace('https://', '')}</small>
+          </span>
+          <span className="act">
+            <IconExternal size={15} />
+          </span>
+        </RowButton>
       </div>
     </>
   );

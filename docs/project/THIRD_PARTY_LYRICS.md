@@ -1,6 +1,6 @@
 # 歌词解码依赖许可证
 
-仅引入独立宽松许可证依赖；未复制 Mineradio 或 Folia 的实现。
+歌词解码只引入独立的宽松许可证依赖。随安装包分发的全部第三方声明由 `scripts/third-party-notices.mjs` 在打包时生成；改自 Mineradio（GPL-3.0）的是汽水扫码登录与酷狗歌单映射，见对应文件开头。
 
 ## qrc-decoder 1.0.2
 

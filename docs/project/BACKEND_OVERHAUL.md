@@ -346,9 +346,9 @@ Electron 二进制缺失时按任务书执行 `node node_modules/electron/instal
 | 封面提供像素与候选，显示留主对话 | 遵守冻结视觉与范围边界 | 自动改听音空间显示会与主线设计冲突 |
 | 无凭据继续匿名和受控验证 | 用户明确不等待扫码确认 | 不能以此声称会员取链已恢复；账号验收明确留待用户本机 |
 
-按任务书阅读参考源码：Mineradio-paused 固定提交 `649c787d22fd283b5431899eca3ee6a509319247`（GPL-3.0）和 Folia-major `0a84c51691a5dedfdf254a91430efca4cea25334`（AGPL-3.0）。参考了媒体文件ID/多档取链、平台失败隔离、真实逐字与译文组织思路。未复制其实现；参考仓库位于本项目之外，未进入提交或bundle。参考：[Mineradio](https://github.com/XxHuberrr/Mineradio-paused)、[Folia](https://github.com/chthollyphile/folia-major)。
+按任务书阅读参考源码：Mineradio-paused 固定提交 `649c787d22fd283b5431899eca3ee6a509319247`（GPL-3.0）和 Folia-major `0a84c51691a5dedfdf254a91430efca4cea25334`（AGPL-3.0）。参考了媒体文件ID/多档取链、平台失败隔离、真实逐字与译文组织思路。本轮（2026-11）未复制其实现；参考仓库位于本项目之外，未进入提交或bundle。（2026-12-22 更正：更早的汽水扫码登录与酷狗歌单映射有改自 Mineradio 的代码，已在文件里署名，见 #463。）参考：[Mineradio](https://github.com/XxHuberrr/Mineradio-paused)、[Folia](https://github.com/chthollyphile/folia-major)。
 
-新增直接依赖 `qrc-decoder@1.0.2`（MIT），其锁定依赖 `pako@2.2.0`（MIT/Zlib）；完整许可保存在 `docs/project/THIRD_PARTY_LYRICS.md`。未引入GPL/AGPL实现到本仓库。许可来源：[qrc-decoder LICENSE](https://github.com/apoint123/qrc-decoder/blob/main/LICENSE)、[pako LICENSE](https://github.com/nodeca/pako/blob/master/LICENSE)。
+新增直接依赖 `qrc-decoder@1.0.2`（MIT），其锁定依赖 `pako@2.2.0`（MIT/Zlib）；完整许可保存在 `docs/project/THIRD_PARTY_LYRICS.md`。本轮未引入GPL/AGPL实现到本仓库。许可来源：[qrc-decoder LICENSE](https://github.com/apoint123/qrc-decoder/blob/main/LICENSE)、[pako LICENSE](https://github.com/nodeca/pako/blob/master/LICENSE)。
 
 Spotify 导入新增 `items.items[].item` 并兼容旧 `tracks.items[].track`，支持 next 分页，验证同域同歌单路径和循环，上限100页/5000项/60秒；没有条目权限明确报错，不假装空歌单。官方文档说明新条目字段与拥有者/协作者权限条件，因此真正复测须用已授权的本人或可协作歌单，不能拿任意公共歌单失败证明分页代码错误。[Get Playlist](https://developer.spotify.com/documentation/web-api/reference/get-playlist)、[Get Playlist Items](https://developer.spotify.com/documentation/web-api/reference/get-playlists-items)。
 

@@ -69,6 +69,13 @@ export function checkStagedApp(stagingDir, expectVersion) {
     /* ignore */
   }
   if (!hasStub) problems.push('unblockmusic-utils 不是禁用桩');
+  // GPL 要求随包给出许可证正文；第三方声明里抽查几个最容易漏的（打进 bundle 的、原生模块里的、改来的代码）
+  const read = (name) => (fs.existsSync(path.join(stagingDir, name)) ? fs.readFileSync(path.join(stagingDir, name), 'utf8') : '');
+  if (!/GNU GENERAL PUBLIC LICENSE/.test(read('LICENSE.txt'))) problems.push('缺少 LICENSE.txt（GPL-3.0 正文）');
+  const notices = read('THIRD-PARTY-NOTICES.txt');
+  for (const name of ['react', 'qrc-decoder', 'kuromoji', '@neteasecloudmusicapienhanced/api', 'librespot', 'Mineradio']) {
+    if (!new RegExp(`^${escapeRegExp(name)}[ （]`, 'm').test(notices)) problems.push(`THIRD-PARTY-NOTICES.txt 里没有 ${name}`);
+  }
   if (problems.length) throw new Error('暂存目录发布前检查未通过：\n  ' + problems.join('\n  '));
   return pkg;
 }

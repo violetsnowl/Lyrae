@@ -18,6 +18,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { buildNotices } from './third-party-notices.mjs';
 import { assertTestFieldPolicy, buildStagedPackage, isAllowedNativeAddon, parsePackageArgs } from './package-args.mjs';
 
 const require = createRequire(import.meta.url);
@@ -230,6 +231,11 @@ const pruned = pruneUnreachable(staging);
 console.log(`[打包] 清掉 ${pruned.length} 个无人依赖的包：${pruned.join(', ')}`);
 trimLibrespotForPlatform(staging, platform);
 assertCleanDeps(staging);
+
+// 3c) 许可证正文与第三方声明：放进安装目录的 resources/（electron-builder 的 extraResources），「关于 › 开源许可」打开的就是它
+step('写许可证与第三方声明');
+fs.copyFileSync(path.join(root, 'LICENSE'), path.join(staging, 'LICENSE.txt'));
+fs.writeFileSync(path.join(staging, 'THIRD-PARTY-NOTICES.txt'), buildNotices(staging));
 
 // 4) 拷运行时文件，保持与仓库相同的相对位置
 step('拷运行时文件');

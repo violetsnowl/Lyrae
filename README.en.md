@@ -32,7 +32,7 @@ When you would rather not pick, switch to the Stream from the left edge: one son
 
 Sign in with your own accounts on **Spotify**, **Apple Music**, and **YouTube Music**, alongside six major Chinese streaming services (**NetEase Cloud Music**, **QQ Music**, **Kugou**, **Kuwo**, **Bodian**, and **Qishui**). Playlists from every service flow into one unified library, and multiple playlists can be merged into a single collection.
 
-When a track is unavailable on its original service, Lyrae uses **same-recording fallback** to locate the exact recording on another service you are signed into, clearly labeling the source. If no full track is accessible under your accounts, it moves on quietly—Lyrae plays complete songs only, never substituting previews or bypassing paywalls.
+When a track is unavailable on its original service, Lyrae uses **same-recording fallback** to locate the exact recording on another service you are signed into, clearly labeling the source. If no full track is accessible under your accounts, Lyrae plays only the preview clip the service provides and labels it as a preview; it never bypasses paywalls.
 
 ## Lyrics Take the Stage
 
@@ -67,7 +67,7 @@ Get it from [Releases](https://github.com/violetsnowl/Lyrae/releases). Versions 
 ## Notice
 
 - Lyrae is a local desktop client. It does not host, store, or distribute audio; all streaming content is requested directly by your machine from the original platforms. Lyrics and cover art are cached locally only.
-- Lyrae respects platform licensing and paid tiers: it does not bypass subscriptions, decrypt protected streams, circumvent anti-scraping measures, or substitute preview clips for full tracks.
+- Lyrae respects platform licensing and paid tiers: it uses only your own accounts and the access they already have, does not bypass subscriptions, and does not pass off preview clips as full tracks. Online songs are read only while playing and are never saved or exported; Spotify tracks are decoded locally with the authorization granted to your account.
 - Lyrae is an independent open-source project unaffiliated with any of the music services listed above. All service names and trademarks belong to their respective owners.
 - Use Lyrae in accordance with each platform's terms of service and applicable local laws.
 
@@ -89,4 +89,6 @@ The source code is licensed under [GPL-3.0](LICENSE). Under Section 7(e) of the 
 
 ## Acknowledgments
 
-Lyrae is built on the work of many open-source projects, including [Electron](https://www.electronjs.org/), [React](https://react.dev/), [Vite](https://vite.dev/), [NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced), [kuromoji.js](https://github.com/takuyaa/kuromoji.js), and [music-metadata](https://github.com/Borewit/music-metadata).
+The Qishui QR sign-in and the Kugou playlist cleanup are adapted from [Mineradio](https://github.com/XxHuberrr/Mineradio-paused) (GPL-3.0). Service integrations were informed by [qishui-music-api](https://github.com/GSQZ/qishui-music-api), [PyBodian](https://github.com/MoeclubM/PyBodian), KuGouMusicApi, youtubei.js, and [Folia](https://github.com/chthollyphile/folia-major).
+
+Lyrae is built on the work of many open-source projects, including [Electron](https://www.electronjs.org/), [React](https://react.dev/), [Vite](https://vite.dev/), [NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced), [librespot](https://github.com/librespot-org/librespot), [kuromoji.js](https://github.com/takuyaa/kuromoji.js), and [music-metadata](https://github.com/Borewit/music-metadata). The full list and licenses ship with the installer: Settings › General › About › Open-source licenses.

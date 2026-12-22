@@ -1,7 +1,8 @@
 import type { DesktopFeedbackDiagnostics, DesktopFeedbackSubmitResult } from './playlist/ipcClient';
 
 export const FEEDBACK_EMAIL = 'feedback@lyrae.top';
-export const GITHUB_ISSUES_URL = 'https://github.com/violetsnowl/Lyrae/issues/new/choose';
+export const SOURCE_URL = 'https://github.com/violetsnowl/Lyrae';
+export const GITHUB_ISSUES_URL = `${SOURCE_URL}/issues/new/choose`;
 export const FEEDBACK_ENDPOINT = 'https://feedback.lyrae.top';
 
 export interface FeedbackUiSnapshot {

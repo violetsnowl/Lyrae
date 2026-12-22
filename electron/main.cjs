@@ -1201,6 +1201,11 @@ app.whenReady().then(async () => {
     console.warn(`[外链] 拒绝打开：${describeUrl(url)}`);
     return false;
   });
+  // 关于 › 开源许可：安装包里打开随包的第三方声明，开发时打开仓库里的 LICENSE
+  ipcMain.handle('nebula:open-licenses', async () => {
+    const file = app.isPackaged ? path.join(process.resourcesPath, 'THIRD-PARTY-NOTICES.txt') : path.join(__dirname, '..', 'LICENSE');
+    return (await shell.openPath(file)) === '';
+  });
   setupRequestInterception();
   // 任务栏缩略图按钮：播放状态由渲染层的系统媒体会话模块报来（nebula:playback-state），点按钮时把命令发回去
   thumbar = createThumbar({

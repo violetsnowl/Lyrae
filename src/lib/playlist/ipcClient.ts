@@ -380,6 +380,8 @@ export interface DesktopApi {
   qishuiCarLogout?: () => IpcResult<boolean>;
   openLocalDirectory: () => IpcResult<{ tracks: DesktopTrack[]; canceled?: boolean }>;
   openExternal: (url: string) => IpcResult<boolean>;
+  /** 用系统自带的程序打开随包的许可证与第三方声明。 */
+  openLicenses?: () => Promise<boolean>;
   /** 播放状态报给主进程（任务栏缩略图按钮与托盘菜单共用）；缩略图 / 托盘命令从 onMediaCommand 回来。 */
   reportPlayback?: (state: { hasSong: boolean; playing: boolean; title?: string; artist?: string; cover?: string }) => void;
   onMediaCommand?: (cb: (command: 'play' | 'pause' | 'toggle' | 'prev' | 'next') => void) => () => void;

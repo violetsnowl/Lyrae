@@ -7,6 +7,8 @@ import path from 'node:path';
 import type { CookieStore } from '../cookieStore';
 import type { AccountInfo } from '../types';
 
+// 扫码登录的流程、设备身份格式和安全页（qishui-sign-engine/security_host.html）改自 Mineradio
+// （作者 XxHuberrr，GPL-3.0，https://github.com/XxHuberrr/Mineradio-paused），2026-08-25 引入，之后有修改。
 const API_BASE = 'https://api.qishui.com';
 const AID = '386088';
 const APP_VERSION = '3.5.2';

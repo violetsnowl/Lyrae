@@ -389,7 +389,7 @@ function isPaymentRefusal(data: any): boolean {
   return (Array.isArray(fail) && fail.some((x: unknown) => x === 'pkg' || x === 'buy')) || /付费/.test(String(data?.error ?? ''));
 }
 
-/** H5 网关歌单歌曲映射 */
+/** H5 网关歌单歌曲映射：文件名与歌手的整理规则改自 Mineradio（作者 XxHuberrr，GPL-3.0，https://github.com/XxHuberrr/Mineradio-paused）。 */
 export function mapKugouPlaylistTrack(item: Record<string, any>): Track | null {
   try {
     const artists = extractKugouArtists(item);

@@ -32,7 +32,7 @@
 
 网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、波点音乐、汽水音乐、Spotify、YouTube Music、Apple Music。用你自己的账号登录，各平台的歌单会汇进同一个曲库，也可以把几张歌单整合成一张。
 
-某首歌在当前平台放不了，Lyrae 会去你已登录的其他平台寻找同一录音，并标明来源。找不到有权限的完整版本，就安静地跳过——它只播完整的一首歌，不拿试听片段充数，也不绕过任何平台的会员权限。
+某首歌在当前平台放不了，Lyrae 会去你已登录的其他平台寻找同一录音，并标明来源。哪里都没有你有权限听的完整版本时，只播放平台给出的试听片段，并在播放条上写明是试听；它不绕过任何平台的会员权限。
 
 ## 歌词是主角
 
@@ -67,7 +67,7 @@
 ## 使用声明
 
 - Lyrae 是运行在你电脑上的客户端。它不提供、不托管、不分发任何音频；所有在线内容都由你的电脑直接向原平台请求，歌词和封面只在本机缓存。
-- Lyrae 尊重各平台的版权与付费权限：不绕过会员限制，不做加密破解或反爬绕过，不以试听片段冒充完整曲目。
+- Lyrae 尊重各平台的版权与付费权限：只用你自己的账号和它已有的权限，不绕过会员限制，不以试听片段冒充完整曲目。在线歌曲只在播放时读取，不保存、不导出；Spotify 的歌曲用你账号取得的授权在本机解码播放。
 - Lyrae 是独立的开源项目，与上述任何音乐平台都没有隶属或合作关系。各平台名称与商标归各自所有者所有。
 - 请在遵守各平台服务条款和当地法律法规的前提下使用。
 
@@ -89,4 +89,6 @@ pnpm desktop
 
 ## 致谢
 
-Lyrae 站在许多开源项目的肩膀上，其中包括 [Electron](https://www.electronjs.org/)、[React](https://react.dev/)、[Vite](https://vite.dev/)、[NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[kuromoji.js](https://github.com/takuyaa/kuromoji.js) 和 [music-metadata](https://github.com/Borewit/music-metadata)。
+汽水音乐的扫码登录和酷狗歌单的整理改自 [Mineradio](https://github.com/XxHuberrr/Mineradio-paused)（GPL-3.0）。各平台的接口用法参考了 [qishui-music-api](https://github.com/GSQZ/qishui-music-api)、[PyBodian](https://github.com/MoeclubM/PyBodian)、KuGouMusicApi、youtubei.js 和 [Folia](https://github.com/chthollyphile/folia-major)。
+
+Lyrae 站在许多开源项目的肩膀上，其中包括 [Electron](https://www.electronjs.org/)、[React](https://react.dev/)、[Vite](https://vite.dev/)、[NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[librespot](https://github.com/librespot-org/librespot)、[kuromoji.js](https://github.com/takuyaa/kuromoji.js) 和 [music-metadata](https://github.com/Borewit/music-metadata)。完整清单和许可证随安装包附带，在 设置 › 通用 › 关于 › 开源许可 里可以打开。
