@@ -143,7 +143,7 @@ export interface ResolveResult {
   quality?: string;
   playable?: boolean;
   error?: string;
-  code?: 'NO_SOURCE' | 'TIMEOUT' | 'CANCELLED' | 'TRIAL_ONLY' | 'AUTH_EXPIRED' | 'PAYMENT_REQUIRED';
+  code?: 'NO_SOURCE' | 'TIMEOUT' | 'CANCELLED' | 'TRIAL_ONLY' | 'AUTH_EXPIRED' | 'PAYMENT_REQUIRED' | 'OFFLINE';
   resolvedAt?: number;
   expiresAt?: number;
   traceId?: string;

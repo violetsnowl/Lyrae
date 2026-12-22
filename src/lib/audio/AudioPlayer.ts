@@ -25,11 +25,17 @@ export interface AudioPlayerState {
   mode: PlayMode;
 }
 
+/** 取链的兜底上限：后端自己最多用 11 秒（Spotify 冷启动），再加 2 秒断网确认，这里要比它们都长。 */
+const RESOLVE_STALL_MS = 14000;
+/** 断网后最多替用户等这么久。 */
+const OFFLINE_WAIT_MS = 10 * 60000;
+
 type Listener = () => void;
 export interface ResolveContext { signal: AbortSignal; forceRefresh: boolean }
 /** 需要用户处理的登录失败不能用自动跳歌掩盖。 */
 export class PlaybackResolutionError extends Error {
-  constructor(message:string,readonly terminal=false){super(message);this.name='PlaybackResolutionError';}
+  /** offline = 断网：停在原曲等网络恢复，见 AudioPlayer.waitForNetwork。 */
+  constructor(message:string,readonly terminal=false,readonly offline=false){super(message);this.name='PlaybackResolutionError';}
 }
 
 /** 播放偏好（音量、静音、播放顺序）的持久化：localStorage，读不到 / 私密模式时用默认值。 */
@@ -93,11 +99,16 @@ class AudioPlayer {
   private failStreak = 0;
   private consecutiveSkips = 0;
   private retriedSongId: number | null = null;
+  /** 上一次断流重取时的播放位置：放过这一段之后再断，算新的一次，可以再重取。 */
+  private retriedAt = 0;
   private trialEndedId: number | null = null;
   private stallTimer: number | null = null;
   private generation = 0;
   private request: AbortController | null = null;
   private skipTimer: number | null = null;
+  /** 断网等待：下一次重试的计时器，以及从什么时候开始等的（不在等就是 null）。 */
+  private netTimer: number | null = null;
+  private offlineSince: number | null = null;
   private wantsPlay = false;
   private activeSource = false;
   private pendingSeek = 0;
@@ -145,7 +156,10 @@ class AudioPlayer {
     }
     this.bindMedia(this.el, true);
     // 测试环境的模拟 window 可能没有 addEventListener（player-regression）
-    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') window.addEventListener('pagehide', () => this.savePosition());
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+      window.addEventListener('pagehide', () => this.savePosition());
+      window.addEventListener('online', () => this.retryNetwork());
+    }
   }
 
   private savePrefs(): void {
@@ -898,6 +912,9 @@ class AudioPlayer {
     this.clearStallTimer();
     if (this.skipTimer !== null) window.clearTimeout(this.skipTimer);
     this.skipTimer = null;
+    if (this.netTimer !== null) window.clearTimeout(this.netTimer);
+    this.netTimer = null;
+    this.offlineSince = null;
     this.wantsPlay = false;
     this.activeSource = false;
     this.el.pause();
@@ -958,7 +975,7 @@ class AudioPlayer {
     const request = new AbortController();
     this.request?.abort();
     this.request = request;
-    this.armStallTimer();
+    this.armStallTimer(RESOLVE_STALL_MS);
     void Promise.resolve().then(() => resolver(track, reason, { signal: request.signal, forceRefresh })).then(resolved => {
       if (generation !== this.generation || request.signal.aborted) return;
       this.request = null;
@@ -966,8 +983,9 @@ class AudioPlayer {
       // 换歌单会重映射曲库下标；异步结果不能把旧下标写回。
       this.acceptResolved({ ...resolved, id: this.state.song?.id ?? resolved.id }, generation, this.pendingSeek);
     }).catch((error:unknown) => {
-      if (generation === this.generation && !request.signal.aborted)
-        this.skipAfterFail(error instanceof Error ? error.message : undefined,error instanceof PlaybackResolutionError && error.terminal);
+      if (generation !== this.generation || request.signal.aborted) return;
+      if (error instanceof PlaybackResolutionError && error.offline) this.waitForNetwork();
+      else this.skipAfterFail(error instanceof Error ? error.message : undefined,error instanceof PlaybackResolutionError && error.terminal);
     });
   }
 
@@ -981,6 +999,7 @@ class AudioPlayer {
     this.state.playing = false;
     this.state.error = null;
     this.pendingSeek = at;
+    this.offlineSince = null;
     this.activeSource = true;
     if (this.el.getAttribute('src') !== track.audio) this.el.src = track.audio;
     try { this.el.currentTime = at; } catch { /* 元数据就绪时再定位 */ }
@@ -1123,12 +1142,49 @@ class AudioPlayer {
     this.state.error = '音源中断，正在重新获取…';
     this.pendingSeek = at;
     this.emit();
-    if (this.retriedSongId === track.id) { this.skipAfterFail(); return; }
+    if (this.retriedSongId === track.id && Math.abs(at - this.retriedAt) < 20) { this.skipAfterFail(); return; }
     this.retriedSongId = track.id;
+    this.retriedAt = at;
     this.resolveTrack(track, 'error', true);
   };
 
+  /**
+   * 断网：停在当前这首等网络回来，不跳歌、不置灰；从断掉的位置接着放。
+   * 等待期间仍算加载中，点暂停、换歌都会取消。最多等 10 分钟，之后停下等用户点播放——免得合盖过夜、早上连上网突然出声。
+   */
+  private waitForNetwork(): void {
+    if (this.state.song?.source === 'local') { this.skipAfterFail(); return; }
+    const at = this.pendingSeek || this.state.currentTime;
+    const since = this.offlineSince ?? Date.now();
+    const waited = Date.now() - since;
+    const keep = this.wantsPlay && waited < OFFLINE_WAIT_MS;
+    this.cancelLoad();
+    this.wantsPlay = keep;
+    this.pendingSeek = at;
+    this.resumeFromState = true;
+    this.retriedSongId = null;
+    this.state.currentTime = at;
+    this.state.playing = false;
+    this.state.loading = keep;
+    this.state.failed = false;
+    this.state.error = keep ? '网络断开了，恢复后会接着放' : '网络断开了，联网后点播放继续';
+    if (keep) {
+      this.offlineSince = since;
+      // 越等越稀：3 秒起，最长半分钟一次；系统报告联网时立刻重试（constructor 里的 online 事件）
+      this.netTimer = window.setTimeout(() => this.retryNetwork(), Math.min(30000, Math.max(3000, waited / 2)));
+    }
+    this.emit();
+  }
+
+  private retryNetwork(): void {
+    if (this.netTimer === null || !this.state.song) return;
+    window.clearTimeout(this.netTimer);
+    this.netTimer = null;
+    this.resolveTrack(this.state.song, 'error', true);
+  }
+
   private skipAfterFail(reason?:string,terminal=false): void {
+    if (!terminal && this.state.song?.source !== 'local' && typeof navigator !== 'undefined' && navigator.onLine === false) { this.waitForNetwork(); return; }
     const continueQueue = this.wantsPlay;
     this.cancelLoad();
     const generation = this.generation;
@@ -1151,7 +1207,7 @@ class AudioPlayer {
   }
 
   /** 取链与播放缓冲均有上限；waiting 时也重新启动保护。 */
-  private armStallTimer(): void {
+  private armStallTimer(ms = 10000): void {
     this.clearStallTimer();
     const generation = this.generation;
     this.stallTimer = window.setTimeout(() => {
@@ -1159,7 +1215,7 @@ class AudioPlayer {
       if (generation !== this.generation || !this.state.loading) return;
       if (this.activeSource) this.onError();
       else this.skipAfterFail();
-    }, 10000);
+    }, ms);
   }
 
   private clearStallTimer(): void {

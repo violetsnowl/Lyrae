@@ -405,7 +405,7 @@ checkAsync('SongResolver probe rejection falls back to error', async () => {
   assert.ok(r);
   assert.strictEqual(r.url, '');
   assert.strictEqual(r.playable, false);
-  assert.match(r.error, /探测|probe/);
+  assert.match(r.error, /未获取到可播音源/);
 });
 
 // ---------- 11) IPC: quality list ----------

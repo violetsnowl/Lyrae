@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import {createRequire} from 'node:module';
 const require=createRequire(import.meta.url);
-const {SongResolver,requestScope,withRequestScope,AudioProxy,probeAudioUrl,looksLikeAudio,createFallbackPriorityProvider}=require('../dist-main/index.cjs');
+const {SongResolver,requestScope,withRequestScope,AudioProxy,probeAudioUrl,looksLikeAudio,createFallbackPriorityProvider,isOnline}=require('../dist-main/index.cjs');
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 const song={id:'qq:x',sourceId:'x',platform:'qq',title:'测试曲',artist:'测试歌手',duration:240,album:'测试专辑',originalUrl:'',fallbackUrl:'',cover:''};
 const adapters=()=>Object.fromEntries(['qq','netease','kugou','spotify','qishui'].map(platform=>[platform,{platform,searchSongs:async()=>[],fetchSongUrl:async()=>null}]));
@@ -73,6 +73,19 @@ await test('仅剩试听保留试听标记，权益不足不能报成完整音�
  const a=adapters();a.qq.fetchSongUrl=async()=>({url:'https://test/trial',trial:true,trialEndTime:30000});
  const r=await make(a).resolve(song);assert.equal(r.code,'TRIAL_ONLY');assert.equal(r.trialEndTime,30000);
  a.qq.fetchSongUrl=async()=>({url:'',playable:false,code:'RIGHTS_OR_UNAVAILABLE'});const failed=await make(a).resolve(song);assert.equal(failed.playable,false);assert.match(failed.error,/权限或版权/);
+});
+await test('断网时报 OFFLINE 而不是没有音源，联网后立即恢复兜底；在线时照旧报没有音源',async()=>{
+ const a=adapters();let online=false,checks=0;
+ a.qq.fetchSongUrl=async()=>{if(!online)throw new TypeError('fetch failed');return null};
+ a.kugou.searchSongs=async()=>{if(!online)throw new TypeError('fetch failed');return [{...song,platform:'kugou'}]};a.kugou.fetchSongUrl=async()=>({url:'https://test/kg'});
+ const r=make(a);r.setConnectivityCheck(async()=>{checks++;return online});
+ for(let i=0;i<4;i++){const x=await r.resolve({...song,sourceId:'o'+i});assert.equal(x.code,'OFFLINE');assert.match(x.error,/网络/);}
+ online=true;assert.equal((await r.resolve(song)).platform,'kugou');assert.equal(checks,4,'拿到音源就不用再确认');
+ a.kugou.searchSongs=async()=>[];const none=await r.resolve({...song,sourceId:'none',title:'别的歌'});assert.equal(none.code,'NO_SOURCE');assert.match(none.error,/未获取到可播音源/);
+});
+await test('连通性确认：任意一家有响应就算在线，都连不上才算断网',async()=>{
+ const s=http.createServer((q,r)=>{r.statusCode=503;r.end()});await new Promise(r=>s.listen(0,'127.0.0.1',r));const up=`http://127.0.0.1:${s.address().port}/`;
+ try{assert.equal(await isOnline(['http://127.0.0.1:1/',up],500),true);assert.equal(await isOnline(['http://127.0.0.1:1/'],500),false);}finally{s.closeAllConnections();s.close();}
 });
 await test('会员刷新在后台，不阻塞路由，并排除无供流平台',async()=>{
  const p=createFallbackPriorityProvider(Object.fromEntries(['qq','netease','kugou','spotify'].map(k=>[k,{getAccount:()=>new Promise(()=>{})}])));

@@ -27,7 +27,7 @@ type Timings = NonNullable<ResolveResult['timings']>;
 let sequence = 0;
 const failure = (t: Track, code: ResolveResult['code'] = 'NO_SOURCE'): ResolveResult => ({
   url: '', platform: t.platform, sourceId: t.sourceId, fallback: false, playable: false, code,
-    error: code === 'AUTH_EXPIRED' ? QQ_AUTH_EXPIRED : code === 'CANCELLED' ? '播放请求已取消' : code === 'TIMEOUT' ? '音源解析超时' : '主平台与兜底平台均未获取到可播音源（含音源探测过滤）',
+    error: code === 'AUTH_EXPIRED' ? QQ_AUTH_EXPIRED : code === 'CANCELLED' ? '播放请求已取消' : code === 'TIMEOUT' ? '获取音源超时' : code === 'OFFLINE' ? '网络连接不可用' : '各平台都未获取到可播音源',
 });
 const codeOf = (e: unknown): 'TIMEOUT' | 'CANCELLED' | 'NO_SOURCE' => e instanceof RequestCancelled ? e.code : 'NO_SOURCE';
 const remember = <T>(map: Map<string, T>, key: string, value: T, max = 256): void => {
@@ -48,6 +48,14 @@ export class SongResolver {
     this.policy = { ...POLICY, ...policy };
   }
   setFallbackTargets(getTargets: () => Promise<FallbackTarget[]>): void { this.fallbackTargets = getTargets; }
+  private online: (() => Promise<boolean>) | null = null;
+  setConnectivityCheck(online: () => Promise<boolean>): void { this.online = online; }
+  /** 没拿到音源时确认是不是断网：断网要停在原曲等，不能当成「这首没有」一路跳下去。 */
+  private async tagOffline(result: ResolveResult): Promise<ResolveResult> {
+    if (result.url || !this.online || (result.code !== 'NO_SOURCE' && result.code !== 'TIMEOUT') || await this.online()) return result;
+    this.health.clear(); // 断网攒下的失败不算平台的账，否则连上后还要再等 30 秒才肯兜底
+    return { ...result, code: 'OFFLINE', error: '网络连接不可用' };
+  }
   invalidate(): void {
     this.epoch++; this.cache.clear(); this.matches.clear(); this.health.clear();
     for (const job of this.jobs.values()) job.control.abort(new RequestCancelled('CANCELLED'));
@@ -103,7 +111,7 @@ export class SongResolver {
           : this.policy.totalMs;
       created.promise = withRequestScope(totalBudget, () => this.run(track, quality, primaryExpired, traceId, timings), {
         signal: created.control.signal, forceRefresh: options.forceRefresh, detached: true,
-      }).catch(e => ({...failure(track,codeOf(e)),traceId,timings:[...timings,{stage:'budget',platform:track.platform,ms:Date.now()-start,outcome:codeOf(e)}]})).then(result => {
+      }).catch(e => ({...failure(track,codeOf(e)),traceId,timings:[...timings,{stage:'budget',platform:track.platform,ms:Date.now()-start,outcome:codeOf(e)}]})).then(r => this.tagOffline(r)).then(result => {
         this.report(result,start);
         if (result.url && result.playable && epoch === this.epoch && !created.control.signal.aborted) remember(this.cache,key,{result,cachedUntil:Date.now()+this.policy.cacheMs});
         return result;

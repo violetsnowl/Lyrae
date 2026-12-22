@@ -42,7 +42,7 @@ export async function resolveTrackForPlay(track: Track, _reason: 'empty' | 'erro
   );
   if (context?.signal.aborted) return null;
   if (!res.ok || !res.data?.url || res.data.playable === false)
-    throw new PlaybackResolutionError(res.ok ? res.data?.error || '未获取到可播音源' : '播放服务暂时不可用',res.ok && res.data?.code==='AUTH_EXPIRED');
+    throw new PlaybackResolutionError(res.ok ? res.data?.error || '未获取到可播音源' : '播放服务暂时不可用', res.ok && res.data?.code === 'AUTH_EXPIRED', res.ok && res.data?.code === 'OFFLINE');
   return toFrontendTrack({ ...toBackendTrack(track), originalUrl: res.data.url }, track.id, {
     trial: res.data.trial, trialEndTime: res.data.trialEndTime, quality: res.data.quality,
     via: viaOf(res.data), resolvedAt: res.data.resolvedAt, expiresAt: res.data.expiresAt,

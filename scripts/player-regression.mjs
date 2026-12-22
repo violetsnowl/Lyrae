@@ -251,6 +251,46 @@ test('换歌单后移除队列里的歌不改动新曲库；插播时记住的�
  assert.equal(p.getResumeIndex(),3,'移除过两首后，队列下标是 1，曲库下标是 3');
  p.next();assert.equal(p.state.song.id,4);
 });
+test('断网切歌停在这一首等，不跳歌不置灰；恢复后接着放',async p=>{
+ const songs=[track(1),track(2),track(3)];let online=false,calls=0;
+ p.emptyResolver=p.retryResolver=async t=>{calls++;if(!online)throw new PlaybackResolutionError('网络连接不可用',false,true);return resolved(t)};
+ p.playSong(songs[1],songs);await wait(450);
+ assert.equal(calls,1);assert.equal(p.state.song.id,2);assert.equal(p.state.failed,false);
+ assert.equal(p.state.loading,true);assert.equal(p.getState().playIntent,true);assert.match(p.state.error,/网络断开/);
+ online=true;p.retryNetwork();await tick();
+ assert.equal(p.state.song.id,2);assert.equal(p.state.playing,true);assert.equal(p.state.error,null);
+});
+test('播到一半断网，恢复后从断掉的位置接着放；等待中点暂停就不再自动出声',async p=>{
+ const songs=[track(1),track(2)];let online=true;
+ p.emptyResolver=p.retryResolver=async t=>{if(!online)throw new PlaybackResolutionError('网络连接不可用',false,true);return resolved(t)};
+ p.playSong(songs[0],songs);await tick();p.el.currentTime=97;online=false;p.el.fail();await tick();
+ assert.equal(p.state.song.id,1);assert.equal(p.state.currentTime,97);assert.equal(p.state.loading,true);
+ online=true;p.retryNetwork();await tick();assert.equal(p.el.currentTime,97);assert.equal(p.state.playing,true);
+ p.el.currentTime=130;online=false;p.el.fail();await tick();p.toggle();
+ assert.equal(p.state.loading,false);assert.equal(p.getState().playIntent,false);
+ online=true;p.retryNetwork();await tick();assert.equal(p.state.playing,false,'用户已经按了暂停');
+ p.toggle();await tick();assert.equal(p.state.song.id,1);assert.equal(p.el.currentTime,130);assert.equal(p.state.playing,true);
+});
+test('断网超过 10 分钟停下等用户，不在很久之后突然出声',async p=>{
+ const now=Date.now;let clock=now();Date.now=()=>clock;
+ try{
+  p.emptyResolver=p.retryResolver=async()=>{throw new PlaybackResolutionError('网络连接不可用',false,true)};
+  p.playSong(track(1),[track(1),track(2)]);await tick();assert.equal(p.getState().playIntent,true);
+  clock+=11*60000;p.retryNetwork();await tick();
+  assert.equal(p.getState().playIntent,false);assert.equal(p.state.loading,false);assert.equal(p.state.failed,false);assert.match(p.state.error,/点播放继续/);
+ }finally{Date.now=now;}
+});
+test('本地文件坏了照常跳过，不当成断网',async p=>{
+ const songs=[{...track(1,'file:///bad.mp3'),source:'local'},{...track(2,'file:///ok.mp3'),source:'local'}];
+ p.emptyResolver=p.retryResolver=async()=>{throw new PlaybackResolutionError('网络连接不可用',false,true)};
+ p.playSong(songs[0],songs);await tick();p.el.fail();await wait(450);assert.equal(p.state.song.id,2);
+});
+test('同一首放过一段后再次断流仍会重取，原地反复断才跳过',async p=>{
+ const songs=[track(1),track(2)];p.emptyResolver=p.retryResolver=async t=>resolved(t);
+ p.playSong(songs[0],songs);await tick();p.el.currentTime=60;p.el.fail();await tick();
+ p.el.currentTime=150;p.el.fail();await tick();assert.equal(p.state.song.id,1);assert.equal(p.el.currentTime,150);
+ p.el.currentTime=152;p.el.fail();await wait(450);assert.equal(p.state.song.id,2);
+});
 let failed=0;
 for (const c of cases) { const p=make(); try { await c.run(p); console.log(`通过 ${c.name}`); } catch(e) { failed++; console.log(`失败 ${c.name}: ${e.message}`); } finally { p.stop(); } }
 audioPlayer.stop();

@@ -123,6 +123,7 @@ const {
   SPOTIFY_SCOPES,
   SpotifyAudioService,
   SPOTIFY_STREAM_PREFIX,
+  isOnline,
 } = require('../dist-main/index.cjs');
 
 // wallpaper:// 自定义协议（壁纸预览/媒体服务，支持 Range）
@@ -1059,6 +1060,7 @@ app.whenReady().then(async () => {
   // 多平台 VIP 路由：按已登录账号的 SVIP/VIP 状态决定音源兜底顺序（汽水仅作歌单来源）
   const fallbackPriority = createFallbackPriorityProvider(loginAdapters);
   resolver.setFallbackTargets(fallbackPriority);
+  resolver.setConnectivityCheck(isOnline);
   cookies.onChange(() => { resolver.invalidate(); fallbackPriority.invalidate(); clearProbeCache(); qqSession(http).clear(); qqRights.clear(); });
 
   registerIpcHandlers(ipcMain, {
