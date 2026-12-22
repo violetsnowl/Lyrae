@@ -478,7 +478,8 @@ export function toFrontendTrack(
     source: t.platform,
     sourceId: t.sourceId,
     album: t.album,
-    cover: t.cover,
+    // 旧版把本地封面编码在曲目里（而且编错了，从来显示不出来），会话因此大到每次换歌都卡：恢复时丢掉
+    cover: t.cover?.startsWith('data:') ? '' : t.cover,
     coverInfo: t.coverInfo,
     duration: t.duration,
     trial: extra?.trial,

@@ -35,6 +35,16 @@ export function artworkFor(cover: string | undefined): MediaImage[] {
   ];
 }
 
+/** 系统媒体卡片只认 http / data / blob 地址：本地音乐的封面（localcover://）要先读出来换成 blob 地址。 */
+async function blobCover(cover: string): Promise<string | null> {
+  try {
+    const res = await fetch(cover);
+    return res.ok ? URL.createObjectURL(await res.blob()) : null;
+  } catch {
+    return null;
+  }
+}
+
 /** 桌面端经 preload 暴露的两个口子；浏览器里没有，返回 undefined。 */
 function desktopBridge(): MediaSessionBridge | undefined {
   const api = typeof window !== 'undefined' ? window.nebulaAPI : undefined;
@@ -70,6 +80,7 @@ export function installMediaSession(
   }
 
   let metaKey = '';
+  let blobUrl = '';
   let lastPlaying: boolean | null = null;
   let lastReport = '';
   // 上一次报给系统的进度：用来推算「正常播放时现在应该在哪」，偏离太多才重报
@@ -85,13 +96,23 @@ export function installMediaSession(
     const key = song ? [song.title, song.artist, song.album ?? '', cover.length, cover.slice(0, 96)].join('\u0001') : '';
     if (key !== metaKey) {
       metaKey = key;
-      try {
-        session.metadata = song
-          ? new MediaMetadata({ title: song.title, artist: song.artist, album: song.album ?? '', artwork: artworkFor(cover) })
-          : null;
-      } catch {
-        /* 封面格式不合法等：不让它影响播放 */
-      }
+      const show = (src: string) => {
+        try {
+          session.metadata = song
+            ? new MediaMetadata({ title: song.title, artist: song.artist, album: song.album ?? '', artwork: artworkFor(src) })
+            : null;
+        } catch {
+          /* 封面格式不合法等：不让它影响播放 */
+        }
+      };
+      const local = cover.startsWith('localcover:');
+      show(local ? '' : cover);
+      if (local) void blobCover(cover).then((src) => {
+        if (!src) return;
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        blobUrl = src;
+        if (metaKey === key) show(src);
+      });
       pos = null; // 换歌：进度一定要重报
     }
 

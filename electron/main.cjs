@@ -124,6 +124,8 @@ const {
   SpotifyAudioService,
   SPOTIFY_STREAM_PREFIX,
   isOnline,
+  LocalCovers,
+  LOCAL_COVER_SCHEME,
 } = require('../dist-main/index.cjs');
 
 // wallpaper:// 自定义协议（壁纸预览/媒体服务，支持 Range）
@@ -138,6 +140,8 @@ protocol.registerSchemesAsPrivileged([
       stream: true,
     },
   },
+  // 本地音乐的内嵌封面：localcover://c/<文件名>（见 src/main/services/localCovers.ts）
+  { scheme: LOCAL_COVER_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
   // 网页壁纸：每张壁纸是自己的来源 wpweb://<id>（标准、安全来源，localStorage / 模块脚本可用），跑在沙箱 iframe 里
   {
     scheme: 'wpweb',
@@ -786,6 +790,16 @@ function setupRequestInterception() {
   );
 }
 
+/** 本地封面过大时缩到长边 1200：听音空间全屏展示也够用。 */
+function shrinkCover(data) {
+  const image = nativeImage.createFromBuffer(data);
+  if (image.isEmpty()) return null;
+  const { width, height } = image.getSize();
+  if (Math.max(width, height) <= 1200) return null;
+  return image.resize({ ...(width >= height ? { width: 1200 } : { height: 1200 }), quality: 'best' }).toJPEG(90);
+}
+let localCovers = null;
+
 /**
  * 本地音乐导入：系统原生文件夹选择器 → 递归扫描 mp3/flac/m4a/aac/ogg/wav →
  * music-metadata 提取 ID3/FLAC/M4A 元数据（歌名/歌手/专辑/内置封面/时长）→ 返回标准 Track 列表。
@@ -836,10 +850,7 @@ async function handleOpenLocalDirectory() {
   for (const f of files) {
     try {
       const meta = await mm.parseFile(f, { duration: true });
-      const pic = meta.common.picture?.[0];
-      const cover = pic?.data?.length
-        ? `data:${pic.format || 'image/jpeg'};base64,${pic.data.toString('base64')}`
-        : '';
+      const cover = await localCovers.save(meta.common.picture?.[0]?.data);
       tracks.push({
         id: `local:${f}`,
         title: meta.common.title || path.basename(f, path.extname(f)),
@@ -857,6 +868,7 @@ async function handleOpenLocalDirectory() {
       /* 损坏/不支持的音频跳过 */
     }
   }
+  void localCovers.prune(tracks.map((t) => t.cover).filter(Boolean));
   return { ok: true, data: { tracks, canceled: false } };
 }
 
@@ -936,6 +948,8 @@ app.whenReady().then(async () => {
     wallpaperLive,
   );
   const mergedStore = new MergedPlaylistStore(app.getPath('userData'));
+  localCovers = new LocalCovers(path.join(app.getPath('userData'), 'local-covers'), shrinkCover);
+  protocol.handle(LOCAL_COVER_SCHEME, (request) => localCovers.handle(request));
   protocol.handle('wallpaper', (request) => wallpaperLibrary.handle(request));
   protocol.handle('wpweb', (request) => wallpaperLibrary.handleWeb(request));
   // 网页壁纸不给任何权限（摄像头、麦克风、定位、通知等）；其他页面保持 Electron 默认的放行

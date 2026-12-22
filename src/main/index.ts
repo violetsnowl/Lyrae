@@ -7,6 +7,7 @@ export * from './requestScope';
 export * from './audioProxy';
 export * from './audioProbe';
 export * from './services/connectivity';
+export * from './services/localCovers';
 export * from './ncm/ncmApi';
 export * from './encrypt/ncmCrypto';
 export * from './parsers/lyricParser';
