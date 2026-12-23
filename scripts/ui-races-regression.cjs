@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应；悬停时缩放不冻住。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -64,6 +64,32 @@ const { openHarness } = require('./ui-harness.cjs');
       const far = await read();
       if (far) assert.ok(far.hover < near.hover * 0.8 && far.hover >= far.base * 1.1, `拉远后要一起变小（${JSON.stringify({ near, far })}）`);
     }),
+    test('前奏居中的大歌名：漫游时不垫在封面后面，封面让开了完整出现，一动又收回；隐藏封面时照旧显示', async (page) => {
+      // 测试歌单没有歌词，整首都算前奏；只有 库曲1 一开头就唱
+      const opacity = () => page.evaluate(() => { const n = document.querySelector('.lyrics-intro'); return n && Number(getComputedStyle(n).opacity); });
+      const until = (min, max) => page.waitForFunction(([lo, hi]) => { const n = document.querySelector('.lyrics-intro'); const o = n && Number(getComputedStyle(n).opacity); return o !== null && o >= lo && o <= hi; }, [min, max], { timeout: 12000 });
+      await page.mouse.move(700, 420);
+      assert.equal(await opacity(), 0, '漫游时不出现');
+      await page.evaluate(() => { const p = window.__nebula.player; if (!p.getState().playing) p.toggle(); });
+      await page.waitForSelector('.app[data-listen]', { timeout: 12000 });
+      await until(0.9, 1);
+      // 聆听中自己换歌：歌名是新挂上去的，交接这时已经停稳，进度要当场补给它
+      const play = (i) => page.evaluate((n) => { void window.__nebula.player.playSong(window.__nebula.songsData()[n]); }, i);
+      await play(1);
+      await page.waitForFunction(() => !document.querySelector('.lyrics-intro'));
+      await play(2);
+      await page.waitForFunction(() => document.querySelector('.lyrics-intro .li-title')?.textContent === '库曲2');
+      assert.ok(await opacity() >= 0.9, '聆听中换歌，下一首的歌名也要完整出现');
+      await page.mouse.move(760, 460, { steps: 6 });
+      await until(0, 0);
+      await page.evaluate(() => localStorage.setItem('music-nebula.ui-hide-cards', '1'));
+      await page.reload();
+      await page.waitForSelector('.stage-3d.is-cards-hidden');
+      await page.mouse.move(700, 420);
+      await until(0.9, 1);
+    }, { patch: () => {
+      window.nebulaAPI.fetchLyric = async (t) => (t.sourceId === '库1' ? { ok: true, data: { lines: [{ timeMs: 0, text: '第一句' }, { timeMs: 20000, text: '第二句' }] } } : { ok: false, error: 'not-found' });
+    } }),
     test('先点慢歌单再点快歌单：画面停在后点的歌单', async (page) => {
       await page.evaluate(() => { window.__delay.slow = 2200; });
       const row = (name) => page.locator('.sd-left .pl-row', { hasText: name }).first();

@@ -3340,6 +3340,19 @@ html[data-tray-menu] #root {
   max-width: min(80vw, 1100px);
 }
 
+/* 台上有封面时，居中的歌名和漫游歌词守同一条规矩（NEBULA_UI_SYSTEM §7.1）：漫游时主角是封面，这一行垫在封面后面只会被切成几截
+   （歌名在正在播放的那张封面下面、播放条上都有），封面让开了才随交接出现。隐藏了封面、台上没有歌、停用交接时没人挡着，照旧显示 */
+.app[data-listen-style] .lyrics-intro.is-yield {
+  opacity: calc(0.92 * var(--lk, 0));
+}
+.app[data-listen-style][data-lk] .lyrics-intro.is-yield {
+  transition: none;
+}
+/* 版面、穿行聆听时有自己的前奏画面，这一行两头都不出现；穿行把透明度写在行内，要 !important 才压得住 */
+:root[data-stage-mode] .app[data-listen-style] .lyrics-intro.is-yield {
+  opacity: 0 !important;
+}
+
 /* 版面模式下前奏的歌名随交接淡出（2026-11-22 用户验收：聆听时版面第一页和歌名叠在一起）：版面从开头就把第一页印好，
    聆听中由版面接手，歌名只在漫游时出现 */
 :root[data-stage-mode='page'] .app[data-lk] .lyrics-intro {

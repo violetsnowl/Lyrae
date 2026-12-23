@@ -48,6 +48,8 @@ interface LyricsLayerProps {
   /** 前奏/纯音乐时居中展示的歌曲信息。 */
   songTitle?: string;
   songArtist?: string;
+  /** 台上有封面：漫游时居中的歌名会垫在封面后面，让给封面，聆听时才出现。 */
+  overCovers?: boolean;
   /** 听音空间是否打开：漫游态与漫游聆听态下双向一镜到底。 */
   lsOpen?: boolean;
 }
@@ -313,7 +315,7 @@ function applyRows(d: LineDom, want: 1 | 2): void {
  * - 漫游时（交接启用、还没进入聆听）按设置退成「氛围」（只留当前句、缩小半透明微虚）和 / 或「字幕」；
  * - 前奏/纯音乐居中展示歌曲信息。
  */
-export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, lsOpen = false }: LyricsLayerProps) {
+export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, overCovers = false, lsOpen = false }: LyricsLayerProps) {
   const playState = useAudioPlayer();
   const currentTime = playState.currentTime;
   const playing = playState.playing;
@@ -1367,7 +1369,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       >
         <i ref={lightRef} className="fl-light" aria-hidden="true" />
         {introVisible && (
-          <div ref={introRef} className="lyrics-intro">
+          <div ref={introRef} className={overCovers ? 'lyrics-intro is-yield' : 'lyrics-intro'}>
             <div className="li-title">{songTitle}</div>
             {songArtist && <div className="li-artist">{songArtist}</div>}
           </div>

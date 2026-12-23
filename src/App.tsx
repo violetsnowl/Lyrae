@@ -772,6 +772,7 @@ export default function App() {
             songKey={songKey}
             songTitle={playerState.song?.title}
             songArtist={playerState.song?.artist}
+            overCovers={songs.length > 0 && !uiHideCards}
           />
         )}
       </ErrorGuard>
