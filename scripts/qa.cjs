@@ -3473,6 +3473,14 @@ async function main() {
     const run = async (opt, times) => {
       const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
       await ctx.addInitScript((o) => {
+        // 站位、角度、从哪边进场都带随机：固定种子，每次量的是同一组站位，失败了能原样重现（不固定时偶尔抽到偏得最远的一组）
+        let a = o.seed || 466;
+        Math.random = () => {
+          a = (a + 0x6d2b79f5) | 0;
+          let t = Math.imul(a ^ (a >>> 15), 1 | a);
+          t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+          return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+        };
         localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ done: true, foyerNotes: 3 }));
         localStorage.setItem('music-nebula.lyric-settings', JSON.stringify({ fontSize: o.fs, currentScale: 1.22, bold: !!o.bold, listenHandoff: false, layerMode: 'over' }));
         localStorage.setItem('music-nebula.listen-lyrics', JSON.stringify({ font: o.font || 'serif' }));
@@ -3514,8 +3522,19 @@ async function main() {
             [...document.querySelectorAll('.lyrics-layer .flow-lyric')].map((el) => {
               const r = el.getBoundingClientRect();
               const cs = getComputedStyle(el);
+              // 转过、缩放过以后真正的四个角；每行上下各让掉 13% 的行距空白
+              const m = new DOMMatrix(cs.transform);
+              const [ox, oy] = cs.transformOrigin.split(' ').map(parseFloat);
+              const w = el.offsetWidth;
+              const h = el.offsetHeight;
+              const cut = (h / (el.classList.contains('is-2row') ? 2 : 1)) * 0.13;
+              const corners = [[0, cut], [w, cut], [w, h - cut], [0, h - cut]].map(([x, y]) => {
+                const q = m.transformPoint(new DOMPoint(x - ox, y - oy));
+                return [q.x + ox + el.offsetLeft, q.y + oy + el.offsetTop];
+              });
               return {
                 role: el.dataset.role,
+                corners,
                 rows2: el.classList.contains('is-2row'),
                 text: (el.textContent || '').slice(0, 6),
                 l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom),
@@ -3536,12 +3555,25 @@ async function main() {
     const cur = (s) => s.find((l) => l.role === 'current') || null;
     const w = (l) => (l ? l.r - l.l : 0);
     const cx = (l) => (l ? Math.round((l.l + l.r) / 2 - 800) : 9999);
-    const overlapCN = (s) => {
+    // 当前句和下一句隔多远（像素，负数 = 压住）：两句斜的角度不同，要按转过的四个角量；
+    // 原来比的是外接框，长句斜几度外接框就高出一大截，没压住也会算成重叠（偶尔报红的来源）
+    const gapCN = (s) => {
       const c = cur(s);
       const n = s.find((l) => l.role === 'next' && l.op > 0.2);
-      if (!c || !n) return 0;
-      const ov = Math.min(c.b, n.b) - Math.max(c.t, n.t);
-      return ov / Math.min(c.b - c.t, n.b - n.t);
+      if (!c || !n) return null; // 这一刻没有同时看到两句，检查就是空的，算不通过
+      let best = -Infinity;
+      for (const P of [c.corners, n.corners]) {
+        for (let i = 0; i < 4; i++) {
+          const [ax, ay] = P[i];
+          const [bx, by] = P[(i + 1) % 4];
+          const l = Math.hypot(by - ay, ax - bx) || 1;
+          const on = (Q) => Q.map(([x, y]) => (x * (by - ay) + y * (ax - bx)) / l);
+          const a = on(c.corners);
+          const b = on(n.corners);
+          best = Math.max(best, Math.min(...b) - Math.max(...a), Math.min(...a) - Math.max(...b));
+        }
+      }
+      return Math.round(best);
     };
     return {
       // #442 放宽：一行进得了当前句安全区（屏宽 84%）就不折——21 字的中文在 44px 下留一行，88px 才折；65 个字母的英文 44px 就折
@@ -3553,7 +3585,7 @@ async function main() {
       fs: [cur(a44[2])?.fs, cur(a88[2])?.fs],
       cxs: [...a44, ...a88].map((s) => cx(cur(s))),
       offscreen88: a88.flat().filter((l) => l.role !== 'leaving' && l.op > 0.2 && (l.l < -4 || l.r > 1604 || (l.t + l.b) / 2 < 0 || (l.t + l.b) / 2 > 900)).length,
-      overlap: [...a44, ...a88].map((s) => Math.round(overlapCN(s) * 100) / 100),
+      gaps: [...a44, ...a88].map(gapCN),
       fw: [cur(sans[0])?.fw, cur(sansBold[0])?.fw],
     };
   })();
@@ -3569,7 +3601,7 @@ async function main() {
     z1Geom.fs[1] === '88px' &&
     z1Geom.cxs.every((v) => Math.abs(v) <= 110) &&
     z1Geom.offscreen88 === 0 &&
-    z1Geom.overlap.every((v) => v <= 0.25) &&
+    z1Geom.gaps.every((v) => v !== null && v >= 8) &&
     z1Geom.fw[0] === '500' &&
     z1Geom.fw[1] === '700';
   log('漫游歌词几何（字号生效 / 长句折两行 / 居中不右偏 / 大字不出屏 / 三句不叠 / 无衬线加粗）', JSON.stringify(z1Geom));

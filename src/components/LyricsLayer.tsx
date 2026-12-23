@@ -8,6 +8,7 @@ import { listenBus, pokeListenFrame } from '../lib/listenMode';
 import { detectScript, songPace, toEngineLine, type EngineLine } from '../lib/listen/model';
 import { analyzeSong, stageAt, type ShapeLine } from '../lib/listen/sections';
 import { pageBus, shapeSink, stageShapeBus } from '../lib/listen/stageBus';
+import { tiltClear, type Tilted } from '../lib/listen/tiltClear';
 import { getSpaceLab, useSpaceLab } from '../lib/space/lab';
 import { useListenSettings } from '../lib/listen/settings';
 import {
@@ -115,6 +116,8 @@ const NEXT_MAG = [0.18, 0.28] as const;
 const NEXTNEXT_MAG = [0.34, 0.48] as const;
 /** 水平错位 8%–18% 视口宽。 */
 const X_OFF = [0.08, 0.18] as const;
+/** 当前句只离开中线这么多（视口宽）。 */
+const CUR_X = 0.03;
 /** 垂直入场概率。 */
 const VERTICAL_P = 0.12;
 /**
@@ -142,6 +145,8 @@ const FIT_CUR = 1 - 2 * CUR_MARGIN;
 const FIT_WAIT = 0.58;
 /** 候句和它里侧那句（当前句或下一句）之间至少留的空（屏高比例）：大字号、两行的句子不再叠在一起。 */
 const BAND_GAP = 0.03;
+/** 两句斜的角度不同，长句的一头会靠得更近：最近的那一头至少留这么多（屏高比例，含候句的呼吸）。平时的字号用不到。 */
+const TILT_GAP = 0.015;
 /** 断在它后面更自然的标点 / 不能放在行首的标点。 */
 const BREAK_AFTER = /[，。、！？；：,.!?;:…—~～）」』》)\]]$/;
 const NO_LEAD = /^[，。、！？；：,.!?;:…—~～）」』》)\]]/;
@@ -659,11 +664,20 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
           : fl.yMagNext;
     /**
      * 这一帧三句的目标中心（底层法则：一起算，不各算各的）。当前句在主带；下一句、下下句先按各自的带偏移，
-     * 再和里侧那句（当前句，或同侧的下一句）按实际行高留出 BAND_GAP，字号再大、折成两行也不叠在一起。
+     * 再和里侧那句（当前句，或同侧的下一句）按实际行高留出 BAND_GAP、按各自的斜度留出 TILT_GAP，字号再大、折成两行也不叠在一起。
      */
     const targets = new Map<Flight, { x: number; y: number }>();
+    /** 摆不下的下下句，淡掉：字号很大时会压到下一句上 */
+    let noRoom: Flight | null = null;
+    /** 摆定以后的样子：在 (x, y)，斜着等候时的角度 */
+    const tiltedAt = (fl: Flight, role: Role, x: number, y: number): Tilted => {
+      const { w, h } = dims(fl.lineIdx);
+      const deg = role === 'current' ? fl.angleCur : role === 'next' ? fl.angleNext : fl.angleNext + (Math.sign(fl.angleNext) || 1) * ANG_NN_EXTRA;
+      return { x, y, w: (w * fl.scale) / 2, h: (h * fl.scale) / 2, a: (deg * Math.PI) / 180 };
+    };
     const computeTargets = (cw: number, ch: number): void => {
       targets.clear();
+      noRoom = null;
       let curF: Flight | undefined;
       let nextF: Flight | undefined;
       let nnF: Flight | undefined;
@@ -675,32 +689,39 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       const main = ch * MAIN_Y;
       const gap = ch * BAND_GAP;
       const xOf = (fl: Flight) => clampCx(cw / 2 + fl.xOff, fl.role, visHalf(fl).hw, cw);
-      const place = (fl: Flight, role: Role, inner: { y: number; bh: number } | null): number => {
-        const sg = sideSign(fl, role);
+      const place = (fl: Flight, role: Role, x: number, inner: Tilted | null): number => {
+        const sg = sideSign(fl, role) > 0 ? 1 : -1;
         const bh = visHalf(fl).bh;
         let y = main + sg * bandMag(fl, role, ch);
         if (inner) {
-          const lim = inner.y + sg * (inner.bh + bh + gap);
-          y = sg > 0 ? Math.max(y, lim) : Math.min(y, lim);
+          const flat = inner.y + sg * (inner.h + bh + gap);
+          const lim = tiltClear(inner, tiltedAt(fl, role, x, 0), sg, ch * TILT_GAP) ?? flat;
+          y = sg > 0 ? Math.max(y, flat, lim) : Math.min(y, flat, lim);
         }
         return clampCy(y, bh, ch);
       };
-      let curInner: { y: number; bh: number } | null = null;
+      let curInner: Tilted | null = null;
       if (curF) {
-        const bh = visHalf(curF).bh;
-        const t = { x: xOf(curF), y: clampCy(main, bh, ch) };
+        const t = { x: xOf(curF), y: clampCy(main, visHalf(curF).bh, ch) };
         targets.set(curF, t);
-        curInner = { y: t.y, bh };
+        curInner = tiltedAt(curF, 'current', t.x, t.y);
       }
       let nextT: { x: number; y: number } | null = null;
       if (nextF) {
-        nextT = { x: xOf(nextF), y: place(nextF, 'next', curInner) };
+        const x = xOf(nextF);
+        nextT = { x, y: place(nextF, 'next', x, curInner) };
         targets.set(nextF, nextT);
       }
       if (nnF) {
-        const same = !!nextF && !!nextT && sideSign(nextF, 'next') === sideSign(nnF, 'nextNext');
-        const inner = same ? { y: nextT!.y, bh: visHalf(nextF!).bh } : curInner;
-        targets.set(nnF, { x: xOf(nnF), y: place(nnF, 'nextNext', inner) });
+        const sg = sideSign(nnF, 'nextNext') > 0 ? 1 : -1;
+        const same = !!nextF && !!nextT && sideSign(nextF, 'next') === sg;
+        const inner = same ? tiltedAt(nextF!, 'next', nextT!.x, nextT!.y) : curInner;
+        const x = xOf(nnF);
+        const t = { x, y: place(nnF, 'nextNext', x, inner) };
+        targets.set(nnF, t);
+        // 画面边上夹住了、还是压着里侧那句（行距的空白叠一点不算）
+        const lim = inner && tiltClear(inner, tiltedAt(nnF, 'nextNext', x, 0), sg, -ch * 0.01);
+        if (typeof lim === 'number' && sg * (t.y - lim) < 0) noRoom = nnF;
       }
     };
     /** 折行与量布局盒（#441）：句子挂上后量一次；改字号 / 字体 / 布局、字体晚到、窗口宽变了 15% 以上时重来。 */
@@ -826,6 +847,8 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         fl.xOff = xSign * rand(0, 0.04) * cw;
         fl.angleNext = sign() * rand(0, 2);
       }
+      // 直接以当前句出现的（第一句、拖进度条落到的那句）和晋升上来的一样靠近中心，不然会偏出去一大截
+      if (role === 'current') fl.xOff = xSign * cw * CUR_X;
       // 生成时还没挂上、没量过：按字数估的布局盒算个大概（之后每帧的目标由 computeTargets 按实测算）
       const est = visHalf(fl);
       const target = {
@@ -1058,7 +1081,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
           fl.prevRole = fl.role;
           fl.role = newRole;
           // 晋升当前句：水平偏移收窄到中心附近
-          if (newRole === 'current') fl.xOff = (fl.xOff >= 0 ? 1 : -1) * cw * 0.03;
+          if (newRole === 'current') fl.xOff = (fl.xOff >= 0 ? 1 : -1) * cw * CUR_X;
           if (newRole === 'leaving') {
             // 离开：左右 50%，带 ±1.5°–5° 小角度的非水平柔和飞出（1.0–1.4s），字往飞出方向转出 10–16°
             // 升级：按句组往进来的反方向出（同一个句组像一股流一样流过）；副歌往上升出画面
@@ -1134,7 +1157,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
           }
           const k2 = 1 - Math.exp(-dt * 5);
           fl.scale += (fl.targetScale - fl.scale) * k2;
-          fl.opacity += (fl.targetOpacity - fl.opacity) * k2;
+          fl.opacity += (fl.targetOpacity * (fl === noRoom ? 1 - k : 1) - fl.opacity) * k2;
         }
 
         const el = elRefs.current.get(lineIdx);
