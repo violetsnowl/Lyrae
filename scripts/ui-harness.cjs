@@ -7,7 +7,7 @@ const { chromium } = qaRequire('playwright-core');
 // 默认读 pnpm build 的产物；NEBULA_QA_WEB 可指向别处的产物目录
 const PAGE = pathToFileURL(path.resolve(process.env.NEBULA_QA_WEB || path.resolve(__dirname, '../../lyrae-build/web'), 'index.html')).href;
 
-/** 在页面脚本之前运行（重新载入也会再跑，歌单和舞台设置只放一次）：恢复一份 200 首的歌单，跳过门厅与引导；window.__delay 决定某首歌 / 某个歌单多久才回来。 */
+/** 在页面脚本之前运行（重新载入也会再跑，歌单只放一次）：恢复一份 200 首的歌单，跳过门厅与引导；window.__delay 决定某首歌 / 某个歌单多久才回来。 */
 const setup = () => {
   const wav = (() => {
     const n = 8000 * 30, b = new Uint8Array(44 + n).fill(128), d = new DataView(b.buffer);
@@ -39,9 +39,9 @@ const setup = () => {
     get: (o, k) => (k in o ? o[k] : typeof k !== 'string' || /^(nativeShell|platform|then)$/.test(k) ? undefined : /^on[A-Z]/.test(k) ? () => () => {} : async () => ({ ok: false, error: 'not-supported' })),
   });
   localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ done: true, foyerNotes: 3 }));
+  localStorage.setItem('music-nebula.stage-space.v3', JSON.stringify({ noFoyer: true }));
   if (sessionStorage.getItem('qa-seeded')) return;
   sessionStorage.setItem('qa-seeded', '1');
-  localStorage.setItem('music-nebula.stage-space.v3', JSON.stringify({ noFoyer: true }));
   localStorage.setItem('music-nebula.session', JSON.stringify({ tracks: list('库', 200), currentId: 0, playlist: { platform: 'netease', id: 'qa', name: '测试歌单', cover: '' } }));
 };
 

@@ -59,7 +59,7 @@ export function labelFontPx(base: number, s: number): number {
 }
 
 /** 估算名字的宽度（以字号为单位，600 字重）：中日韩字约 1 个字号宽，拉丁字母约 0.6。实际画的时候再量一次，放不下就缩字。 */
-export function textEm(name: string): number {
+function textEm(name: string): number {
   let em = 0;
   for (const ch of name) {
     const c = ch.codePointAt(0)!;
@@ -87,24 +87,20 @@ export interface SpaceWorld {
   /** 每首歌属于哪个星团（其余排法为 -1） */
   clusterOf: Int32Array;
   grid: { cell: number; cols: number; cells: number[][] };
-  /** 深空星云（deepWorld.ts，实验室开关）：每首歌的封面倍率。没有它 = 每张一样大，px / py 是卡片盒中心；有它时 px / py 是封面中心 */
-  mag?: Float32Array;
-  /** 深空星云：没有歌在放时镜头落在哪（最有颜色的一片）；没有就是 (0, 0) */
-  home?: { x: number; y: number };
 }
 
 const TAU = Math.PI * 2;
 /** 卡片最小间距（处处一样）：卡片 172px，不会重叠 */
 const SPACING = 190;
 /** 小歌单的最小周期：太小的话拖一下就转回来了 */
-export const MIN_PERIOD = 1800;
+const MIN_PERIOD = 1800;
 /** 泊松圆盘采样每个点大约占 1.5 s² 的面积 */
-export const AREA_PER_POINT = 1.5;
+const AREA_PER_POINT = 1.5;
 /** 按颜色 / 按歌手用固定种子（同一份歌单每次排出来一样，方便记住位置）；随机每次打开换一个。 */
-export const FIXED_SEED = 20261116;
-export const SESSION_SEED = (Math.random() * 0xffffffff) >>> 0;
+const FIXED_SEED = 20261116;
+const SESSION_SEED = (Math.random() * 0xffffffff) >>> 0;
 
-export function hash(s: string): number {
+function hash(s: string): number {
   let h = 2166136261;
   for (let i = 0; i < s.length; i++) {
     h ^= s.charCodeAt(i);
@@ -113,7 +109,7 @@ export function hash(s: string): number {
   return h >>> 0;
 }
 
-export function angle01(a: number): number {
+function angle01(a: number): number {
   return ((a % TAU) + TAU) % TAU;
 }
 function angDiff(a: number, b: number): number {
@@ -128,7 +124,7 @@ export function wrapDelta(d: number, T: number): number {
   return d - T * Math.round(d / T);
 }
 
-export interface Pt {
+interface Pt {
   x: number;
   y: number;
 }
@@ -237,7 +233,7 @@ function buildGrid(px: Float64Array, py: Float64Array, T: number): SpaceWorld['g
   return { cell, cols, cells };
 }
 
-export function finish(
+function finish(
   mode: WorldMode,
   songs: Track[],
   px: Float64Array,
@@ -297,7 +293,7 @@ export function queryRect(w: SpaceWorld, cx: number, cy: number, hx: number, hy:
 const NEUTRAL_C = 0.035;
 const HUE_ROTATE = -0.5; // OKLab 红约 0.5 弧度 → 0
 
-export function colorOrder(songs: Track[], ids: number[]): { order: number[]; hueAng: Map<number, number> } {
+function colorOrder(songs: Track[], ids: number[]): { order: number[]; hueAng: Map<number, number> } {
   const key = new Map<number, number>();
   const hueAng = new Map<number, number>();
   for (const i of ids) {
@@ -317,17 +313,7 @@ export function colorOrder(songs: Track[], ids: number[]): { order: number[]; hu
  * 点按「深度坐标」切成一条条色带（每条厚约 1.3 个间距），歌按 order 依次分到各带；
  * 带内点按 x 排、歌按色相排，再找一个整体平移，让每张封面的横向位置尽量贴近它的色相。
  */
-export function assignBands(
-  pts: Pt[],
-  order: number[],
-  hueAng: Map<number, number>,
-  T: number,
-  s: number,
-  px: Float64Array,
-  py: Float64Array,
-  /** 深空星云：一条色带排好以后，在附近几个位置里换一换谁坐大位置（slots、ids 一一对应，就地改 ids 的顺序） */
-  arrange?: (slots: number[], ids: number[]) => void,
-): void {
+function assignBands(pts: Pt[], order: number[], hueAng: Map<number, number>, T: number, s: number, px: Float64Array, py: Float64Array): void {
   const n = order.length;
   if (n === 0) return; // 空歌单（首次启动）
   const depth = (p: Pt) => 1 - Math.abs((2 * p.y) / T - 1);
@@ -350,7 +336,6 @@ export function assignBands(
         best = sh;
       }
     }
-    if (arrange) arrange(Array.from({ length: m }, (_, i) => band[(i + best) % m]!), songsIn);
     for (let i = 0; i < m; i++) {
       const p = pts[band[(i + best) % m]!]!;
       px[songsIn[i]!] = p.x;
@@ -392,7 +377,7 @@ export function buildRandom(songs: Track[]): SpaceWorld {
 // ---------------------------------------------------------------- 按歌手
 
 /** 主歌手：按 / 、 & , feat. ft. x 拆开取第一个。 */
-export function primaryArtist(artist: string | undefined): { key: string; name: string } {
+function primaryArtist(artist: string | undefined): { key: string; name: string } {
   const name = (artist ?? '').split(/\s*(?:\/|、|&|,|，|;|；|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)[0]?.trim() ?? '';
   return { key: name.toLowerCase() || '(未知歌手)', name: name || '未知歌手' };
 }

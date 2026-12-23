@@ -1,6 +1,5 @@
 import { displacementTiles, type DisplacementTiles } from './displacement';
 import { effectiveTierParams, glassThemeCssVars, tierBezel, type GlassTheme, type GlassTier, type PerfLevel } from './materials';
-import { TONE_ID, appendThinLens, createToneFilter } from './thin';
 
 /**
  * GlassManager（docs/design/NEBULA_UI_SYSTEM.md §3.6）：
@@ -38,9 +37,6 @@ interface Surface {
   ready: boolean;
 }
 
-/** 薄玻璃（舞台实验室开关，默认关）：滤镜零件在 thin.ts。 */
-let thinLook = false;
-
 let defs: SVGDefsElement | null = null;
 let seq = 0;
 let currentTheme: GlassTheme = 'liquid';
@@ -70,7 +66,7 @@ const CHANNEL_MATRIX = {
   b: '0 0 0 0 0  0 0 0 0 0  0 0 1 0 0  0 0 0 1 0',
 };
 
-function createFilter(id: string, tier: GlassTier): FilterNodes {
+function createFilter(id: string): FilterNodes {
   const filter = svgEl('filter', {
     id,
     x: '0',
@@ -80,7 +76,7 @@ function createFilter(id: string, tier: GlassTier): FilterNodes {
     'color-interpolation-filters': 'sRGB',
   });
   // 九宫格位移贴图：中性底（128 = 不位移）+ 4 角 + 4 边，合成为 map
-  filter.appendChild(svgEl('feFlood', { 'flood-color': thinLook ? 'rgb(128,128,0)' : 'rgb(128,128,128)', 'flood-opacity': '1', result: 'base' }));
+  filter.appendChild(svgEl('feFlood', { 'flood-color': 'rgb(128,128,128)', 'flood-opacity': '1', result: 'base' }));
   const tiles = {} as Record<TileName, SVGFEImageElement>;
   TILE_NAMES.forEach((name) => {
     const img = svgEl('feImage', { x: '0', y: '0', width: '0', height: '0', preserveAspectRatio: 'none', result: `t-${name}` });
@@ -91,10 +87,6 @@ function createFilter(id: string, tier: GlassTier): FilterNodes {
   merge.appendChild(svgEl('feMergeNode', { in: 'base' }));
   TILE_NAMES.forEach((name) => merge.appendChild(svgEl('feMergeNode', { in: `t-${name}` })));
   filter.appendChild(merge);
-  if (thinLook) {
-    const lens = appendThinLens(filter, tier);
-    return { filter, tiles, r: lens, g: lens, b: lens };
-  }
   const channel = (c: 'r' | 'g' | 'b') => {
     const dm = svgEl('feDisplacementMap', {
       in: 'SourceGraphic',
@@ -117,9 +109,9 @@ function createFilter(id: string, tier: GlassTier): FilterNodes {
 }
 
 function applyScales(s: Surface): void {
-  const p = effectiveTierParams(currentTheme, s.tier, perfLevel, thinLook);
-  // 折射被降级关掉时，backdrop-filter 里干脆不挂 SVG 滤镜（scale = 0 的滤镜仍要跑一遍）；薄玻璃仍要那条色调曲线，否则亮封面上读不清
-  if (p.refraction <= 0) s.el.style.setProperty('--glass-filter', thinLook ? `url(#${TONE_ID})` : 'blur(0px)');
+  const p = effectiveTierParams(currentTheme, s.tier, perfLevel);
+  // 折射被降级关掉时，backdrop-filter 里干脆不挂 SVG 滤镜（scale = 0 的滤镜仍要跑一遍）
+  if (p.refraction <= 0) s.el.style.setProperty('--glass-filter', 'blur(0px)');
   else s.el.style.setProperty('--glass-filter', `url(#${s.nodes.filter.id})`);
   const scale = s.ready ? p.refraction * 2 : 0;
   s.nodes.r.setAttribute('scale', String(scale));
@@ -140,7 +132,7 @@ function rebuild(s: Surface): void {
   const h = Math.round(s.el.offsetHeight);
   if (w < 8 || h < 8) return;
   const radius = Math.min(parseFloat(getComputedStyle(s.el).borderTopLeftRadius) || 0, w / 2, h / 2);
-  const t = displacementTiles(h, radius, tierBezel(s.tier, h), thinLook);
+  const t = displacementTiles(h, radius, tierBezel(s.tier, h));
   if (!t) return;
   if (t !== s.tileSet) {
     s.tileSet = t;
@@ -173,7 +165,7 @@ function rebuild(s: Surface): void {
 export function registerGlass(el: HTMLElement, tier: GlassTier): () => void {
   if (typeof document === 'undefined') return () => {};
   const id = `nebula-glass-${++seq}`;
-  const nodes = createFilter(id, tier);
+  const nodes = createFilter(id);
   ensureDefs().appendChild(nodes.filter);
   const s: Surface = { el, tier, nodes, tileSet: null, R: 0, ready: false };
   surfaces.add(s);
@@ -184,7 +176,7 @@ export function registerGlass(el: HTMLElement, tier: GlassTier): () => void {
   ro.observe(el);
   return () => {
     ro.disconnect();
-    s.nodes.filter.remove();
+    nodes.filter.remove();
     surfaces.delete(s);
     el.style.removeProperty('--glass-filter');
   };
@@ -202,30 +194,10 @@ export function setGlassPerfLevel(level: PerfLevel): void {
   applyAll();
 }
 
-/** 薄玻璃开关（舞台实验室）：滤镜的构造不同，已注册的玻璃面全部换新滤镜。 */
-export function setGlassThin(on: boolean): void {
-  if (typeof document === 'undefined' || on === thinLook) return;
-  thinLook = on;
-  const host = ensureDefs();
-  host.querySelector(`#${TONE_ID}`)?.remove();
-  if (on) host.appendChild(createToneFilter());
-  surfaces.forEach((s) => {
-    const next = createFilter(s.nodes.filter.id, s.tier);
-    s.nodes.filter.replaceWith(next.filter);
-    s.nodes = next;
-    s.tileSet = null;
-    s.ready = false;
-    rebuild(s);
-  });
-  if (on) document.documentElement.dataset.glassLook = 'thin';
-  else delete document.documentElement.dataset.glassLook;
-  applyAll();
-}
-
 function applyAll(): void {
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
-  Object.entries(glassThemeCssVars(currentTheme, perfLevel, thinLook)).forEach(([k, v]) => root.style.setProperty(k, v));
+  Object.entries(glassThemeCssVars(currentTheme, perfLevel)).forEach(([k, v]) => root.style.setProperty(k, v));
   root.dataset.glass = currentTheme;
   surfaces.forEach(applyScales);
 }

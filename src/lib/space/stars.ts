@@ -1,10 +1,10 @@
 import type { Track } from '../catalog';
 import { CARD_HEIGHT, CARD_WIDTH } from '../layout';
-import { applyXf, deepScale, project, type CamLike, type Proj, type ScreenXf } from './lens';
+import { applyXf, project, type CamLike, type Proj, type ScreenXf } from './lens';
 import { thumbOf } from './thumbs';
 import { oklabToRgb, toneOf } from './tone';
 import { placeholderFill } from '../coverPlaceholder';
-import { airAlpha, magAlpha } from './active';
+import { airAlpha } from './active';
 import { labelFontPx, type SpaceWorld } from './world';
 
 /**
@@ -41,8 +41,6 @@ export interface StarFrame {
   xf: ScreenXf | null;
   /** 封面色调的版本（取完一批加一） */
   toneVersion: number;
-  /** 深空「散开」：画布上的小封面不会被推走，让开的那一块里就淡掉。给屏幕上一点，返回还剩多少；不在散开时为 null */
-  clear: ((x: number, y: number, id: number) => number) | null;
 }
 
 export class StarField {
@@ -97,10 +95,9 @@ export class StarField {
     for (let i = 0; i < n; i++) {
       if (f.mounted[i]! > 0.5) continue;
       applyXf(project(f.world.px[i]!, f.world.py[i]!, f.cam, f.delta, p, f.world.period), f.xf);
-      const mag = f.world.mag;
-      const size = CARD_WIDTH * (mag ? deepScale(p, f.delta, mag[i]!) : p.s);
+      const size = CARD_WIDTH * p.s;
       if (size < 8) continue;
-      const cy = mag ? p.sy : this.coverY(p, f.boxH);
+      const cy = this.coverY(p, f.boxH);
       const half = Math.max(size / 2, 5);
       if (Math.abs(x - p.sx) <= half && Math.abs(y - cy) <= half && p.u < bestU) {
         best = i;
@@ -121,33 +118,24 @@ export class StarField {
     // 小封面
     const p = this.p;
     const n = world.cards.length;
-    const mag = world.mag;
     let cur: { x: number; y: number; s: number } | null = null;
     for (let i = 0; i < n; i++) {
       const left = 1 - mounted[i]!;
       if (left <= 0.02) continue;
       applyXf(project(world.px[i]!, world.py[i]!, cam, delta, p, world.period), f.xf);
-      const size = Math.max(3, CARD_WIDTH * (mag ? deepScale(p, delta, mag[i]!) : p.s));
+      const size = Math.max(3, CARD_WIDTH * p.s);
       const half = size * 0.6 + 4;
       if (p.sx < -half || p.sy < -half || p.sx > cam.vw + half || p.sy > cam.vh + half) continue;
       let a = left * airAlpha(p.u);
-      if (mag) a *= magAlpha(mag[i]!);
-      if (f.clear) a *= f.clear(p.sx, p.sy, i);
       if (match) a *= match.has(i) ? 1 : 0.16;
       if (a <= 0.02) continue;
       const track = world.cards[i]!.track;
       const x = p.sx - size / 2;
-      const y = (mag ? p.sy : this.coverY(p, f.boxH)) - size / 2;
+      const y = this.coverY(p, f.boxH) - size / 2;
       const img = thumbOf(track.cover, size);
       ctx.globalAlpha = Math.min(1, a);
       if (img) {
         ctx.drawImage(img, x, y, size, size);
-        // 深空：近黑的封面在近黑里会消失，边上补一丝受光（和 DOM 卡片的 .cover::after 一致）
-        if (mag && size > 12) {
-          ctx.strokeStyle = 'rgba(255,255,255,0.07)';
-          ctx.lineWidth = 1;
-          ctx.strokeRect(x + 0.5, y + 0.5, size - 1, size - 1);
-        }
       } else {
         ctx.fillStyle = this.chipOf(track);
         ctx.beginPath();
@@ -206,7 +194,6 @@ export class StarField {
         taken.push(x0, y0, x1, y1);
         let a = labelA * (0.55 + 0.3 * smoothstep(6, 30, c.ids.length));
         if (match) a *= c.ids.some((id) => match.has(id)) ? 1.6 : 0.35;
-        if (f.clear) a *= f.clear(p.sx, p.sy, 0);
         // 带一点暗影：缩远时名字边上可能挨着小封面，保证读得清
         ctx.shadowColor = 'rgba(0,0,0,0.65)';
         ctx.shadowBlur = 6;

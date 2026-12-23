@@ -9,7 +9,6 @@ import { detectScript, songPace, toEngineLine, type EngineLine } from '../lib/li
 import { analyzeSong, stageAt, type ShapeLine } from '../lib/listen/sections';
 import { pageBus, shapeSink, stageShapeBus } from '../lib/listen/stageBus';
 import { tiltClear, type Tilted } from '../lib/listen/tiltClear';
-import { BAR_ROOM } from '../lib/space/deepListen';
 import { getSpaceLab, useSpaceLab } from '../lib/space/lab';
 import { useListenSettings } from '../lib/listen/settings';
 import {
@@ -107,8 +106,6 @@ const UP_OP_NN = 0.3;
 /** 副歌升起时候句的位置上限（不压到底部播放条和字幕）。 */
 const RISE_NEXT_MAX = 0.2;
 const RISE_NN_MAX = 0.32;
-/** 深空「散开」：下一句在下方时离主带最多这么远（再远就压到正在放的封面） */
-const COVER_NEXT_MAX = 0.185;
 
 const MARGIN = 240;
 /** 主带：垂直中心 ±12%。 */
@@ -401,7 +398,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
   const playingRef = useRef(playing);
   playingRef.current = playing;
   // 改了就重新折行、量布局盒（折不折行按当前句放大和开合上限定，所以升级开关也算）
-  const relayoutKey = `${settings.currentScale}|${settings.lyricLayout}|${settings.fontSize}|${listen.font}|${settings.bold}|${lab.lyricShape}|${lab.deep && settings.listenStyle === 'part'}`;
+  const relayoutKey = `${settings.currentScale}|${settings.lyricLayout}|${settings.fontSize}|${listen.font}|${settings.bold}|${lab.lyricShape}`;
   const relayoutKeyRef = useRef(relayoutKey);
   // 前奏/纯音乐：正文（可用行）未开始时居中展示歌曲信息
   const introVisible = !uiHideLyrics && !!songTitle && (lines.length === 0 || usableCurrent(lines, currentTime * 1000) === -1);
@@ -656,16 +653,12 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
       if (role === 'next') return fl.side === 'above' ? -1 : 1;
       return fl.side === 'above' ? 1 : -1;
     };
-    // 深空「散开」：正在放的那张封面沉在歌词正下方，下一句要落在两者之间，再下一句没有地方了（会被封面切成半截）
-    const coverBelow = lab.deep && settings.listenStyle === 'part';
     /** 候句离主带的距离（屏高比例换成像素）；副歌升起时不压到底部播放条和字幕。 */
     const bandMag = (fl: Flight, role: Role, ch: number): number =>
       role === 'next'
-        ? coverBelow && sideSign(fl, role) > 0
-          ? Math.min(fl.yMag, ch * COVER_NEXT_MAX)
-          : fl.rise
-            ? Math.min(fl.yMag, ch * RISE_NEXT_MAX)
-            : fl.yMag
+        ? fl.rise
+          ? Math.min(fl.yMag, ch * RISE_NEXT_MAX)
+          : fl.yMag
         : fl.rise
           ? Math.min(fl.yMagNext, ch * RISE_NN_MAX)
           : fl.yMagNext;
@@ -674,7 +667,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
      * 再和里侧那句（当前句，或同侧的下一句）按实际行高留出 BAND_GAP、按各自的斜度留出 TILT_GAP，字号再大、折成两行也不叠在一起。
      */
     const targets = new Map<Flight, { x: number; y: number }>();
-    /** 摆不下的下下句，淡掉：字号很大时会压到下一句上；深空里还有伸进播放条、挤着上一句、被正在放的封面切成半截的 */
+    /** 摆不下的下下句，淡掉：字号很大时会压到下一句上 */
     let noRoom: Flight | null = null;
     /** 摆定以后的样子：在 (x, y)，斜着等候时的角度 */
     const tiltedAt = (fl: Flight, role: Role, x: number, y: number): Tilted => {
@@ -705,7 +698,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
           const lim = tiltClear(inner, tiltedAt(fl, role, x, 0), sg, ch * TILT_GAP) ?? flat;
           y = sg > 0 ? Math.max(y, flat, lim) : Math.min(y, flat, lim);
         }
-        return lab.deep && sg > 0 ? Math.min(clampCy(y, bh, ch), ch - BAR_ROOM - bh) : clampCy(y, bh, ch);
+        return clampCy(y, bh, ch);
       };
       let curInner: Tilted | null = null;
       if (curF) {
@@ -729,7 +722,6 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
         // 画面边上夹住了、还是压着里侧那句（行距的空白叠一点不算）
         const lim = inner && tiltClear(inner, tiltedAt(nnF, 'nextNext', x, 0), sg, -ch * 0.01);
         if (typeof lim === 'number' && sg * (t.y - lim) < 0) noRoom = nnF;
-        if (lab.deep && sg > 0 && (coverBelow || (inner && t.y - visHalf(nnF).bh < inner.y + inner.h + gap * 0.5))) noRoom = nnF;
       }
     };
     /** 折行与量布局盒（#441）：句子挂上后量一次；改字号 / 字体 / 布局、字体晚到、窗口宽变了 15% 以上时重来。 */
@@ -1354,13 +1346,7 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, l
   }, [lines]);
 
   // 自定义颜色：作为主舞台的歌词主色；跟随封面时用环境写入的 --ly-a（与听音空间同一个色）
-  // 深空星云（候选）：底近黑，原来的彩度会像霓虹灯管，收掉三成、往白里靠一点；自选的颜色不动
-  const lcA =
-    settings.lyricColorSource === 'custom'
-      ? settings.customColor
-      : lab.deep
-        ? 'color-mix(in oklch, var(--ly-a, rgb(238 240 244)) 68%, #f0f1f5)'
-        : 'var(--ly-a, rgb(238 240 244))';
+  const lcA = settings.lyricColorSource === 'custom' ? settings.customColor : 'var(--ly-a, rgb(238 240 244))';
   const fontVars = {
     '--lyric-size': `${settings.fontSize}px`,
     '--lc-font': typo.f,

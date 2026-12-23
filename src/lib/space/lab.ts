@@ -26,13 +26,6 @@ export interface SpaceLab {
   lyricShape: boolean;
   /** 聆听时的舞台（样张 M）：漫游歌词（默认）/ 版面 / 穿行。正式入口在「设置 › 聆听」，实验室保留快捷切换。 */
   stageMode: StageMode;
-  /**
-   * 深空星云（第三批候选，默认关，关着时画面与之前逐像素一致）：底压到近黑，颜色由封面自己照出来（mist.ts）；
-   * 封面分大中小三等、互不压住（deep.ts）；没有歌在放时落到最有颜色的一片。
-   */
-  deep: boolean;
-  /** 薄玻璃（第三批候选，默认关）：身后再亮字也读得清，边缘跟着身后的光走，不再是四周等亮的白边。 */
-  thinGlass: boolean;
   /** 门厅已于 #377 转正、默认开启，没有界面开关；仅性能脚本用它测「无门厅」的冷启动（旧键 foyer 不再读取）。 */
   noFoyer: boolean;
   /** 开发者面板是否打开（不持久化）。 */
@@ -43,7 +36,7 @@ export interface SpaceLab {
 // 都不带过来，新星云从默认的「按颜色」开始（#137）。v3 里若还存着旧卡片墙的 classic 标记，读取时直接忽略
 const KEY = 'music-nebula.stage-space.v3';
 const LAYOUTS: StageLayout[] = ['cluster', 'chroma', 'random'];
-const DEFAULTS: SpaceLab = { layout: 'chroma', mode: 'chroma', lens: 0.8, tilt: 0, tint: true, lyricShape: true, stageMode: 'roam', deep: false, thinGlass: false, noFoyer: false, open: false };
+const DEFAULTS: SpaceLab = { layout: 'chroma', mode: 'chroma', lens: 0.8, tilt: 0, tint: true, lyricShape: true, stageMode: 'roam', noFoyer: false, open: false };
 
 function withMode(s: Omit<SpaceLab, 'mode'>): SpaceLab {
   return { ...s, mode: s.layout };
@@ -61,8 +54,6 @@ function load(): SpaceLab {
       tint: typeof v.tint === 'boolean' ? v.tint : DEFAULTS.tint,
       lyricShape: typeof v.lyricShape === 'boolean' ? v.lyricShape : DEFAULTS.lyricShape,
       stageMode: STAGE_MODES.includes(v.stageMode as StageMode) ? (v.stageMode as StageMode) : DEFAULTS.stageMode,
-      deep: v.deep === true,
-      thinGlass: v.thinGlass === true,
       noFoyer: v.noFoyer === true,
       open: false,
     });

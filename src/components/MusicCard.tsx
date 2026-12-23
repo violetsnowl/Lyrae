@@ -58,7 +58,7 @@ function MusicCardImpl({
     return registerGlass(chipRef.current, 'g2');
   }, [hovered]);
   // 初始位置按透镜投影算，和舞台帧循环一致（之后位置全由帧循环写入）
-  const style = boundedCardStyle(card, pan, zoom, hovered);
+  const style = boundedCardStyle(card, pan, zoom);
 
   const { track } = card;
   const markDomReady = () => {

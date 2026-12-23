@@ -99,15 +99,6 @@ export function applyXf(p: Proj, xf: ScreenXf | null): Proj {
   return p;
 }
 
-/**
- * 深空星云里一张封面在屏幕上的缩放：透镜缩放 × 这张封面自己的倍率，外圈再收一点。
- * 透镜把外圈的径向距离压得比封面缩小得快（封面取径向 × 切向的几何平均），所以外圈的封面会挤到一起；
- * 这里把缩放往径向放大率靠一截（相当于 径向^.7 × 切向^.3），剩下的差由排布时留的间距吸收，封面之间压不到。
- */
-export function deepScale(p: Proj, delta: number, mag: number): number {
-  return p.s * mag * Math.pow(1 + delta * Math.min(1, p.u), -0.2);
-}
-
 /** 屏幕上某点附近，拖动 1 屏幕像素对应多少世界坐标（拖到哪里，手下的那张卡就跟着手走）。 */
 export function worldPerPixel(sx: number, sy: number, f: CamLike, delta: number): number {
   const hw = f.vw / 2;

@@ -337,8 +337,6 @@ export default function App() {
     stageRef,
     starCanvasRef,
     tintRef,
-    mistRef,
-    deep,
     matchSet,
     tilt,
     frameBusRef,
@@ -679,15 +677,9 @@ export default function App() {
       : bgSetting;
 
   // 界面设置 context（低频；App 组合层持有状态与 setter）
-  // 深空星云（候选）：漫游时屏幕正中是正在放的那张大封面，「淡淡一句」正好压在它下面被切碎，改走播放条上方的字幕；
-  // 只改交给舞台的这一份，设置里存的选择不动
-  const stageLyricSettings = useMemo(
-    () => (deep && lyricSettings.roamLyrics === 'ambient' ? { ...lyricSettings, roamLyrics: 'caption' as const } : lyricSettings),
-    [deep, lyricSettings],
-  );
   const interfaceSettingsValue = useMemo(
     () => ({
-      lyricSettings: stageLyricSettings,
+      lyricSettings,
       uiHideCards,
       uiHideLyrics,
       lyricTranslationEnabled,
@@ -696,7 +688,7 @@ export default function App() {
       toggleTranslation,
     }),
     [
-      stageLyricSettings,
+      lyricSettings,
       uiHideCards,
       uiHideLyrics,
       lyricTranslationEnabled,
@@ -814,8 +806,6 @@ export default function App() {
         stageRef={stageRef}
         starCanvasRef={starCanvasRef}
         tintRef={tintRef}
-        mistRef={mistRef}
-        deep={deep}
         tilt={tilt}
         matchSet={matchSet}
         importing={importing}

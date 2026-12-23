@@ -8,8 +8,6 @@ import './space-lab.css';
 /**
  * 舞台实验室（#133 原型 → #134）：开发者面板，默认隐藏，Ctrl+Shift+M 开关。
  * 排法正式入口在「设置 › 外观 › 星云怎么排」；这里另外能调透镜和倾角。
- *
- * 最上面是还没定稿的候选画面（默认都关）：单个开关一个一个看，Ctrl+Shift+D 不用开面板就能新旧整体来回切。
  */
 const MODES: { v: StageLayout; label: string; hint: string }[] = [
   { v: 'chroma', label: '按颜色', hint: '横向沿彩虹走，纵向由暗到鲜艳（默认）' },
@@ -28,15 +26,10 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
         e.preventDefault();
         setSpaceLab({ open: !lab.open });
       }
-      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.repeat && e.code === 'KeyD') {
-        e.preventDefault();
-        const on = !(lab.deep || lab.thinGlass);
-        setSpaceLab({ deep: on, thinGlass: on });
-      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lab.open, lab.deep, lab.thinGlass]);
+  }, [lab.open]);
 
   if (!lab.open) return null;
   const hint = MODES.find((m) => m.v === lab.mode)!.hint;
@@ -52,18 +45,6 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
           </svg>
         </button>
       </header>
-
-      <div className="sl-body">
-        <button type="button" className="sl-row sl-tg" aria-pressed={lab.deep} onClick={() => setSpaceLab({ deep: !lab.deep })}>
-          <span>深空星云（候选）</span>
-          <i aria-hidden="true" />
-        </button>
-        <button type="button" className="sl-row sl-tg" aria-pressed={lab.thinGlass} onClick={() => setSpaceLab({ thinGlass: !lab.thinGlass })}>
-          <span>薄玻璃（候选）</span>
-          <i aria-hidden="true" />
-        </button>
-      </div>
-      <p className="sl-hint">还没定的新画面，默认关。Ctrl+Shift+D 新旧整体来回切</p>
 
       <div className="sl-seg" role="group" aria-label="主舞台布局">
         {MODES.map((m) => (

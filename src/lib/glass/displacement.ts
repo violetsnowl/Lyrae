@@ -35,20 +35,8 @@ export function bezelWidth(height: number): number {
   return Math.min(height * 0.46, 30);
 }
 
-/**
- * 薄玻璃的受光边（只在薄玻璃开着时写进贴图的 B 通道，位移只用 R / G）：贴着边缘一像素多一点，
- * 光从左上来，朝光的一边亮、背光的右下弱弱回一点。亮多少由身后的画面决定（manager.ts 用它当蒙版去取没压暗的背景）。
- */
-function rimLight(sd: number, nx: number, ny: number): number {
-  if (sd >= 0) return 0;
-  const d = -sd;
-  const facing = -(nx * 0.45 + ny * 0.89);
-  const w = 0.34 + 0.66 * Math.max(0, facing) + 0.3 * Math.max(0, -facing) ** 2;
-  return w * (Math.exp(-((d / 1.15) ** 2)) + 0.07 * Math.exp(-d / 6));
-}
-
-/** 单个像素的位移编码（R/G，B 平时恒 128；rim = true 时 B 是受光边）。所有贴图都用它，保证九宫格拼出来和整张图逐像素一致。 */
-function encodePixel(px: number, py: number, hx: number, hy: number, r: number, bezel: number, rim = false): [number, number, number] {
+/** 单个像素的位移编码（R/G，B 恒 128）。所有贴图都用它，保证九宫格拼出来和整张图逐像素一致。 */
+function encodePixel(px: number, py: number, hx: number, hy: number, r: number, bezel: number): [number, number] {
   const qx = Math.abs(px) - hx;
   const qy = Math.abs(py) - hy;
   const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
@@ -68,7 +56,7 @@ function encodePixel(px: number, py: number, hx: number, hy: number, r: number, 
       ny = Math.sign(py);
     }
   }
-  return [128 - nx * m * 127, 128 - ny * m * 127, rim ? 255 * Math.min(1, rimLight(sd, nx, ny)) : 128];
+  return [128 - nx * m * 127, 128 - ny * m * 127];
 }
 
 function canvasUrl(w: number, h: number, fill: (d: Uint8ClampedArray) => void): string {
@@ -105,13 +93,13 @@ const tileCache = new Map<string, DisplacementTiles>();
  * 所以元素宽度变化（Dock 小球展开成胶囊、搜索胶囊展开）时只需移动这些块的位置，不用重画贴图，每一帧都和真实形状对齐。
  * 贴图只取决于 角块边长 R、圆角、bezel：三者不变就复用缓存（G3 的 bezel 固定，面板 / 弹窗高度变化不会重画）。
  */
-export function displacementTiles(height: number, radius: number, bezelPx?: number, rim = false): DisplacementTiles | null {
+export function displacementTiles(height: number, radius: number, bezelPx?: number): DisplacementTiles | null {
   const h = Math.max(2, Math.round(height));
   const r = Math.max(0, Math.min(radius, h / 2));
   const bezel = bezelPx ?? bezelWidth(h);
   const R = Math.ceil(Math.min(Math.max(r, bezel), h / 2));
   if (R < 1) return null;
-  const key = `${R}x${r.toFixed(1)}x${bezel.toFixed(1)}${rim ? 'r' : ''}`;
+  const key = `${R}x${r.toFixed(1)}x${bezel.toFixed(1)}`;
   const hit = tileCache.get(key);
   if (hit) return hit;
 
@@ -119,16 +107,16 @@ export function displacementTiles(height: number, radius: number, bezelPx?: numb
   const S = 2 * R + 1;
   const hx = S / 2 - r;
   const hy = S / 2 - r;
-  const at = (x: number, y: number) => encodePixel(x + 0.5 - S / 2, y + 0.5 - S / 2, hx, hy, r, bezel, rim);
+  const at = (x: number, y: number) => encodePixel(x + 0.5 - S / 2, y + 0.5 - S / 2, hx, hy, r, bezel);
   const region = (x0: number, y0: number, w: number, hh: number) =>
     canvasUrl(w, hh, (d) => {
       for (let y = 0; y < hh; y++) {
         for (let x = 0; x < w; x++) {
-          const [cr, cg, cb] = at(x0 + x, y0 + y);
+          const [cr, cg] = at(x0 + x, y0 + y);
           const i = (y * w + x) * 4;
           d[i] = cr;
           d[i + 1] = cg;
-          d[i + 2] = cb;
+          d[i + 2] = 128;
           d[i + 3] = 255;
         }
       }
