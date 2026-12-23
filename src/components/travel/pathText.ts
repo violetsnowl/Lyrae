@@ -30,10 +30,8 @@ export interface SegOpts {
 }
 
 export interface LineShape {
-  /** 第一段的句形 */
+  /** 句形（拆成错落双行时，整块共用这一条弯线） */
   kind: Kind;
-  /** 拆两段时第二段的句形 */
-  kind2: Kind;
   /** 往画面中心的竖直方向：+1 = 下方的句子（句形往上收），−1 = 上方的句子（往下收） */
   dir: 1 | -1;
   /** 0–1 的固定随机，给幅度一点个性 */
@@ -171,9 +169,7 @@ export function planShapes(els: EngineLine[], shape: SongShape | null, seed: num
       if (key) seen.set(key, kind);
     }
     const dir: 1 | -1 = BEATS[i % BEATS.length]![1] > 0 ? 1 : -1;
-    // 拆成错落双行时第二段与第一段保持平行流动（拐角后半段改为弧，免得两行纵深分叉）
-    const kind2 = fitKind(kind === 'corner' ? 'arc' : kind, em / 2);
-    out.push({ kind, kind2, dir, j: h01(i, 7) });
+    out.push({ kind, dir, j: h01(i, 7) });
     prev = kind;
   }
   return out;
@@ -207,14 +203,73 @@ function anglesAt(kind: Kind, u: number, a: Amp, dir: number): [number, number] 
 
 // ---------------------------------------------------------------- 拆句
 
+/** 一句没有逐字时间时，按词 / 字拆成显示单位（只用来排版，不扫光） */
+export function plainUnits(text: string): Array<{ t: string; sp: boolean }> {
+  const out: Array<{ t: string; sp: boolean }> = [];
+  const re = /[⺀-鿿가-힯豈-﫿぀-ヿ]|[^\s⺀-鿿가-힯豈-﫿぀-ヿ]+|\s+/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(text))) {
+    const t = m[0];
+    if (/^\s+$/.test(t)) {
+      if (out.length) out[out.length - 1]!.sp = true;
+      continue;
+    }
+    out.push({ t, sp: false });
+  }
+  return out;
+}
+
+type Segmenter = { segment: (s: string) => Iterable<{ index: number; segment: string }> };
+let words: Segmenter | null | undefined;
+/** 系统自带的中日文分词；没有就是 null（那就不管断在哪儿）。 */
+function segmenter(): Segmenter | null {
+  if (words === undefined) {
+    const S = (Intl as unknown as { Segmenter?: new (l?: string, o?: { granularity: string }) => Segmenter }).Segmenter;
+    words = S ? new S(undefined, { granularity: 'word' }) : null;
+  }
+  return words;
+}
+
+/** 单独成词的虚字（「地方」的「地」不算） */
+const PARTICLE = /^[的了着地得们吗呢吧啊呀嘛么のはがをにでともへやよねなか]$/;
+
 /**
- * 长句在哪儿拆成两段：在词与词之间，挑「停顿长、离正中近」的位置（标点、中日韩之间的空格优先）。
+ * 中日文断在第 k 个单位前面顺不顺（加减分，下标就是 k）：把一个词拆开最别扭（「空荡｜荡的」「夜｜里」）；
+ * 「的」「了」「は」「を」这类虚字留在下一行开头也别扭，断在它们后面最顺。
+ */
+export function breakBias(us: ReadonlyArray<{ t: string; sp?: boolean }>): number[] {
+  const out = new Array<number>(us.length).fill(0);
+  const S = segmenter();
+  if (!S) return out;
+  const ts = us.map((u) => (u.sp ? `${u.t} ` : u.t));
+  const seg = [...S.segment(ts.join(''))];
+  let off = 0;
+  let i = 0;
+  for (let k = 1; k < ts.length; k++) {
+    off += ts[k - 1]!.length;
+    while (i < seg.length && seg[i]!.index < off) i++;
+    const next = seg[i];
+    // 分词偶尔把叠字切开（「一点｜点」「空｜荡｜荡」）：同一个汉字挨着的地方也当成词的中间，正好断在叠字前面也扣一点
+    const han = /[⺀-⿟㐀-鿿]/.test(us[k]!.t);
+    if (next?.index !== off || (han && us[k - 1]!.t.at(-1) === us[k]!.t[0])) out[k] = -0.35;
+    else if (PARTICLE.test(next.segment)) out[k] = -0.2;
+    else if (han && us[k + 1]?.t === us[k]!.t) out[k] = -0.1;
+    else if (PARTICLE.test(seg[i - 1]!.segment)) out[k] = 0.1;
+  }
+  return out;
+}
+
+/**
+ * 长句在哪儿拆成两段：在词与词之间，挑「停顿长、离正中近」的位置（标点、中日韩之间的空格优先；中日文断得顺不顺见 breakBias）。
  * 返回第二段第一个单位的下标；不拆返回 0。两段都至少占全句宽的 25%。
  */
 export function splitAt(e: EngineLine, g: GLine): number {
   const us = g.units;
   if (us.length < 3) return 0;
   const W = g.width || 1;
+  // 没有逐字时间的句子，字是 glyphAtlas 用 plainUnits 拆的，这里拆法一样才对得上
+  const ts: ReadonlyArray<{ t: string; sp?: boolean }> = e.units ?? plainUnits(e.text);
+  const bias = /[⺀-鿿぀-ヿ]/.test(e.text) ? breakBias(ts) : null;
   let best = 0;
   let bestScore = -Infinity;
   for (let k = 1; k < us.length; k++) {
@@ -229,9 +284,10 @@ export function splitAt(e: EngineLine, g: GLine): number {
     const ua = e.units?.[k - 1];
     const ub = e.units?.[k];
     const pause = ua && ub ? Math.max(0, ub.s - ua.e) : 0;
-    const punct = /[,，、。.!?！？;；:：…]$/.test(ua?.t ?? '') ? 0.35 : 0;
+    const punct = /[,，、。.!?！？;；:：…]$/.test(ts[k - 1]?.t ?? '') ? 0.35 : 0;
     const cjkSpace = !latin && gapSpace ? 0.3 : 0;
-    const score = Math.min(0.6, pause) * 1.5 + punct + cjkSpace - Math.abs(left - 0.5) * 0.9;
+    const word = !latin && !gapSpace ? (bias?.[k] ?? 0) : 0;
+    const score = Math.min(0.6, pause) * 1.5 + punct + cjkSpace + word - Math.abs(left - 0.5) * 0.9;
     if (score > bestScore) {
       bestScore = score;
       best = k;
@@ -416,9 +472,71 @@ function ampAt(kind: Kind, turnK: number, j: number, opts?: SegOpts): Amp {
   return { roll, yaw, bend, depth };
 }
 
-/** 错落双行时，第二行相对第一行仅带极轻微平行滚转差（开唱 ≤ 3°），消除折角断骨感 */
-function turnOf(k: number): { roll: number; yaw: number } {
-  return { roll: lerp(7, 2.5, k) * DEG, yaw: lerp(5, 2, k) * DEG };
+/** 错落双行两行基线的距离（字高）。 */
+const ROW_DROP = 1.32;
+
+/**
+ * 错落双行里的一行：整块只有一条弯线（guide），两行各自贴着它的一侧走，是它的平行线。
+ * 原来第二行自己另弯一条，只在第一行中点处量行距，弯一弯、错开一点，两头就压到第一行上——
+ * 常见句长里将近一半的组合都有字压着字。平行线一路等距，怎么弯都压不到一起。
+ * 弯的内侧会变短、外侧会变长，所以沿平行线自己的弧长重新取点，字距不变。
+ * cx = 这一行的中心在弯线上的位置（世界长度，以弯线中心为 0）；drop = 往「下」离弯线多远（负 = 往上）。
+ */
+function followSeg(guide: Seg, from: number, to: number, e0: number, w: number, fs: number, cx: number, drop: number): Seg {
+  const L = Math.max(1e-3, w * fs);
+  const ds = L / N;
+  const P = new Float32Array((N + 1) * 3);
+  const T = new Float32Array((N + 1) * 3);
+  const p: V3 = [0, 0, 0];
+  const t: V3 = [0, 0, 0];
+  const d: V3 = [0, 0, 0];
+  /** 沿弯线走到 s：平行线上的位置写进 o，走向留在 t */
+  const at = (s: number, o: V3) => {
+    segAtOut(guide, s, p, t, d);
+    for (let i = 0; i < 3; i++) o[i] = p[i]! + d[i]! * drop;
+  };
+  const C: V3 = [0, 0, 0];
+  const a: V3 = [0, 0, 0];
+  const b: V3 = [0, 0, 0];
+  const ta: V3 = [0, 0, 0];
+  /** 第 k 个取样点落在 a → b 这一步的 f 处。走向也按 f 取中间：只用这一步末尾的，转正时字会一格一格地跳 */
+  const put = (k: number, f: number) => {
+    const o = k * 3;
+    const u = norm3([ta[0] + (t[0] - ta[0]) * f, ta[1] + (t[1] - ta[1]) * f, ta[2] + (t[2] - ta[2]) * f]);
+    for (let i = 0; i < 3; i++) {
+      P[o + i] = a[i]! + (b[i]! - a[i]!) * f - C[i]!;
+      T[o + i] = u[i]!;
+    }
+  };
+  at(cx, C);
+  at(cx, b);
+  put(N / 2, 1);
+  for (const dir of [1, -1]) {
+    const h = (ds / 3) * dir;
+    let s = cx;
+    let len = 0;
+    let k = 1;
+    at(cx, b);
+    // 半径比行距还小的急弯内侧几乎不往前走：步数封顶，剩下的点按最后的方向直着排
+    for (let n = 0; n < N * 6 && k <= N / 2; n++) {
+      for (let i = 0; i < 3; i++) {
+        a[i] = b[i]!;
+        ta[i] = t[i]!;
+      }
+      s += h;
+      at(s, b);
+      const step = Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+      for (; k <= N / 2 && len + step >= k * ds; k++) put(N / 2 + k * dir, (k * ds - len) / (step || 1));
+      len += step;
+    }
+    for (let i = 0; i < 3; i++) a[i] = b[i]!;
+    for (; k <= N / 2; k++) {
+      const ex = (k * ds - len) * dir;
+      for (let i = 0; i < 3; i++) b[i] = a[i]! + t[i]! * ex;
+      put(N / 2 + k * dir, 1);
+    }
+  }
+  return { from, to, e0, w, C, half: L / 2, P, T, V: guide.V };
 }
 
 /**
@@ -427,41 +545,34 @@ function turnOf(k: number): { roll: number; yaw: number } {
  */
 export function buildSegs(g: GLine, split: number, i: number, anchor: V3, fs: number, sh: LineShape, turnK: number, opts?: SegOpts): Seg[] {
   const us = g.units;
-  const ranges = split > 0 ? [[0, split], [split, us.length]] : [[0, us.length]];
-  const segs: Seg[] = [];
+  const row = (from: number, to: number) => {
+    const z = us[to - 1]!;
+    return { from, to, e0: us[from]!.left, w: z.left + z.w - us[from]!.left };
+  };
   // 第 4 拍反过来（句首远、句尾近），一路上的句子不全朝一个方向倒；拐角的句尾总是往远处拐
   const yawSign = i % 4 === 3 && sh.kind !== 'corner' ? -1 : 1;
-  for (let r = 0; r < ranges.length; r++) {
-    const [from, to] = ranges[r]!;
-    const a = us[from]!;
-    const z = us[to - 1]!;
-    const e0 = a.left;
-    const w = z.left + z.w - a.left;
-    const kind = r === 0 ? sh.kind : sh.kind2;
-    const amp = ampAt(kind, turnK, sh.j, opts);
-    // 滚转往画面中心：下方的句子句尾往上（负）、上方的往下（正）
-    let roll = -sh.dir * amp.roll * DEG;
-    let yaw = yawSign * amp.yaw * DEG;
-    if (r > 0) {
-      const tr = turnOf(turnK);
-      roll -= sh.dir * tr.roll;
-      yaw += tr.yaw;
-    }
-    const sg = buildSeg(from, to, e0, w, kind, sh.dir, amp, yaw, roll, fs);
-    if (r > 0) {
-      // 错落双行（方案 A）：以第一段中点为视觉锚点下沉 1.24 字高、上行偏左下行偏右，两行近平行流动
-      const prev = segs[r - 1]!;
-      const mid = segAt(prev, 0);
-      const shift = Math.min(2.4, Math.max(1.0, 0.18 * Math.min(prev.w, sg.w)));
-      const dxEm = Math.abs(prev.w - sg.w) * 0.5 + shift;
-      const drop = 1.32 * fs;
-      sg.C = [
-        mid.p[0] + mid.t[0] * dxEm * fs + mid.d[0] * drop,
-        mid.p[1] + mid.t[1] * dxEm * fs + mid.d[1] * drop,
-        mid.p[2] + mid.t[2] * dxEm * fs + mid.d[2] * drop,
-      ];
-    }
-    segs.push(sg);
+  const amp = ampAt(sh.kind, turnK, sh.j, opts);
+  // 滚转往画面中心：下方的句子句尾往上（负）、上方的往下（正）
+  const roll = -sh.dir * amp.roll * DEG;
+  const yaw = yawSign * amp.yaw * DEG;
+  const segs: Seg[] = [];
+  if (split > 0) {
+    // 错落双行（方案 A）：上行偏左、下行偏右错开 shift，整块用一条弯线，两行平行流动、一路隔 ROW_DROP
+    const a = row(0, split);
+    const b = row(split, us.length);
+    const shift = Math.min(2.4, Math.max(1.0, 0.18 * Math.min(a.w, b.w)));
+    const dx = Math.abs(a.w - b.w) * 0.5 + shift;
+    const lo = -a.w / 2;
+    const hi = dx + b.w / 2;
+    // 拐角收一点：长句要读的字多，句尾转到侧面去就读不出了，远处看还会前后两行叠在一起
+    if (sh.kind === 'corner') amp.depth *= 0.75;
+    const guide = buildSeg(0, 0, 0, hi - lo, sh.kind, sh.dir, amp, yaw, roll, fs);
+    const mid = (lo + hi) / 2;
+    segs.push(followSeg(guide, a.from, a.to, a.e0, a.w, fs, -mid * fs, (-ROW_DROP / 2) * fs));
+    segs.push(followSeg(guide, b.from, b.to, b.e0, b.w, fs, (dx - mid) * fs, (ROW_DROP / 2) * fs));
+  } else {
+    const r = row(0, us.length);
+    segs.push(buildSeg(r.from, r.to, r.e0, r.w, sh.kind, sh.dir, amp, yaw, roll, fs));
   }
   // 外接框中心 → 锚点
   let x0 = Infinity;

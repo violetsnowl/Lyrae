@@ -1,6 +1,6 @@
 import type { EngineLine } from '../../lib/listen/model';
 import type { SongShape } from '../../lib/listen/sections';
-import { estEm, normText } from './pathText';
+import { breakBias, estEm, normText } from './pathText';
 
 /**
  * 编舞规划器（TRAVEL_HANDOFF §9.4 / §9.5）：给每句分一个招式，同一首歌每次一样。
@@ -65,6 +65,7 @@ export function constellationCuts(e: EngineLine): number[] | null {
   const total = lens.reduce((a, b) => a + b, 0);
   const cjk = isCjk(e.text);
   if (cjk ? total < 4 : n < 2) return null;
+  const bias = cjk ? breakBias(us) : null;
   // 每个可切位置（第 k 个单位之前）的分数：停顿长、有标点、有空格
   const score: number[] = new Array(n).fill(-Infinity);
   let acc = 0;
@@ -76,7 +77,9 @@ export function constellationCuts(e: EngineLine): number[] | null {
     const pause = Math.max(0, b.s - a.e);
     const punct = /[,，、。.!?！？;；:：…]$/.test(a.t) ? 0.4 : 0;
     const space = a.sp ? 0.15 : 0;
-    score[k] = Math.min(0.8, pause) * 1.5 + punct + space - Math.abs(acc / total - 0.5) * 0.3;
+    // 「离正中近」在这里只占 splitAt 的三分之一，断得顺不顺也按三分之一算
+    const word = bias && !a.sp ? bias[k]! / 3 : 0;
+    score[k] = Math.min(0.8, pause) * 1.5 + punct + space + word - Math.abs(acc / total - 0.5) * 0.3;
   }
   const okPiece = (from: number, to: number) => {
     let len = 0;

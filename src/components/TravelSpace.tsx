@@ -302,7 +302,7 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
     const doms = new Map<number, LS>();
     /**
      * 字号与拆句（§9.2「字是主角」）：开唱后镜头离句子约 DSING，那时整句不超过窗口宽 58%，世界字号最大 FS_MAX；
-     * 放不下（字号会小于 FS_SPLIT）的长句在停顿处拆成两段（§9.3），每段不超过窗口宽 50%。
+     * 放不下（字号会小于 FS_SPLIT）的长句在停顿处拆成错落的两行（§9.3），整块（含两行错开的一截）仍不超过窗口宽 58%。
      */
     const sizeLine = (e: EngineLine, g: GLine): { fs: number; split: number } => {
       const vwp = Math.max(320, vw || window.innerWidth);

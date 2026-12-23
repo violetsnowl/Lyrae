@@ -1,4 +1,5 @@
 import type { EngineLine, EngineUnit } from '../../lib/listen/model';
+import { plainUnits } from './pathText';
 
 /**
  * 穿行第二版的字形贴图（TRAVEL_HANDOFF §9.3「字贴着路」）。
@@ -65,22 +66,6 @@ export interface FontSpec {
 }
 
 const TR_FONT: FontSpec = { family: "Inter,'Segoe UI','Noto Sans SC','Microsoft YaHei',sans-serif", weight: 400, ls: 0.02 };
-
-/** 一句没有逐字时间时，按词 / 字拆成显示单位（只用来排版，不扫光） */
-function plainUnits(text: string): Array<{ t: string; sp: boolean }> {
-  const out: Array<{ t: string; sp: boolean }> = [];
-  const re = /[⺀-鿿가-힯豈-﫿぀-ヿ]|[^\s⺀-鿿가-힯豈-﫿぀-ヿ]+|\s+/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text))) {
-    const t = m[0];
-    if (/^\s+$/.test(t)) {
-      if (out.length) out[out.length - 1]!.sp = true;
-      continue;
-    }
-    out.push({ t, sp: false });
-  }
-  return out;
-}
 
 export class GlyphAtlas {
   readonly tex: WebGLTexture;
