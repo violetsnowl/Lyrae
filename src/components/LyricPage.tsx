@@ -114,13 +114,21 @@ function grain(): string {
 /** 版面单独的波浪参数：拉丁歌波宽在听音空间那套的基础上收窄 40%（2026-11-22 用户要求，听音空间、漫游歌词不变）。 */
 const PAGE_WAVE = { widthK: 0.6 };
 
+/** 右栏旁注相对句子左缘的位置（即画面上 x = 1180）、版心右缘（同一个原点；和页码右缘 1450 对齐）、最宽多少（再长折成两行）。 */
+const SIDE_X = 990;
+const SIDE_RIGHT = 1260;
+const SIDE_MAX = 420;
+
+/** 字的行框比 g / y / p 的尾巴还往下多出多少（字号的倍数）：衬线空得多，译文要往上收回来；无衬线几乎不空。 */
+const TAIL_ROOM = { serif: 0.12, sans: 0.02 };
+
 /** 经典版式：每句一个位置和字号（f = 整页缩放）。 */
-function layoutClassic(pg: PPage, f: number): void {
+function layoutClassic(pg: PPage, f: number, font: keyof typeof TAIL_ROOM): void {
   const n = pg.lines.length;
   const hasTr = pg.lines.some((l) => l.tr);
   const place = pg.tpl.place!;
   pg.lines.forEach((l, i) => {
-    const p = place(i, n, f, l.w);
+    const p = place(i, n, f, l.w, hasTr);
     const st = l.el.style;
     st.left = p.center ? '0' : p.left != null ? `${p.left}px` : '';
     st.right = !p.center && p.right != null ? `${p.right}px` : '';
@@ -129,7 +137,12 @@ function layoutClassic(pg: PPage, f: number): void {
     st.top = `${p.top}px`;
     l.tx.style.fontSize = `${p.fs}px`;
     l.tx.style.fontStyle = pg.tpl.italic ? 'italic' : '';
-    if (l.tr) l.tr.className = `lp-tr ${p.tr === 'side' && hasTr ? 'is-side' : 'is-under'}`;
+    if (l.tr) {
+      const under = !(p.tr === 'side' && hasTr);
+      l.tr.className = `lp-tr ${under ? 'is-under' : 'is-side'}`;
+      // 译文贴着自己那一句：字越大、行框底下空得越多，原来译文离下一句反而更近，看着像是下一句的
+      l.tr.style.marginTop = under && !pg.ctx.vert ? `${((0.04 - TAIL_ROOM[font]) * p.fs).toFixed(1)}px` : '';
+    }
   });
 }
 
@@ -138,6 +151,7 @@ function resetPage(pg: PPage): void {
   pg.hooks?.undo?.();
   pg.hooks = null;
   pg.el.querySelectorAll('.lp-deco').forEach((d) => d.remove());
+  pg.el.classList.remove('is-side-tight');
   for (const l of pg.lines) {
     flatten(l);
     l.el.style.cssText = '';
@@ -394,17 +408,35 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
         pg.el.classList.add('is-measuring');
         if (pg.tpl.layout) pg.tpl.layout(pg.ctx);
         else {
-          layoutClassic(pg, 1);
+          layoutClassic(pg, 1, listen.font);
           let f = 1;
           const n = pg.lines.length;
+          // 旁注太长会越过版心右缘：整栏左移，原文的地方跟着让出来；放得下时还在 x = 1180
+          const side = pg.lines.map((l) => !!l.tr?.classList.contains('is-side'));
+          const sideW = Math.max(0, ...pg.lines.map((l, i) => (side[i] ? Math.min(SIDE_MAX, l.tr!.offsetWidth) : 0)));
+          const sideX = Math.min(SIDE_X, SIDE_RIGHT - sideW);
+          pg.el.style.setProperty('--lp-side', `${sideX}px`);
+          const ink = document.createRange();
+          // 量原文时先拿开译文：比原文长的译文会把这一行撑宽，整页就白白缩小了
+          for (const l of pg.lines) if (l.tr) l.tr.style.display = 'none';
           pg.lines.forEach((l, i) => {
             l.w = l.tx.offsetWidth;
             l.h = l.tx.offsetHeight;
-            const need = pg.ctx.vert ? l.h : l.w;
-            if (need > 0) f = Math.min(f, pg.tpl.room!(i, n) / need);
+            let need = pg.ctx.vert ? l.h : l.w;
+            // 居中排的句子盒子和画幅一样宽（1600），量不出真正的字宽：字比画幅还宽时按字宽算，否则两头冲出版心
+            if (!pg.ctx.vert && l.el.style.textAlign === 'center') {
+              ink.selectNodeContents(l.tx);
+              need = Math.max(need, ink.getBoundingClientRect().width / S0);
+            }
+            const room = side[i] ? Math.min(pg.tpl.room!(i, n), sideX - 40) : pg.tpl.room!(i, n);
+            if (need > 0) f = Math.min(f, room / need);
           });
+          for (const l of pg.lines) if (l.tr) l.tr.style.display = '';
           f = clamp(f, 0.45, 1);
-          layoutClassic(pg, f);
+          layoutClassic(pg, f, listen.font);
+          // 整页缩小、旁注又折成了两行：上下两条快连成一片了，旁注自己收小一号
+          const gap = n > 2 ? pg.tpl.place!(2, n, f, 0, true).top - pg.tpl.place!(1, n, f, 0, true).top : Infinity;
+          pg.el.classList.toggle('is-side-tight', side.some((s, i) => s && pg.lines[i]!.tr!.offsetHeight > Math.max(26, gap - 12)));
         }
         for (const l of pg.lines) {
           l.el.classList.toggle('is-vert', l.vert);
@@ -767,6 +799,7 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
         pages: () => { tpl: string; s: number; vert: boolean }[];
         force: (id: string | null) => void;
         bounds: () => { tpl: string; units: number; out: number; clash: number; bar: number; no: number }[];
+        classicFit: () => { tpl: string; f: number; tr: number; edge: number; trClash: number; own: number; note: number }[];
         lsProbe: () => { n: number; err: number[][]; off: number } | null;
         lsLog: string[];
       };
@@ -857,6 +890,64 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
             const bar = barR && barR.height > 0 ? texts.filter((t) => !t.big && hit(t.r, barR)).length : 0;
             const no = noR && noR.width > 0 ? texts.filter((t) => hit(t.r, noR, 0)).length : 0;
             return { tpl: p.tpl.id, units: rs.flat().length, out, clash: Math.round(clash * 10) / 10, bar, no };
+          });
+      },
+      // 经典版式的每一页（不用播到那里，临时摆出来量）：最小的字号、译文条数、越过版心右缘 1450（竖排是下缘 800）的原文和译文条数、
+      // 译文和别的句子（原文或译文）最多压住多少逻辑像素、译文的字顶离自己那一句的字底最近多少、
+      // 上下两条旁注最近隔多少（没有这种译文 = 999）
+      classicFit: () => {
+        const cv = document.createElement('canvas').getContext('2d');
+        const k = frame.getBoundingClientRect().width / PW || 1;
+        const { left: x0, top: y0 } = frame.getBoundingClientRect();
+        return pages
+          .filter((p) => !p.tpl.layout)
+          .map((p) => {
+            const was = p.el.style.display;
+            p.el.style.display = 'block';
+            // 量字本身占的地方，不量盒子（居中排的译文，盒子和画幅一样宽），也不算句尾看不见的空格
+            const ink = (e: Element) => {
+              const range = document.createRange();
+              range.selectNodeContents(e);
+              const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+              let last: Text | null = null;
+              while (walk.nextNode()) last = walk.currentNode as Text;
+              if (last && last.data.trim()) range.setEnd(last, last.data.trimEnd().length);
+              const r = range.getBoundingClientRect();
+              return { l: r.left, r: r.right, t: r.top + r.height * 0.16, b: r.bottom - r.height * 0.16 };
+            };
+            /** 一行字真正的上沿和下沿：按字形量，g / y / p 的尾巴算在内。量文字节点：唱得久的词拆成一个个字母，外面的盒子带留白 */
+            const glyphs = (host: Element, text: string) => {
+              const cs = getComputedStyle(host);
+              cv!.font = `${cs.fontStyle} ${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+              const m = cv!.measureText(text);
+              const range = document.createRange();
+              range.selectNodeContents(document.createTreeWalker(host, NodeFilter.SHOW_TEXT).nextNode() ?? host);
+              const base = range.getClientRects()[0]!.bottom / k - m.fontBoundingBoxDescent;
+              return { t: base - m.actualBoundingBoxAscent, b: base + m.actualBoundingBoxDescent };
+            };
+            const side = p.lines.flatMap((l) => (l.tr?.classList.contains('is-side') ? [l.tr.getBoundingClientRect()] : []));
+            const note = Math.min(999, ...side.slice(1).map((r, i) => (r.top - side[i]!.bottom) / k));
+            const own = p.lines.map((l) => (cv && l.tr?.classList.contains('is-under') ? glyphs(l.tr, l.eng.tr ?? '').t - glyphs(l.units[0] ?? l.whole!, l.text).b : 999));
+            const trs = p.lines.map((l) => (l.tr ? ink(l.tr) : null));
+            const txs = p.lines.map((l) => (l.units.length ? l.units : l.whole ? [l.whole] : []).map(ink));
+            let trClash = 0;
+            trs.forEach((t, a) => {
+              if (!t) return;
+              p.lines.forEach((_, b) => {
+                if (a === b) return;
+                for (const o of trs[b] ? [...txs[b]!, trs[b]!] : txs[b]!) {
+                  const w = Math.min(t.r, o.r) - Math.max(t.l, o.l);
+                  const h = Math.min(t.b, o.b) - Math.max(t.t, o.t);
+                  if (w > 0 && h > 0) trClash = Math.max(trClash, Math.min(w, h) / k);
+                }
+              });
+            });
+            const past = (r: { r: number } | null) => !!r && (r.r - x0) / k > PW - 150 + 6;
+            const low = p.ctx.vert ? p.lines.filter((l) => (l.tx.getBoundingClientRect().bottom - y0) / k > 800 + 1).length : 0;
+            const edge = trs.filter(past).length + txs.filter((u) => u.some(past)).length + low;
+            p.el.style.display = was;
+            const f = Math.min(...p.lines.map((l) => parseFloat(l.tx.style.fontSize || '0')));
+            return { tpl: p.tpl.id, f: Math.round(f), tr: trs.filter(Boolean).length, edge, trClash: Math.round(trClash * 10) / 10, own: Math.round(Math.min(...own) * 10) / 10, note: Math.round(note * 10) / 10 };
           });
       },
       overlap: () => {

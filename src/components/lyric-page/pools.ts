@@ -4,7 +4,7 @@ import { bleed, diag, field } from './bold-b';
 import { corner, groove, grid } from './bold-c';
 import { drum, fault } from './bold-d';
 import { cut, register } from './bold-e';
-import { CLASSIC_FALLBACK_H, CLASSIC_H, CLASSIC_V } from './classic';
+import { CLASSIC_BY_ID, CLASSIC_FALLBACK_H, CLASSIC_H, CLASSIC_SPARE_H, CLASSIC_V } from './classic';
 import { glyphs, norm, PARTICLE_CJK, STOP, STOP_CJK, STOP_CJK_PAIR, VOCABLES } from './kit';
 import type { TCtx, Tpl } from './types';
 
@@ -195,14 +195,23 @@ export function planTpls(P: PlanPage[], h: number): Tpl[] {
   return P.map((p, i) => {
     let t: Tpl;
     if (f && BOLD[f] && fit[i]!.has(f)) t = BOLD[f]!;
+    else if (f && CLASSIC_BY_ID[f] && f.startsWith('v-') === p.c.vert && (CLASSIC_BY_ID[f]!.fits?.(p.c) ?? true)) t = CLASSIC_BY_ID[f]!;
     else if (out[i]) t = BOLD[out[i]!]!;
     else {
+      // 轮到哪套用哪套；和上一页一样、或者这一页的句子太长放不下的，顺次让给下一套
       const pool = (p.c.vert ? CLASSIC_V : CLASSIC_H)[p.c.kind];
-      let j = cidx[p.c.kind] ?? 0;
-      t = pool[j % pool.length]!;
-      j++;
-      if (t.id === prev && pool.length > 1) t = pool[j++ % pool.length]!;
-      cidx[p.c.kind] = j;
+      const from = cidx[p.c.kind] ?? 0;
+      const next = pool.findIndex((_, k) => {
+        const x = pool[(from + k) % pool.length]!;
+        return x.id !== prev && (!x.fits || x.fits(p.c));
+      });
+      // 一圈下来都不行（竖排有的段落本来就只有一套，照旧重复）
+      if (next < 0 && !p.c.vert) t = CLASSIC_SPARE_H;
+      else {
+        const j = from + Math.max(0, next);
+        t = pool[j % pool.length]!;
+        cidx[p.c.kind] = j + 1;
+      }
     }
     prev = t.id;
     return t;

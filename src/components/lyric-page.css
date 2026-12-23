@@ -237,15 +237,32 @@
   transition: color 0.5s ease;
 }
 
+/* 平时在 x = 1180（句子左缘 190 + 990）；有译文长到会越过页码右缘 1450 时整栏左移（LyricPage.tsx 写 --lp-side），
+   再长就折成两行 */
 .lp-tr.is-side {
   position: absolute;
-  left: 990px;
+  left: var(--lp-side, 990px);
   top: 0.95em;
+  width: max-content;
+  max-width: 420px;
+  white-space: normal;
+  text-wrap: balance;
+}
+
+.is-side-tight .lp-tr.is-side {
+  font-size: 13px;
+  line-height: 1.3;
 }
 
 .lp-tr.is-under {
   margin-top: 4px;
   font-size: 15px;
+}
+/* 两栏交错：译文不能比自己那一栏还宽，否则伸进右栏压住右边的句子 */
+.tpl-columns .lp-tr.is-under {
+  max-width: 600px;
+  white-space: normal;
+  text-wrap: balance;
 }
 
 .lp-line.is-cur .lp-tr,

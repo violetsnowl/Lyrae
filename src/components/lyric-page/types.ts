@@ -94,8 +94,8 @@ export interface Tpl {
   /** 强制这一页的方向（唱片纹只能横着走）；不写 = 跟歌。 */
   dir?: 'h' | 'v';
   italic?: boolean;
-  /** 经典版式：f = 整页字号缩放（长句塞不下时 < 1）；w = 这句按原字号量出的宽（横排）。 */
-  place?: (i: number, n: number, f: number, w: number) => Place;
+  /** 经典版式：f = 整页字号缩放（长句塞不下时 < 1）；w = 这句按原字号量出的宽（横排）；tr = 这一页带译文。 */
+  place?: (i: number, n: number, f: number, w: number, tr: boolean) => Place;
   /** 经典版式：第 i 句最多能占多宽（横排）/ 多高（竖排）。 */
   room?: (i: number, n: number) => number;
   /** 这一页能不能用这套（句数、翻译、能不能断句……）。 */

@@ -2388,6 +2388,56 @@ async function main() {
   let gapDots = null;
   let morphEn = null;
   const tplChecks = { en: null, zh: null };
+  const classicChecks = { normal: null, mid: null, long: null, sans: null, vert: null };
+  /** 经典版式逐套强制、逐页量；句子太长时有几套不给用（页数是 0），那一套不算 */
+  const CLASSICS = ['left', 'right', 'axis', 'stairs', 'stairsR', 'headline', 'split', 'columns', 'scatter', 'cornerR', 'cornerL', 'coda'];
+  const CLASSICS_V = ['v-right', 'v-group', 'v-steps', 'v-left', 'v-headline', 'v-pre', 'v-scatter', 'v-coda'];
+  const checkClassics = async (page, ids = CLASSICS) => {
+    const res = {};
+    for (const id of ids) {
+      await page.evaluate((x) => window.__nebulaLyricPage?.force(x), id);
+      await page.waitForTimeout(160);
+      res[id] = await page.evaluate((x) => {
+        const r = (window.__nebulaLyricPage?.classicFit() ?? []).filter((q) => q.tpl === x);
+        return { pages: r.length, tr: r.reduce((a, q) => a + q.tr, 0), edge: r.reduce((a, q) => a + q.edge, 0), clash: Math.max(0, ...r.map((q) => q.trClash)), own: Math.min(...r.map((q) => q.own), 999), note: Math.min(...r.map((q) => q.note), 999), f: Math.min(...r.map((q) => q.f), 999) };
+      }, id);
+    }
+    await page.evaluate(() => window.__nebulaLyricPage?.force(null));
+    return res;
+  };
+  /** 放一首自编的歌（每段几行 [原文, 译文]，整首唱四遍），给上面的检查用 */
+  const playVerses = async (page, id, verses) => {
+    const lines = [];
+    let yrc = '';
+    let t = 3000;
+    for (let k = 0; k < 4; k++) {
+      for (const verse of verses) {
+        for (const [text, translation] of verse) {
+          const ws = text.split(' ');
+          lines.push({ timeMs: t, text, translation });
+          yrc += `[${t},${ws.length * 160 + 500}]` + ws.map((w, j) => `(${t + j * 160},160,0)${w}${j < ws.length - 1 ? ' ' : ''}`).join('') + '\n';
+          t += ws.length * 160 + 700;
+        }
+        t += 1500;
+      }
+    }
+    const audio = `data:audio/wav;base64,${makeWav(Math.ceil(t / 1000) + 5).toString('base64')}`;
+    await page.evaluate(({ id, data, audio }) => {
+      window.nebulaAPI = {
+        importPlaylist: async () => ({ ok: true, data: null }),
+        resolveSong: async (s) => ({ ok: true, data: { url: audio, quality: 'standard', playable: true, fallback: false, platform: 'netease', sourceId: s.sourceId } }),
+        songQualities: async () => ({ ok: true, data: [] }),
+        fallbackSong: async () => ({ ok: false, error: 'no' }),
+        fetchComments: async () => ({ ok: false, error: 'no' }),
+        ...window.nebulaAPI,
+        fetchLyric: async () => ({ ok: true, data }),
+      };
+      const n = window.__nebula;
+      const s0 = { ...n.songsData()[2], source: 'netease', sourceId: id, title: id, audio };
+      n.player.playSong(s0, [s0]);
+    }, { id, data: { source: 'netease', lines, yrc }, audio });
+    await page.waitForTimeout(1500);
+  };
   let lsFlyCheck = null;
   let pageLsLeakCheck = null;
   const TPLS = ['held', 'spine', 'justify', 'foot', 'bleed', 'diag', 'field', 'groove', 'grid', 'corner', 'fault', 'drum', 'register', 'cut'];
@@ -2531,6 +2581,53 @@ async function main() {
       return { lsLog, pinned, inVis, inOff: inFly ? inFly.off : -1, inN: inFly ? inFly.n : 0, inErr: worst(inFly), inDone, outN: outFly ? outFly.n : 0, outErr: worst(outFly), back };
     })();
     tplChecks.en = await checkTemplates('en');
+    // 经典版式（带译文）：先用上面这首英文歌，再用几首自编的歌，逐套摆出来量——原文和译文都不越过版心右缘 1450、
+    // 译文不压别的句子、也不顶进自己那句的字里（1.0 审查：旁注冲出页边、首句的译文贴在第二句头上）
+    classicChecks.normal = await checkClassics(page);
+    {
+      // 中等长的句子配长译文：左栏、首句大字、两栏这几套有长短门槛的真的会用上，旁注要折成两行
+      const MID = [
+        [
+          ['I been paying for a yesterday that never really gave me any', '我一直在为一个从来没有真正给过我什么的昨天付着没完没了的账单'],
+          ['Every playground on the way is just a photograph of rain', '路上经过的每一座游乐场都只是一张张淋着雨的旧照片而已，没有别的'],
+          ['You keep saying it is early while the morning passes by', '你一直说时间还早还早，可是整个清晨就这样从我们身边走过去了'],
+          ['Maybe going home is only something people say to sleep', '也许回家不过是人们为了能睡着才说给自己听的一句话罢了，当不得真'],
+        ],
+        [
+          ['Paper boats are going by', '纸船一只接一只地漂过去'],
+          ['I was trying to remember every single word you ever promised me at midnight', '我试着去回想你在午夜里答应过我的每一个字，一个都不想漏掉，也不敢问'],
+          ['You were standing by the door as if the whole world was waiting on the street', '你站在门边，就好像整个世界都在外面的街上等着你一个人似的'],
+          ['So we drove along the river till the radio was playing nothing but the weather', '于是我们沿着河一直开，直到收音机里除了天气预报再也没有别的声音'],
+        ],
+      ];
+      const LONG = [
+        [
+          ['I been counting every quarter in the pocket of a jacket that I borrowed from my brother', '我一直在数着从哥哥那里借来的外套口袋里剩下的每一枚硬币，一枚也不敢多花'],
+          ['Talking to the ceiling like the ceiling ever answered any question that I had', '对着天花板说话，好像天花板真的回答过我任何一个问题似的，其实从来没有'],
+          ['Mama said the city never sleeps because it knows that if it slept it would be over', '妈妈说这座城市从不睡觉，因为它知道一旦睡着了，一切就都结束了'],
+          ['So I write another letter to the kid I was before I learned to run', '所以我又给那个还没学会奔跑的自己写了一封长长的信'],
+          ['Hold on', '再用一个我明知道天亮就会打破的承诺把它封好，然后等天亮'],
+        ],
+      ];
+      await playVerses(page, 'qa-mid-page', MID);
+      classicChecks.mid = await checkClassics(page);
+      await playVerses(page, 'qa-long-page', LONG);
+      classicChecks.long = await checkClassics(page);
+      // 歌词字体选「无衬线」：字的行框底下几乎不空，译文最容易顶进自己那句的 g / y / p
+      const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
+      await ctx.addInitScript(() => {
+        localStorage.setItem('lyrae.onboarding.v1', JSON.stringify({ done: true, foyerNotes: 3 }));
+        localStorage.setItem('music-nebula.stage-space.v3', JSON.stringify({ stageMode: 'page', noFoyer: true }));
+        localStorage.setItem('music-nebula.listen-lyrics', JSON.stringify({ font: 'sans' }));
+      });
+      const sans = await ctx.newPage();
+      sans.on('pageerror', (e) => errors.push(String(e)));
+      await sans.goto(`${APP_URL}?demo=1`, { waitUntil: 'load' });
+      await sans.waitForFunction(() => window.__nebula?.songsData?.().length > 2);
+      await playVerses(sans, 'qa-sans-page', MID);
+      classicChecks.sans = await checkClassics(sans);
+      await ctx.close();
+    }
     // 中文占位歌（原创歌词、逐字时间、无翻译，主歌 / 预副歌 / 副歌 / 桥段 / 尾声）：同样逐套查一遍竖排（唱片纹强制横排）
     {
       const ZH = {
@@ -2565,6 +2662,8 @@ async function main() {
       }, zAudio);
       await page.waitForTimeout(1500);
       tplChecks.zh = await checkTemplates('zh');
+      // 竖排的经典版式：长句最后一个字不伸进播放条
+      classicChecks.vert = await checkClassics(page, CLASSICS_V);
     }
     // 版面 ↔ 听音空间防叠加回归：间奏空档期从版面点开听音空间，以及听音空间内切歌，版面均不能叠加在听音空间上
     pageLsLeakCheck = await (async () => {
@@ -3012,6 +3111,15 @@ async function main() {
     pageLsLeakCheck.travelGapDots.levels?.[0] > 0.2 &&
     pageLsLeakCheck.travelLoadDots?.mode === 'loading' &&
     pageLsLeakCheck.travelLoadDots.op > 0.3;
+  log('版面·经典版式（带译文：平常的歌 / 中长句 / 长句 / 无衬线；竖排）', JSON.stringify(classicChecks));
+  // 用上的每一套：不越界、不压别的句子、不顶进自己那句、上下两条旁注分得开、字没缩到头（45% 时最小的一套是 15–17px）
+  // 长句那首本来就有五套放不下（左栏、阶梯两套、首句大字、两栏），其余的每一套都要用上，免得检查悄悄变空
+  const classicOk = Object.entries(classicChecks).every(
+    ([song, c]) =>
+      !!c &&
+      Object.values(c).filter((r) => r.pages > 0).length >= (song === 'long' ? 7 : song === 'vert' ? CLASSICS_V.length : CLASSICS.length) &&
+      Object.values(c).every((r) => r.pages === 0 || (r.edge === 0 && r.clash <= 1 && r.own >= 2 && r.note >= 4 && r.f >= 18 && (song === 'vert' || r.tr > 0))),
+  );
   // 每套至少在一首歌里用上；用上的页：没有字跑出画幅、不同句子的字最多压住 2px
   const tplOk =
     !!tplChecks.en &&
@@ -3540,6 +3648,7 @@ async function main() {
     !gapOk ||
     !morphPass ||
     !tplOk ||
+    !classicOk ||
     !lsFlyOk ||
     !pageLsLeakOk ||
     !stageFlyExtraOk ||
@@ -3616,6 +3725,7 @@ async function main() {
     pageGapDots: !gapOk,
     pageMorph: !morphPass,
     pageTemplates: !tplOk,
+    pageClassics: !classicOk,
     pageToListen: !lsFlyOk,
     pageLsLeak: !pageLsLeakOk,
     stageFlyExtra: !stageFlyExtraOk,
