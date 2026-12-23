@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import { applyGlassTheme, loadGlassTheme, saveGlassTheme, type GlassTheme } from '../../lib/glass';
+import { applyGlassTheme, loadGlassTheme, saveGlassTheme, setGlassThin, type GlassTheme } from '../../lib/glass';
 import { MAX_PERF_LEVEL, applyPerfLevel, startFrameMonitor, type PerfLevel } from '../../lib/perf';
+import { useSpaceLab } from '../../lib/space/lab';
 
 function loadUiBool(key: string): boolean {
   try {
@@ -22,6 +23,12 @@ export function useInterfaceSettings() {
   const [perfPriority, setPerfPriorityState] = useState<boolean>(() => loadUiBool('music-nebula.perf-priority'));
   /** 帧监测自动降到的档位（本次运行内只降不升）。 */
   const [perfAutoLevel, setPerfAutoLevel] = useState<PerfLevel>(0);
+
+  // 薄玻璃（第三批候选，舞台实验室开关）：放在材质主题之前，换滤镜构造以后再按主题写参数
+  const { thinGlass } = useSpaceLab();
+  useEffect(() => {
+    setGlassThin(thinGlass);
+  }, [thinGlass]);
 
   // 材质主题：写根节点档位变量并更新所有折射滤镜（只写材质变量，不碰其他领域）
   useEffect(() => {

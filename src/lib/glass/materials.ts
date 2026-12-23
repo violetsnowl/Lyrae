@@ -53,6 +53,24 @@ export const GLASS_THEMES: Record<GlassTheme, Record<GlassTier, TierParams>> = {
   },
 };
 
+/**
+ * 薄玻璃（候选，舞台实验室开关，默认关；滤镜见 thin.ts）：播放条和按钮照旧折射；
+ * 面板的散射从 14 加到 36px，身后的封面化成一片光，不再是一块块颜色污渍——糊到这个程度折射已经看不见，所以面板不再折射（也更省）；
+ * 亮度由色调曲线收住，不再需要压暗层（tint 0）；饱和度把曲线吃掉的色度补回来。
+ */
+const THIN_THEMES: Record<GlassTheme, Record<GlassTier, TierParams>> = {
+  liquid: {
+    g1: { refraction: 24, dispersion: 0, blur: 3, rim: 0.2, tint: 0, sat: 1.5 },
+    g2: { refraction: 14, dispersion: 0, blur: 3, rim: 0.2, tint: 0, sat: 1.5 },
+    g3: { refraction: 0, dispersion: 0, blur: 36, rim: 0.2, tint: 0, sat: 1.8, spec: 1 },
+  },
+  frost: {
+    g1: { refraction: 0, dispersion: 0, blur: 24, rim: 0.16, tint: 0, sat: 1.5 },
+    g2: { refraction: 0, dispersion: 0, blur: 16, rim: 0.16, tint: 0, sat: 1.5 },
+    g3: { refraction: 0, dispersion: 0, blur: 44, rim: 0.16, tint: 0, sat: 1.5, spec: 0.5 },
+  },
+};
+
 const STORAGE_KEY = 'music-nebula.glass-theme';
 
 /** 默认液态（用户 2026-11 确认）；存储不可用时也回落到液态。 */
@@ -80,7 +98,12 @@ export function saveGlassTheme(theme: GlassTheme): void {
 export type PerfLevel = 0 | 1 | 2 | 3 | 4;
 
 /** 某个主题、某个档位在当前降级档位下实际使用的参数。 */
-export function effectiveTierParams(theme: GlassTheme, tier: GlassTier, level: PerfLevel = 0): TierParams {
+export function effectiveTierParams(theme: GlassTheme, tier: GlassTier, level: PerfLevel = 0, thin = false): TierParams {
+  if (thin) {
+    // 面板本来就不折射，降档没有东西可关，也就不换；按钮、播放条照旧在 2、3 档依次关掉折射
+    const flat = tier !== 'g3' && level >= (tier === 'g2' ? 2 : 3);
+    return THIN_THEMES[flat ? 'frost' : theme][tier];
+  }
   let p = GLASS_THEMES[theme][tier];
   if (level >= 1 && tier === 'g3') p = DENSE_G3;
   if (level >= 3 && tier !== 'g3') p = { ...FROST_G1, refraction: 0 };
@@ -90,10 +113,16 @@ export function effectiveTierParams(theme: GlassTheme, tier: GlassTier, level: P
 }
 
 /** 主题参数 → 根节点 CSS 变量（--g1-blur / --g1-tint / --g1-rim / --g1-sat …）。 */
-export function glassThemeCssVars(theme: GlassTheme, level: PerfLevel = 0): Record<string, string> {
+export function glassThemeCssVars(theme: GlassTheme, level: PerfLevel = 0, thin = false): Record<string, string> {
   const out: Record<string, string> = {};
+  if (thin) {
+    // 弹窗、队列这些面板各自写了一份 --g3-blur；薄玻璃下大小面板同一种厚度，由这两个变量统一（styles.css 薄玻璃段）
+    const g3 = effectiveTierParams(theme, 'g3', level, true);
+    out['--thin-blur'] = `${g3.blur}px`;
+    out['--thin-sat'] = String(g3.sat);
+  }
   (Object.keys(GLASS_THEMES[theme]) as GlassTier[]).forEach((tier) => {
-    const p = effectiveTierParams(theme, tier, level);
+    const p = effectiveTierParams(theme, tier, level, thin);
     out[`--${tier}-blur`] = `${p.blur}px`;
     out[`--${tier}-tint`] = String(p.tint);
     out[`--${tier}-rim`] = String(p.rim);

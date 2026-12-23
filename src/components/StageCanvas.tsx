@@ -9,6 +9,9 @@ interface StageCanvasProps {
   /** 星层画布、环境色层、整片倾斜的平面 */
   starCanvasRef: RefObject<HTMLCanvasElement>;
   tintRef: RefObject<HTMLDivElement>;
+  /** 深空星云的色雾画布（只在开关打开时使用） */
+  mistRef: RefObject<HTMLCanvasElement>;
+  deep: boolean;
   tilt: number;
   /** 搜索命中（命中的亮、其余变暗；没有搜索时为 null） */
   matchSet: ReadonlySet<number> | null;
@@ -35,6 +38,8 @@ export const StageCanvas = memo(function StageCanvas({
   stageRef,
   starCanvasRef,
   tintRef,
+  mistRef,
+  deep,
   tilt,
   matchSet,
   importing,
@@ -78,6 +83,12 @@ export const StageCanvas = memo(function StageCanvas({
         matchSet ? ' has-query' : ''
       }`}
     >
+      {deep && (
+        <>
+          <canvas ref={mistRef} className="space-mist" aria-hidden="true" />
+          <span className="space-grain" aria-hidden="true" />
+        </>
+      )}
       <div ref={tintRef} className="space-tint" aria-hidden="true" />
       <div className="space-plane" style={{ '--tilt': tilt } as CSSProperties}>
         <canvas ref={starCanvasRef} className="space-stars" aria-hidden="true" />

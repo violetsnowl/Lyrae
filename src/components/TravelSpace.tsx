@@ -10,7 +10,7 @@ import { detectScript, songPace, toEngineLine, type EngineLine } from '../lib/li
 import { analyzeSong, stageAt } from '../lib/listen/sections';
 import { useListenSettings } from '../lib/listen/settings';
 import { TYPO, restUnit, unitFrame, waveOf } from '../lib/listen/words';
-import { useSpaceLab } from '../lib/space/lab';
+import { getSpaceLab, useSpaceLab } from '../lib/space/lab';
 import { oklabToRgb, toneOf } from '../lib/space/tone';
 import { cssRgba } from './travel/glCore';
 import { CoverTextures } from './travel/coverTex';
@@ -2393,6 +2393,10 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
       }
 
       // —— 背景：径向渐变，色相随颜色旅程从反差色走到封面色，段落开合越大越亮（同 #287） ——
+      // 深空星云（候选）：底也压到近黑，只留一点色相，和主舞台是同一片空间
+      const deepBg = getSpaceLab().deep;
+      const bgL = deepBg ? 0.8 : 1;
+      const bgC = deepBg ? 0.42 : 1;
       renderer.draw({
         vw,
         vh,
@@ -2403,9 +2407,9 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
         near: NEAR,
         far: FARZ,
         bg: {
-          c0: lab3(0.2 + 0.07 * st.lift, 0.055 + 0.02 * st.lift, bgHue),
-          c1: lab3(0.12 + 0.03 * st.lift, 0.035, bgHue),
-          c2: lab3(0.07, 0.018, bgHue),
+          c0: lab3((0.2 + 0.07 * st.lift) * bgL, (0.055 + 0.02 * st.lift) * bgC, bgHue),
+          c1: lab3((0.12 + 0.03 * st.lift) * bgL, 0.035 * bgC, bgHue),
+          c2: lab3(0.07 * bgL, 0.018 * bgC, bgHue),
           rad: Math.max(vw, vh) * 0.78,
         },
         pal,
