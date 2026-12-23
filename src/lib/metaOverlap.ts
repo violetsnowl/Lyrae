@@ -36,6 +36,8 @@ export interface MetaBox {
   y: number;
   /** 最终缩放（--card-scale）。 */
   s: number;
+  /** 标题自己另外放大的倍数（错落时封面有大有小、标题一样大，见 active.captionK）；平时是 1。 */
+  cap: number;
   /** 旋转角度（度，即 --rz）。 */
   rot: number;
   z: number;
@@ -65,6 +67,7 @@ export function makeMetaBox(): MetaBox {
     x: 0,
     y: 0,
     s: 1,
+    cap: 1,
     rot: 0,
     z: 0,
     base: 0,
@@ -174,7 +177,7 @@ export function resolveMetaVisibility(boxes: MetaBox[], n: number, boxH: number)
     const top = (-boxH / 2) * b.s;
     const coverBottom = top + CARD_WIDTH * b.s;
     fillQuad(b.cover, cx, cy, cos, sin, -u, u, top, coverBottom);
-    fillQuad(b.title, cx, cy, cos, sin, -u, u, coverBottom, coverBottom + META_H * b.s);
+    fillQuad(b.title, cx, cy, cos, sin, -u, u, coverBottom, coverBottom + META_H * b.s * b.cap);
     let x0 = Infinity;
     let y0 = Infinity;
     let x1 = -Infinity;
@@ -208,7 +211,7 @@ export function resolveMetaVisibility(boxes: MetaBox[], n: number, boxH: number)
   for (let i = 0; i < n; i++) {
     const a = boxes[i]!;
     if (a.base === 0 || a.exempt) continue;
-    const areaA = CARD_WIDTH * a.s * META_H * a.s;
+    const areaA = CARD_WIDTH * a.s * META_H * a.s * a.cap;
     for (let j = 0; j < n; j++) {
       if (j === i) continue;
       const o = boxes[j]!;

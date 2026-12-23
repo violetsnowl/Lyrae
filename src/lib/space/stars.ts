@@ -1,6 +1,6 @@
 import type { Track } from '../catalog';
 import { CARD_HEIGHT, CARD_WIDTH } from '../layout';
-import { applyXf, project, type CamLike, type Proj, type ScreenXf } from './lens';
+import { applyXf, project, sized, type CamLike, type Proj, type ScreenXf } from './lens';
 import { thumbOf } from './thumbs';
 import { oklabToRgb, toneOf } from './tone';
 import { placeholderFill } from '../coverPlaceholder';
@@ -94,7 +94,7 @@ export class StarField {
     const n = f.world.cards.length;
     for (let i = 0; i < n; i++) {
       if (f.mounted[i]! > 0.5) continue;
-      applyXf(project(f.world.px[i]!, f.world.py[i]!, f.cam, f.delta, p, f.world.period), f.xf);
+      applyXf(sized(project(f.world.px[i]!, f.world.py[i]!, f.cam, f.delta, p, f.world.period), f.delta, f.world.mag?.[i]), f.xf);
       const size = CARD_WIDTH * p.s;
       if (size < 8) continue;
       const cy = this.coverY(p, f.boxH);
@@ -122,7 +122,7 @@ export class StarField {
     for (let i = 0; i < n; i++) {
       const left = 1 - mounted[i]!;
       if (left <= 0.02) continue;
-      applyXf(project(world.px[i]!, world.py[i]!, cam, delta, p, world.period), f.xf);
+      applyXf(sized(project(world.px[i]!, world.py[i]!, cam, delta, p, world.period), delta, world.mag?.[i]), f.xf);
       const size = Math.max(3, CARD_WIDTH * p.s);
       const half = size * 0.6 + 4;
       if (p.sx < -half || p.sy < -half || p.sx > cam.vw + half || p.sy > cam.vh + half) continue;

@@ -1,5 +1,5 @@
 import { memo, useEffect } from 'react';
-import { runSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../lib/space/lab';
+import { runSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout, type StageSpread } from '../lib/space/lab';
 import { useToneProgress } from '../lib/space/tone';
 import { replayOnboarding, setOnboardingEnabled, useOnboarding } from '../lib/onboarding';
 import { previewWhatsNew } from '../lib/whatsNew';
@@ -8,11 +8,17 @@ import './space-lab.css';
 /**
  * 舞台实验室（#133 原型 → #134）：开发者面板，默认隐藏，Ctrl+Shift+M 开关。
  * 排法正式入口在「设置 › 外观 › 星云怎么排」；这里另外能调透镜和倾角。
+ * 第二行「封面怎么摆」是试用中的第二层（均匀 / 错落，默认均匀），Ctrl+Shift+D 不用开面板就能来回切。
  */
 const MODES: { v: StageLayout; label: string; hint: string }[] = [
   { v: 'chroma', label: '按颜色', hint: '横向沿彩虹走，纵向由暗到鲜艳（默认）' },
   { v: 'cluster', label: '按歌手', hint: '同一位歌手的歌聚成一团，星团均匀散开；单曲歌手按颜色排在空隙里' },
   { v: 'random', label: '随机', hint: '不按歌手也不按颜色，每次打开重新撒一遍' },
+];
+
+const SPREADS: { v: StageSpread; label: string; hint: string }[] = [
+  { v: 'even', label: '均匀', hint: '每张一样大，越靠中心越大（默认）' },
+  { v: 'stagger', label: '错落', hint: '每一小片挑一张当门面放大：每位歌手一张，或每片颜色一张；正在放的那张也会长大' },
 ];
 
 export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCount: number }) {
@@ -26,10 +32,14 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
         e.preventDefault();
         setSpaceLab({ open: !lab.open });
       }
+      if (e.ctrlKey && e.shiftKey && !e.altKey && !e.repeat && e.code === 'KeyD') {
+        e.preventDefault();
+        setSpaceLab({ spread: lab.spread === 'stagger' ? 'even' : 'stagger' });
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [lab.open]);
+  }, [lab.open, lab.spread]);
 
   if (!lab.open) return null;
   const hint = MODES.find((m) => m.v === lab.mode)!.hint;
@@ -54,6 +64,14 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
         ))}
       </div>
       <p className="sl-hint">{hint}</p>
+      <div className="sl-seg" role="group" aria-label="封面怎么摆">
+        {SPREADS.map((m) => (
+          <button key={m.v} type="button" aria-pressed={lab.spread === m.v} onClick={() => setSpaceLab({ spread: m.v })}>
+            {m.label}
+          </button>
+        ))}
+      </div>
+      <p className="sl-hint">{SPREADS.find((m) => m.v === lab.spread)!.hint}</p>
 
       <div className="sl-body">
         <label className="sl-row">

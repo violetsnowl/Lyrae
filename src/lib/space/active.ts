@@ -1,8 +1,9 @@
 import type { CSSProperties } from 'react';
 import { CARD_HEIGHT, CARD_WIDTH, type CardSpec } from '../layout';
-import { getSpaceLab } from './lab';
-import { lensDelta, project, type Proj } from './lens';
+import { stageLens } from './lab';
+import { lensDelta, project, sized, type Proj } from './lens';
 import type { SpaceWorld } from './world';
+import { BASE } from './stagger';
 
 /**
  * 当前生效的星云（#133）。舞台在渲染时写入（和 worldRef 一样的做法），
@@ -72,6 +73,15 @@ export function airAlpha(u: number): number {
 }
 
 /**
+ * 错落：歌名相对卡片的缩放。封面有大有小，歌名在屏幕上一样大，像画廊里的展签：
+ * 跟着普通大小的封面走，但不小于 12.5px（默认远近下照着缩会只剩十个像素）、不大于 15px。s = 卡片现在的缩放。
+ */
+export function captionK(s: number, mag: number): number {
+  const px = 13 * s * (BASE / Math.max(BASE, mag));
+  return Math.min(15, Math.max(12.5, px)) / (13 * s);
+}
+
+/**
  * 舞台帧循环每帧算出的卡片透明度（按歌曲序号，NaN = 还没算过）。
  */
 let frameAlpha = new Float32Array(0);
@@ -87,7 +97,12 @@ export function frameAlphaBuffer(n: number): Float32Array {
 export function boundedCardStyle(card: CardSpec, pan: { x: number; y: number }, zoom: number): CSSProperties {
   const vw = typeof window !== 'undefined' ? window.innerWidth : 1280;
   const vh = typeof window !== 'undefined' ? window.innerHeight : 800;
-  const p = project(card.x + CARD_WIDTH / 2, card.y + CARD_HEIGHT / 2, { x: pan.x, y: pan.y, zoom, vw, vh }, lensDelta(getSpaceLab().lens, zoom), tmp, active?.period ?? 0);
+  const delta = lensDelta(stageLens(), zoom);
+  const mag = active?.mag?.[card.id];
+  // 错落时封面会给正在放的那张让位：位置以星云里现在的为准，card.x / y 是没让开时的
+  const wx = mag === undefined ? card.x + CARD_WIDTH / 2 : active!.px[card.id]!;
+  const wy = mag === undefined ? card.y + CARD_HEIGHT / 2 : active!.py[card.id]!;
+  const p = sized(project(wx, wy, { x: pan.x, y: pan.y, zoom, vw, vh }, delta, tmp, active?.period ?? 0), delta, mag);
   return {
     '--card-x': `${p.sx - CARD_WIDTH / 2}px`,
     '--card-y': `${p.sy - CARD_HEIGHT / 2}px`,
@@ -96,6 +111,7 @@ export function boundedCardStyle(card: CardSpec, pan: { x: number; y: number }, 
     '--card-filter': 'none',
     '--meta-a': p.u < 0.3 && zoom > 0.55 ? 1 : 0,
     '--card-a': (Number.isNaN(frameAlpha[card.id] ?? NaN) ? airAlpha(p.u) : frameAlpha[card.id]!).toFixed(3),
+    ...(mag === undefined ? null : { '--cap-k': captionK(Math.min(3.4, p.s), mag).toFixed(3) }),
     zIndex: Math.round((1 - Math.min(1, p.u)) * 5000) + 1,
   } as CSSProperties;
 }

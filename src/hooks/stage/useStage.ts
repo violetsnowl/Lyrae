@@ -23,11 +23,13 @@ import {
   type SavedSession,
 } from '../../lib/session';
 import type { ImportStatus } from '../../lib/playlistTypes';
-import { getSpaceLab, registerSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../../lib/space/lab';
+import { getSpaceLab, registerSpaceCommand, setSpaceLab, stageLens, useSpaceLab, type StageLayout } from '../../lib/space/lab';
 import { buildChroma, buildCluster, buildRandom, queryRect, zoomFloor, type SpaceWorld } from '../../lib/space/world';
-import { applyXf, camCenter, lensDelta, project, worldPerPixel, type Proj, type ScreenXf } from '../../lib/space/lens';
+import { Crisper } from '../../lib/space/crisp';
+import { aim, BASE, frontness, Spotlight, stagger } from '../../lib/space/stagger';
+import { applyXf, camCenter, lensDelta, project, sized, worldPerPixel, type Proj, type ScreenXf } from '../../lib/space/lens';
 import { ensureTones, oklabToRgb, toneOf, useToneProgress } from '../../lib/space/tone';
-import { airAlpha, frameAlphaBuffer, MIN_CARD_PX, onCardCoverReady, setActiveWorld } from '../../lib/space/active';
+import { airAlpha, captionK, frameAlphaBuffer, MIN_CARD_PX, onCardCoverReady, setActiveWorld } from '../../lib/space/active';
 import { StarField, type StarFrame } from '../../lib/space/stars';
 import { onThumbsReady } from '../../lib/space/thumbs';
 
@@ -88,12 +90,36 @@ interface UseStageOptions {
 }
 
 /** 悬停放大（NEBULA_UI_SYSTEM §8.3）的倍率：跟着镜头缩放走，所以指针停在卡上滚轮缩放时每帧都要重写，只在进入时写一次会冻住。 */
-function writeHover(el: HTMLElement, s: number, u: number): void {
+function writeHover(el: HTMLElement, s: number, u: number, front: number): void {
   const t = Math.min(1, Math.max(0, (u - 0.35) / 0.65));
   const edge = t * t * (3 - 2 * t);
   const base = Math.min(3.4, s);
-  el.style.setProperty('--hover-s', String(Math.max(base * (1.3 - 0.12 * edge), 0.95 - 0.25 * edge, base * 1.12)));
+  // 错落的门面本来就大，再放三成会盖掉半屏，只微微一动
+  const flat = front < 0 ? 1 : 1.095; // 错落没有透视，往前抬的那一截直接算进放大里
+  const f = Math.max(0, front);
+  el.style.setProperty('--hover-s', String(flat * Math.max(base * (1.3 - 0.12 * edge - 0.25 * f), 0.95 - 0.25 * edge, base * (1.12 - 0.07 * f))));
   el.style.setProperty('--hover-z', `${Math.round(130 - 55 * edge)}px`);
+}
+
+/** 错落：歌名自己的缩放。改一次浏览器就要重新排一次字，所以只给露着歌名的卡片写，差得够多才写。 */
+function writeCaption(el: HTMLElement, scale: number, mag: number): void {
+  const k = captionK(scale, mag);
+  const old = Number(el.style.getPropertyValue('--cap-k')) || 0;
+  if (Math.abs(k - old) > old * 0.02) el.style.setProperty('--cap-k', k.toFixed(3));
+}
+
+const REDUCED_MOTION = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/** 正在播放的歌在这片星云里的序号；不在里面返回 -1。 */
+function playingIn(w: SpaceWorld, songId: number | null): number {
+  return songId !== null && songId >= 0 && songId < w.cards.length && w.cards[songId]!.track.id === songId ? songId : -1;
+}
+
+/** 飞回正在播放的那首。错落时它本来就大，镜头不用推那么近，屏幕上的大小和均匀时差不多。 */
+function flyTo(c: PanController, w: SpaceWorld, id: number): void {
+  if (!w.mag) return c.animateToCenter(w.px[id]!, w.py[id]!, 1);
+  const at = aim(w, id, 0.75, window.innerWidth, window.innerHeight, stageLens());
+  c.animateToCenter(at.x, at.y, at.zoom);
 }
 
 /**
@@ -145,13 +171,16 @@ export function useStage({
   const hazeVersionRef = useRef(0);
   hazeVersionRef.current = toneProgress.version;
   const world = useMemo<SpaceWorld>(() => {
-    if (lab.mode === 'cluster') return buildCluster(songs);
-    if (lab.mode === 'random') return buildRandom(songs);
-    return buildChroma(songs);
+    const w = lab.mode === 'cluster' ? buildCluster(songs) : lab.mode === 'random' ? buildRandom(songs) : buildChroma(songs);
+    return lab.spread === 'stagger' ? stagger(w, songs) : w;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lab.mode, songs, toneVersion]);
+  }, [lab.mode, lab.spread, songs, toneVersion]);
   worldRef.current = world;
   setActiveWorld(world);
+  // 错落：正在放的那张长到门面那么大，周围让开；跟着星云重建
+  const spotlight = useMemo(() => (world.mag ? new Spotlight(world) : null), [world]);
+  const spotlightRef = useRef(spotlight);
+  spotlightRef.current = spotlight;
   const worldNowRef = useRef(world);
   worldNowRef.current = world;
 
@@ -187,11 +216,30 @@ export function useStage({
 
   // 标题防压盖（审查第 2 条）：每帧把参与计算的卡片收进复用池，循环结束后统一判断再写 --meta-a
   const metaPoolRef = useRef<MetaBox[]>([]);
+  /** 池子里前几个是最近一帧用上的 */
+  const metaCountRef = useRef(0);
   /** 卡片 DOM 盒高度（封面 + 标题区）：缩放以盒中心为原点，推封面位置要用它。只在第一次读一次 offsetHeight。 */
   const cardBoxHRef = useRef(0);
   /** 正在播放的卡片的标题不参与防压盖（handleFrame 是稳定回调，用 ref 读最新值）。 */
   const currentSongIdRef = useRef(currentSongId);
   currentSongIdRef.current = currentSongId;
+
+  /** 错落：停稳后把门面和歌名画清楚 */
+  const crispRef = useRef<Crisper | null>(null);
+  useEffect(() => {
+    if (!world.mag) return;
+    const crisp = new Crisper({
+      el: (id) => cardEls.current.get(id),
+      boxes: () => ({ pool: metaPoolRef.current, n: metaCountRef.current }),
+      hovered: () => hoveredIdRef.current,
+      boxH: () => cardBoxHRef.current || CARD_HEIGHT,
+    });
+    crispRef.current = crisp;
+    return () => {
+      crisp.dispose();
+      crispRef.current = null;
+    };
+  }, [world]);
 
   const registerEl = useCallback((id: number, el: HTMLElement | null) => {
     if (el) {
@@ -212,15 +260,17 @@ export function useStage({
         const w = worldNowRef.current;
         if (el && id >= 0 && id < w.cards.length) {
           const f = frameBusRef.current;
-          const delta = lensDelta(getSpaceLab().lens, f.zoom);
+          const delta = lensDelta(stageLens(), f.zoom);
           const shape = stageShapeBus.on ? stageShapeBus : null;
           const sinkK = listenBus.style === 'sink' ? listenBus.k * (shape ? shape.sinkPos : 1) : 0;
           const xf: ScreenXf | null =
             sinkK > 0.0005 ? { f: 1 - 0.14 * sinkK, ox: f.vw / 2, oy: f.vh * 0.45, ty: f.vh * 0.04 * sinkK } : null;
-          const p = applyXf(project(w.px[id]!, w.py[id]!, f, delta, projRef.current, w.period), xf);
-          writeHover(el, p.s, p.u);
+          const p = applyXf(sized(project(w.px[id]!, w.py[id]!, f, delta, projRef.current, w.period), delta, w.mag?.[id]), xf);
+          writeHover(el, p.s, p.u, frontness(w, id));
+          if (w.mag) writeCaption(el, Math.min(3.4, p.s), w.mag[id]!);
         }
       }
+      crispRef.current?.hover(id);
       setHoveredId(hovered ? id : null);
     },
     [contextMenuRef],
@@ -258,9 +308,11 @@ export function useStage({
     const z = frame.zoom;
     const vw = frame.vw;
     const vh = frame.vh;
-    const delta = lensDelta(lab.lens, z);
+    const delta = lensDelta(stageLens(), z);
     const { cx, cy } = camCenter(frame);
     const n = world.cards.length;
+    const mag = world.mag;
+    if (mag && spotlightRef.current?.step(playingIn(world, currentSongIdRef.current), performance.now(), REDUCED_MOTION)) controllerRef.current?.refresh();
     if (mountedARef.current.length !== n) mountedARef.current = new Float32Array(n);
     const mountedA = mountedARef.current;
     mountedA.fill(0);
@@ -283,7 +335,7 @@ export function useStage({
       queryRect(world, cx, cy, (vw * qk) / (2 * z) + QUERY_PAD + 120 / z, (vh * qk) / (2 * z) + QUERY_PAD * 1.2 + 120 / z, cand);
       for (const id of cand) {
         if (id >= revealedRef.current) continue;
-        applyXf(project(world.px[id]!, world.py[id]!, frame, delta, p, world.period), xf);
+        applyXf(sized(project(world.px[id]!, world.py[id]!, frame, delta, p, world.period), delta, world.mag?.[id]), xf);
         const size = CARD_WIDTH * p.s;
         // 小于 56px 的交给画布（这时 DOM 卡片本来就淡到 0 了，挂着只是白白重算样式）
         if (size < MIN_CARD_PX) continue;
@@ -401,13 +453,15 @@ export function useStage({
         sx += (sx - vw / 2) * 0.18 * ebbK;
         sy += (sy - vh * 0.45) * 0.14 * ebbK + vh * 0.05 * ebbK;
       }
-      const scale = Math.min(3.4, q.s);
+      let scale = Math.min(3.4, q.s);
+      // 散开时大家都挤到外圈，门面收回普通大小
+      if (mag && pushDim > 0) scale *= 1 - (1 - BASE / Math.max(BASE, mag[q.id]!)) * Math.min(1, pushDim / 0.35);
       const x = sx - CARD_WIDTH / 2;
       const y = sy - CARD_HEIGHT / 2;
       el.style.setProperty('--card-x', `${x}px`);
       el.style.setProperty('--card-y', `${y}px`);
       el.style.setProperty('--card-scale', String(scale));
-      if (q.id === hoveredIdRef.current) writeHover(el, q.s, q.u);
+      if (q.id === hoveredIdRef.current) writeHover(el, q.s, q.u, frontness(world, q.id));
       el.style.setProperty('--card-a', airA.toFixed(3));
       let lit = 0;
       if (lightK > 0.01) {
@@ -419,9 +473,15 @@ export function useStage({
       const filter = Math.abs(bright - 1) > 0.01 ? `brightness(${bright.toFixed(3)})${lit > 0.01 ? ` saturate(${(1 + 0.3 * lit).toFixed(3)})` : ''}` : 'none';
       if (easeFilter) easeCardFilter(el, filter);
       else el.style.setProperty('--card-filter', filter);
-      const zi = Math.round((1 - Math.min(1, q.u)) * 5000) + 1;
+      // 错落时谁也不压谁，正在放的那张垫在最底下，它的光就只落在背景上，不罩住旁边的小封面
+      const zi = mag && world.cards[q.id]!.track.id === currentSongIdRef.current ? 1 : Math.round((1 - Math.min(1, q.u)) * 5000) + 1;
       el.style.zIndex = String(zi);
-      const base = q.u < 0.3 && z > 0.55 ? 1 : 0;
+      let base = q.u < 0.3 && z > 0.55 ? 1 : 0;
+      if (mag) {
+        // 错落：门面远一点也报歌名（字幕那一带不报）；封面再大，歌名还是和旁边的一样大
+        if (!base && z > 0.5 && q.u < 0.46 && frontness(world, q.id) > 0.5 && sy + CARD_HEIGHT * 0.45 * scale < vh - 190) base = 1;
+        if (base || q.id === hoveredIdRef.current) writeCaption(el, scale, mag[q.id]!);
+      }
       el.style.setProperty('--meta-a', String(base));
       if (cardBoxHRef.current === 0) cardBoxHRef.current = el.offsetHeight;
       const box = (metaPool[metaN] ??= makeMetaBox());
@@ -430,6 +490,7 @@ export function useStage({
       box.x = x;
       box.y = y;
       box.s = scale;
+      box.cap = mag ? captionK(scale, mag[q.id]!) : 1;
       box.rot = 0;
       box.z = zi;
       box.base = base;
@@ -444,6 +505,8 @@ export function useStage({
       }
     }
     for (let i = 0; i < metaN; i++) metaPool[i]!.el = null;
+    metaCountRef.current = metaN;
+    crispRef.current?.moved();
 
     const sf = (lastStarFrameRef.current ??= {} as StarFrame);
     sf.world = world;
@@ -506,6 +569,10 @@ export function useStage({
   useEffect(() => {
     starsRef.current = starCanvasRef.current ? new StarField(starCanvasRef.current) : null;
   }, [world]);
+
+  useEffect(() => {
+    if (stageRef.current) stageRef.current.dataset.spread = lab.spread;
+  }, [lab.spread]);
 
   // 打开 / 换排法时整片淡入（#137）：只在这之后约 0.9s 内新挂上的卡片淡入，拖动时进来的卡片不淡入。
   // 用 data 属性而不是 class：className 归 React 管，重渲染会冲掉手动加的 class
@@ -605,17 +672,18 @@ export function useStage({
     const initialZoom = Math.max(0.62, zoomFloor(w, window.innerWidth, window.innerHeight));
     const sid0 = audioPlayer.getState().song?.id ?? -1;
     const inWorld = sid0 >= 0 && sid0 < w.cards.length;
+    const at0 = w.mag ? aim(w, inWorld ? sid0 : -1, initialZoom, window.innerWidth, window.innerHeight, stageLens()) : { x: inWorld ? w.px[sid0]! : 0, y: inWorld ? w.py[sid0]! : 0, zoom: initialZoom };
     const controller = new PanController(stage, {
-      initialX: (inWorld ? w.px[sid0]! : 0) - window.innerWidth / (2 * initialZoom),
-      initialY: (inWorld ? w.py[sid0]! : 0) - window.innerHeight / (2 * initialZoom),
-      initialZoom,
+      initialX: at0.x - window.innerWidth / (2 * at0.zoom),
+      initialY: at0.y - window.innerHeight / (2 * at0.zoom),
+      initialZoom: at0.zoom,
       bounded: {
         // 首尾相接、没有边界（#136）。缩放下限：最远也要认得出封面（约 48px，0.28 倍）；
         // 一屏不超过周期的一部分（大歌单 60%），同一首歌不会在同一屏出现两次（见 zoomFloor）
         period: w.period,
         zoomMin: (vw, vh) => zoomFloor(w, vw, vh),
         zoomMax: 2.4,
-        worldPerPixel: (sx, sy, f) => worldPerPixel(sx, sy, f, lensDelta(getSpaceLab().lens, f.zoom)),
+        worldPerPixel: (sx, sy, f) => worldPerPixel(sx, sy, f, lensDelta(stageLens(), f.zoom)),
       },
       onFrame: handleFrame,
       onPanStart: () => {
@@ -629,7 +697,7 @@ export function useStage({
     const offCommands = [
       registerSpaceCommand('focusCurrent', () => {
         const sid = audioPlayer.getState().song?.id ?? -1;
-        if (sid >= 0 && sid < w.cards.length) controller.animateToCenter(w.px[sid]!, w.py[sid]!, 1);
+        if (sid >= 0 && sid < w.cards.length) flyTo(controller, w, sid);
       }),
     ];
 
@@ -840,7 +908,8 @@ export function useStage({
     const w = worldNowRef.current;
     if (!controller) return;
     // 飞回正在播放的那首；没有就回到星云中心
-    if (song && song.id >= 0 && song.id < w.cards.length) controller.animateToCenter(w.px[song.id]!, w.py[song.id]!, 1);
+    if (song && song.id >= 0 && song.id < w.cards.length) flyTo(controller, w, song.id);
+    else if (w.home) flyTo(controller, w, -1);
     else controller.animateToCenter(0, 0, 0.92);
   }, []);
 

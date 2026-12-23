@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import type { RefObject } from 'react';
 import type { SearchMatch } from '../../lib/search';
 import type { PanController } from '../../lib/panEngine';
-import { getSpaceLab } from '../../lib/space/lab';
+import { stageLens } from '../../lib/space/lab';
 import { searchTarget, type SpaceWorld } from '../../lib/space/world';
 
 interface UseSearchClusterOptions {
@@ -31,8 +31,9 @@ export function useSearchCluster({ controllerRef, worldRef }: UseSearchClusterOp
       // 卡片不挪（命中的亮、其余变暗）；命中大多在同一个星团就飞到星团（缩放到装下它），否则飞到那一首
       const world = worldRef.current!;
       if (!controller) return;
-      const t = searchTarget(world, matches.map((m) => m.index), focusIndex, preferSong, vw, vh, getSpaceLab().lens);
-      if (t) controller.animateToCenter(t.cx, t.cy, t.zoom);
+      const t = searchTarget(world, matches.map((m) => m.index), focusIndex, preferSong, vw, vh, stageLens());
+      // 错落时封面本来就有大有小，不用推那么近
+      if (t) controller.animateToCenter(t.cx, t.cy, world.mag ? Math.min(0.8, t.zoom) : t.zoom);
     },
     [controllerRef, worldRef],
   );

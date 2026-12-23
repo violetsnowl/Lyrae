@@ -1038,6 +1038,25 @@ html[data-tray-menu] #root {
   opacity: 1;
 }
 
+/* 错落（lib/space/stagger.ts）：封面再大，歌名和旁边的一样大；倍率由舞台帧循环写 */
+.stage-3d[data-spread='stagger'] .music-card .meta {
+  padding: 7px 2px 3px; /* 字贴近封面一点；盒子总高不能变，缩放和对齐都按它算 */
+  width: calc(100% / var(--cap-k, 1));
+  transform: scale(var(--cap-k, 1));
+  transform-origin: 0 0;
+}
+/* 有透视时浏览器只按整数倍重画贴图，封面和歌名怎么停都是糊的；错落里没有前后倾斜，不需要透视 */
+.stage-3d.is-bounded[data-spread='stagger'] {
+  perspective: none;
+}
+.stage-3d[data-spread='stagger'] .space-plane {
+  transform-style: flat;
+}
+/* 镜头停稳后按实际大小重画（lib/space/crisp.ts），一动就回到小贴图 */
+.stage-3d[data-spread='stagger'] .music-card[data-crisp] {
+  will-change: auto;
+}
+
 /* 正在播放的卡片周围有封面光，标题阴影加深一点保证可读 */
 .music-card.is-current .meta {
   text-shadow:

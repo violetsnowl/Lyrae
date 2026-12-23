@@ -99,6 +99,16 @@ export function applyXf(p: Proj, xf: ScreenXf | null): Proj {
   return p;
 }
 
+/**
+ * 错落（stagger.ts）：这张封面自己的倍率乘进投影缩放，外圈再收一点。
+ * 透镜把外圈的径向距离压得比封面缩小得快，外圈的封面会挤到一起；收掉一部分，剩下的差由排布时留的空吸收，所以屏幕上也碰不到。
+ * 均匀时没有倍率，原样返回。
+ */
+export function sized(p: Proj, delta: number, mag: number | undefined): Proj {
+  if (mag !== undefined) p.s *= mag * Math.pow(1 + delta * Math.min(1, p.u), -0.2);
+  return p;
+}
+
 /** 屏幕上某点附近，拖动 1 屏幕像素对应多少世界坐标（拖到哪里，手下的那张卡就跟着手走）。 */
 export function worldPerPixel(sx: number, sy: number, f: CamLike, delta: number): number {
   const hw = f.vw / 2;

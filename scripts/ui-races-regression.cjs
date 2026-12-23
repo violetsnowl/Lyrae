@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -110,5 +110,50 @@ const { openHarness } = require('./ui-harness.cjs');
       assert.match(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).playlist.name), /快歌单/);
     }),
   ]);
+  // 上面几条掐着时间，这条要反复重排整片星云，放在后面单独跑
+  await test('封面错落（隐藏开关）：默认均匀，快捷键切过去谁也不压谁，点哪张哪张长大，切回来和原来一样', async (page) => {
+    const read = () => page.evaluate(() => {
+      const id = window.__nebula.player.getState().song?.id;
+      const all = [...document.querySelectorAll('.stage-3d .music-card')].map((n) => {
+        const r = n.querySelector('.cover').getBoundingClientRect();
+        return { id: Number(n.getAttribute('data-song-id')), x: r.x, y: r.y, w: r.width, crisp: 'crisp' in n.dataset };
+      }).filter((c) => c.x > -c.w && c.x < 1600 && c.y > -c.w && c.y < 900).sort((a, b) => a.id - b.id);
+      let pressed = 0;
+      all.forEach((a, i) => all.slice(i + 1).forEach((b) => {
+        if (Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1 && Math.min(a.y + a.w, b.y + b.w) - Math.max(a.y, b.y) > 1) pressed++;
+      }));
+      const widths = all.map((c) => c.w).sort((a, b) => a - b);
+      return { all, pressed, mid: widths[widths.length >> 1], now: all.find((c) => c.id === id)?.w, spread: document.querySelector('.stage-3d').dataset.spread, saved: JSON.parse(localStorage.getItem('music-nebula.stage-space.v3')).spread };
+    });
+    const flip = async () => { await page.keyboard.press('Control+Shift+D'); await page.waitForTimeout(1300); };
+    // 指针附近的封面会微微抬起，只在指针动的时候重算：每次量之前都把指针挪到同一处，等它停稳
+    const settle = async () => { await page.mouse.move(690, 14); await page.mouse.move(700, 12); await page.waitForTimeout(900); };
+    await settle();
+    const before = await read();
+    assert.equal(before.spread, 'even', '没动过开关就是均匀');
+    await flip();
+    const on = await read();
+    assert.deepEqual([on.spread, on.saved], ['stagger', 'stagger']);
+    assert.equal(on.pressed, 0, '错落时谁也不压谁');
+    assert.ok(on.now > on.mid * 1.6, `正在放的那张是大的（${on.now} / ${on.mid}）`);
+    assert.ok(on.all.some((c) => c.crisp), '停稳后重画清楚');
+    const pick = (await cards(page)).find((c) => on.all.find((k) => k.id === c.id)?.w < on.mid * 1.2);
+    await page.mouse.click(pick.x, pick.y);
+    await page.mouse.move(700, 12, { steps: 4 });
+    await page.waitForTimeout(1700);
+    const next = await read();
+    const grown = next.all.find((c) => c.id === pick.id);
+    assert.ok(grown.w > next.mid * 1.5, `点的那张长大（${grown.w} / ${next.mid}）`);
+    assert.equal(next.pressed, 0, '周围让开了');
+    // 换回原来那首再切回均匀：镜头对着同一首歌，每张封面都在原来的地方、原来的大小
+    await page.evaluate((id) => { void window.__nebula.player.playSong(window.__nebula.songsData()[id]); }, 0);
+    await page.waitForTimeout(300);
+    await flip();
+    await settle();
+    const after = await read();
+    assert.deepEqual([after.spread, after.saved], ['even', 'even']);
+    const flat = (r) => r.all.map((c) => [c.id, Math.round(c.x), Math.round(c.y), Math.round(c.w), c.crisp]);
+    assert.deepEqual(flat(after), flat(before), '切回均匀，一张不差');
+  });
   await finish('界面先后顺序回归');
 })().catch((e) => { console.error(e); process.exit(1); });

@@ -87,6 +87,12 @@ export interface SpaceWorld {
   /** 每首歌属于哪个星团（其余排法为 -1） */
   clusterOf: Int32Array;
   grid: { cell: number; cols: number; cells: number[][] };
+  /** 错落（stagger.ts）：每首歌的封面倍率。没有它 = 均匀，每张一样大 */
+  mag?: Float32Array;
+  /** 错落、歌少时：整片聚成一小片，这是它的中心（世界坐标）；没有它 = 撒满整张画布 */
+  home?: { x: number; y: number };
+  /** 错落：每首歌属于哪一片（按歌手 = 第几个星团，其余 = 第几张门面），-1 = 不属于任何一片 */
+  group?: Int32Array;
 }
 
 const TAU = Math.PI * 2;
@@ -221,7 +227,7 @@ function evenPoints(count: number, rng: RNG): { pts: Pt[]; T: number } {
   return { pts: Array.from({ length: count }, (_, k) => ({ x: ((k % side) + 0.5) * (T / side), y: (Math.floor(k / side) + 0.5) * (T / side) })), T };
 }
 
-function buildGrid(px: Float64Array, py: Float64Array, T: number): SpaceWorld['grid'] {
+export function buildGrid(px: Float64Array, py: Float64Array, T: number): SpaceWorld['grid'] {
   const cols = Math.max(1, Math.floor(T / 520));
   const cell = T / cols;
   const cells: number[][] = Array.from({ length: cols * cols }, () => []);
