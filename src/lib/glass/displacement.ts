@@ -5,6 +5,10 @@
  * 法线倾角 θ → 斯涅尔折射（n = 1.5）得折射角 θr → 横向位移 = f(t) · tan(θ − θr)，预先算成 256 档查找表并归一化。
  * 位移方向一律**向内**（只从玻璃内部取样，避免取到玻璃外的空白）。
  * 编码：R = 128 − nx·m·127，G = 128 − ny·m·127，B = 128（feDisplacementMap 用 R/G 通道）。
+ *
+ * 贴图用渐变画成 SVG，不用 PNG（#476）。背景的光团一直在缓慢漂，玻璃每帧都要重算；滤镜里的位图每帧都会重新传一份给显卡，
+ * 而这些小图记账只有几 KB、实占 64KB，浏览器迟迟觉得不用清：两块玻璃在 240Hz 屏上每秒多占 230MB，放着不动能涨到 4GB 以上。
+ * SVG 是画出来的，没有要传的图。（直接引用页面里的图形更省，但 backdrop-filter 不认，折射会整个消失。）
  */
 
 const LUT_SIZE = 256;
@@ -28,48 +32,56 @@ const LUT: Float32Array = (() => {
   return out;
 })();
 
-const cache = new Map<string, string>();
+/** 渐变上的一个点：[位置 0~1, 值 0~1] */
+type Stop = readonly [number, number];
+/** 一条渐变最多分几段。再多浏览器可能改用一张小贴图来存这条渐变，又回到每帧传图。 */
+const MAX_SEGMENTS = 8;
 
-/** 默认 bezel 宽度：min(高度 × 0.46, 30px)（G1 / G2；G3 用 materials.tierBezel 的固定值）。 */
-export function bezelWidth(height: number): number {
-  return Math.min(height * 0.46, 30);
-}
-
-/** 单个像素的位移编码（R/G，B 恒 128）。所有贴图都用它，保证九宫格拼出来和整张图逐像素一致。 */
-function encodePixel(px: number, py: number, hx: number, hy: number, r: number, bezel: number): [number, number] {
-  const qx = Math.abs(px) - hx;
-  const qy = Math.abs(py) - hy;
-  const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-  let nx = 0;
-  let ny = 0;
-  let m = 0;
-  if (sd < 0) {
-    const t = Math.min(-sd / bezel, 1);
-    m = LUT[Math.round(t * LUT_SIZE)]!;
-    if (qx > 0 && qy > 0) {
-      const len = Math.hypot(qx, qy) || 1;
-      nx = (qx / len) * Math.sign(px);
-      ny = (qy / len) * Math.sign(py);
-    } else if (qx > qy) {
-      nx = Math.sign(px);
-    } else {
-      ny = Math.sign(py);
+/** 用不超过 MAX_SEGMENTS 段折线贴住一条曲线（values 在 0~1 上等距取样）：每次在差得最多的地方加一个点。 */
+function fitStops(values: ArrayLike<number>): Stop[] {
+  const last = values.length - 1;
+  const cuts = [0, last];
+  while (cuts.length <= MAX_SEGMENTS) {
+    let worst = 0;
+    let at = -1;
+    for (let c = 1; c < cuts.length; c++) {
+      const a = cuts[c - 1]!;
+      const b = cuts[c]!;
+      for (let i = a + 1; i < b; i++) {
+        const gap = Math.abs(values[i]! - (values[a]! + ((values[b]! - values[a]!) * (i - a)) / (b - a)));
+        if (gap > worst) {
+          worst = gap;
+          at = i;
+        }
+      }
     }
+    if (at < 0) break;
+    cuts.push(at);
+    cuts.sort((a, b) => a - b);
   }
-  return [128 - nx * m * 127, 128 - ny * m * 127];
+  return cuts.map((i) => [i / last, values[i]!] as const);
 }
 
-function canvasUrl(w: number, h: number, fill: (d: Uint8ClampedArray) => void): string {
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  const img = ctx.createImageData(w, h);
-  fill(img.data);
-  ctx.putImageData(img, 0, 0);
-  return canvas.toDataURL('image/png');
+/** 四条边：从边缘（0）到折射带内侧（1）的位移大小。 */
+const EDGE_STOPS: Stop[] = fitStops(LUT);
+
+/**
+ * 圆角：位移方向沿半径，大小是 m。拆成「横向、纵向各一条直线渐变」再盖一层「越靠近圆心越浓的中性灰」：
+ * nx·m = (x / r) · [m · r / ρ]，前半是直线渐变，后半只和离圆心多远有关。k 让后半不超过 1。
+ * gray：从圆心（0）到圆边（1），中性灰的浓度；圆外全是中性灰。
+ */
+function cornerStops(r: number, bezel: number): { k: number; gray: Stop[] } {
+  const reach = (u: number) => LUT[Math.round(Math.min(1, ((1 - u) * r) / bezel) * LUT_SIZE)]! / u;
+  let k = 1;
+  // 圆心附近除以很小的数会冲得很高，那里位移本来就接近 0，不让它决定 k
+  for (let i = LUT_SIZE >> 1; i <= LUT_SIZE; i++) k = Math.max(k, reach(i / LUT_SIZE));
+  const gray = Array.from({ length: LUT_SIZE + 1 }, (_, i) => 1 - Math.min(1, reach(Math.max(i, 1) / LUT_SIZE) / k));
+  return { k, gray: [...fitStops(gray), [1, 1]] };
 }
+
+const byte = (v: number): number => Math.round(Math.min(255, Math.max(0, v)));
+const stop = (at: number, color: string, opacity = 1): string => `<stop offset="${at.toFixed(4)}" stop-color="${color}" stop-opacity="${opacity.toFixed(4)}"/>`;
+const NEUTRAL = 'rgb(128,128,128)';
 
 /** 九宫格贴图：4 个角 R×R + 4 条边（1 像素宽 / 高，拉伸使用）。中间区域是中性色，由 feFlood 填。 */
 export interface DisplacementTiles {
@@ -93,106 +105,60 @@ const tileCache = new Map<string, DisplacementTiles>();
  * 所以元素宽度变化（Dock 小球展开成胶囊、搜索胶囊展开）时只需移动这些块的位置，不用重画贴图，每一帧都和真实形状对齐。
  * 贴图只取决于 角块边长 R、圆角、bezel：三者不变就复用缓存（G3 的 bezel 固定，面板 / 弹窗高度变化不会重画）。
  */
-export function displacementTiles(height: number, radius: number, bezelPx?: number): DisplacementTiles | null {
+export function displacementTiles(height: number, radius: number, bezel: number): DisplacementTiles | null {
   const h = Math.max(2, Math.round(height));
   const r = Math.max(0, Math.min(radius, h / 2));
-  const bezel = bezelPx ?? bezelWidth(h);
   const R = Math.ceil(Math.min(Math.max(r, bezel), h / 2));
   if (R < 1) return null;
   const key = `${R}x${r.toFixed(1)}x${bezel.toFixed(1)}`;
   const hit = tileCache.get(key);
   if (hit) return hit;
 
-  // 在一个 (2R+1)² 的虚拟圆角矩形上逐像素计算，再切成角块和中线条：与真实元素对应位置的数值完全相同
+  // 在一个 (2R+1)² 的虚拟圆角矩形上画，每块用 viewBox 截自己那一片
   const S = 2 * R + 1;
-  const hx = S / 2 - r;
-  const hy = S / 2 - r;
-  const at = (x: number, y: number) => encodePixel(x + 0.5 - S / 2, y + 0.5 - S / 2, hx, hy, r, bezel);
-  const region = (x0: number, y0: number, w: number, hh: number) =>
-    canvasUrl(w, hh, (d) => {
-      for (let y = 0; y < hh; y++) {
-        for (let x = 0; x < w; x++) {
-          const [cr, cg] = at(x0 + x, y0 + y);
-          const i = (y * w + x) * 4;
-          d[i] = cr;
-          d[i + 1] = cg;
-          d[i + 2] = 128;
-          d[i + 3] = 255;
-        }
-      }
-    });
+  const { k, gray } = cornerStops(Math.max(r, 0.01), bezel);
+  /** 一条边：dx / dy = 朝外的方向。圆角比折射带窄时，两条边从圆心往里、在 45° 线上相接。 */
+  const edge = (dx: number, dy: number): string => {
+    const at = (along: number, depth: number) => (dx ? `${dx < 0 ? depth : S - depth},${along}` : `${along},${dy < 0 ? depth : S - depth}`);
+    const from = (dx || dy) < 0 ? 0 : S;
+    const to = from ? S - bezel : bezel;
+    const id = dx ? `x${from}` : `y${from}`;
+    const line = dx ? `x1="${from}" x2="${to}" y1="0" y2="0"` : `y1="${from}" y2="${to}" x1="0" x2="0"`;
+    const stops = EDGE_STOPS.map(([t, m]) => stop(t, `rgb(${byte(128 - dx * m * 127)},${byte(128 - dy * m * 127)},128)`)).join('');
+    const points = [at(r, 0), at(S - r, 0), at(S - r, r), at(S - R, R), at(R, R), at(r, r)].join(' ');
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" ${line}>${stops}</linearGradient><polygon points="${points}" fill="url(#${id})"/>`;
+  };
+  /** 一个圆角：横向写在红、纵向写在绿，另一个通道是 0，滤色叠加后互不影响；再盖中性灰。 */
+  const corner = (dx: number, dy: number): string => {
+    const box = `x="${dx < 0 ? 0 : S - r}" y="${dy < 0 ? 0 : S - r}" width="${r}" height="${r}"`;
+    const line = (red: boolean, d: number) => {
+      const c = (v: number) => (red ? `rgb(${byte(128 - v * 127)},0,128)` : `rgb(0,${byte(128 - v * 127)},128)`);
+      const [a, b] = d < 0 ? [0, 1] : [1, 0];
+      return `<linearGradient id="${red ? 'r' : 'g'}" ${red ? `x1="${a}" x2="${b}" y1="0" y2="0"` : `y1="${a}" y2="${b}" x1="0" x2="0"`}>${stop(0, c(d))}${stop(1 - 1 / k, c(d))}${stop(1, c(0))}</linearGradient>`;
+    };
+    const veil = `<radialGradient id="c" cx="${dx < 0 ? 1 : 0}" cy="${dy < 0 ? 1 : 0}" r="1">${gray.map(([t, o]) => stop(t, NEUTRAL, o)).join('')}</radialGradient>`;
+    return `${line(true, dx)}${line(false, dy)}${veil}<rect ${box} fill="url(#r)"/><rect ${box} fill="url(#g)" style="mix-blend-mode:screen"/><rect ${box} fill="url(#c)"/>`;
+  };
+  const tile = (x: number, y: number, w: number, hh: number, shapes: string): string =>
+    `data:image/svg+xml,${encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${hh}" viewBox="${x} ${y} ${w} ${hh}" preserveAspectRatio="none" shape-rendering="crispEdges"><rect width="${S}" height="${S}" fill="${NEUTRAL}"/>${shapes}</svg>`,
+    )}`;
+  const top = edge(0, -1);
+  const bottom = edge(0, 1);
+  const left = edge(-1, 0);
+  const right = edge(1, 0);
   const tiles: DisplacementTiles = {
     R,
-    tl: region(0, 0, R, R),
-    tr: region(S - R, 0, R, R),
-    bl: region(0, S - R, R, R),
-    br: region(S - R, S - R, R, R),
-    top: region(R, 0, 1, R),
-    bottom: region(R, S - R, 1, R),
-    left: region(0, R, R, 1),
-    right: region(S - R, R, R, 1),
+    tl: tile(0, 0, R, R, top + left + corner(-1, -1)),
+    tr: tile(S - R, 0, R, R, top + right + corner(1, -1)),
+    bl: tile(0, S - R, R, R, bottom + left + corner(-1, 1)),
+    br: tile(S - R, S - R, R, R, bottom + right + corner(1, 1)),
+    top: tile(R, 0, 1, R, top),
+    bottom: tile(R, S - R, 1, R, bottom),
+    left: tile(0, R, R, 1, left),
+    right: tile(S - R, R, R, 1, right),
   };
-  if (!tiles.tl) return null;
   if (tileCache.size > 24) tileCache.clear();
   tileCache.set(key, tiles);
   return tiles;
-}
-
-/**
- * 生成圆角矩形（含正圆）的位移贴图 data URL；同尺寸结果缓存复用。
- * @param radius 圆角（会被限制在宽高一半以内）
- */
-export function displacementMapUrl(width: number, height: number, radius: number): string {
-  const w = Math.max(2, Math.round(width));
-  const h = Math.max(2, Math.round(height));
-  const r = Math.max(0, Math.min(radius, w / 2, h / 2));
-  const bezel = bezelWidth(h);
-  const key = `${w}x${h}x${r.toFixed(1)}x${bezel.toFixed(1)}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return '';
-  const img = ctx.createImageData(w, h);
-  const d = img.data;
-  const hx = w / 2 - r;
-  const hy = h / 2 - r;
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const px = x + 0.5 - w / 2;
-      const py = y + 0.5 - h / 2;
-      const qx = Math.abs(px) - hx;
-      const qy = Math.abs(py) - hy;
-      const sd = Math.hypot(Math.max(qx, 0), Math.max(qy, 0)) + Math.min(Math.max(qx, qy), 0) - r;
-      let nx = 0;
-      let ny = 0;
-      let m = 0;
-      if (sd < 0) {
-        const t = Math.min(-sd / bezel, 1);
-        m = LUT[Math.round(t * LUT_SIZE)]!;
-        if (qx > 0 && qy > 0) {
-          const len = Math.hypot(qx, qy) || 1;
-          nx = (qx / len) * Math.sign(px);
-          ny = (qy / len) * Math.sign(py);
-        } else if (qx > qy) {
-          nx = Math.sign(px);
-        } else {
-          ny = Math.sign(py);
-        }
-      }
-      const i = (y * w + x) * 4;
-      d[i] = 128 - nx * m * 127;
-      d[i + 1] = 128 - ny * m * 127;
-      d[i + 2] = 128;
-      d[i + 3] = 255;
-    }
-  }
-  ctx.putImageData(img, 0, 0);
-  const url = canvas.toDataURL('image/png');
-  if (cache.size > 24) cache.clear();
-  cache.set(key, url);
-  return url;
 }

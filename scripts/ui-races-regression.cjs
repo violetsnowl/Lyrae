@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码；换歌只记「放到哪」，重开接得上；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码；换歌只记「放到哪」，重开接得上；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -109,6 +109,40 @@ const { openHarness } = require('./ui-harness.cjs');
       };
       window.nebulaAPI = new Proxy(api, { get: (o, k) => login[k] ?? o[k] });
     } }),
+    test('玻璃折射的贴图是画出来的，不是位图（位图每帧重传，放着不动显存能涨到几个 GB），形状和规范 §3.6 的公式一致', async (page) => {
+      const { hrefs, R, r, bezel, data } = await page.evaluate(async () => {
+        const el = document.querySelector('.player-surface');
+        const id = getComputedStyle(el).getPropertyValue('--glass-filter').match(/#([\w-]+)/)[1];
+        const tl = document.querySelector(`#${id} feImage[result="t-tl"]`);
+        const img = new Image();
+        img.src = tl.getAttribute('href');
+        await img.decode();
+        const R = Number(tl.getAttribute('width'));
+        const c = document.createElement('canvas');
+        c.width = c.height = R;
+        const ctx = c.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0, R, R);
+        return {
+          hrefs: [...document.querySelectorAll('filter[id^="nebula-glass"] feImage')].map((n) => (n.getAttribute('href') ?? '').slice(0, 18)).filter(Boolean),
+          R, r: parseFloat(getComputedStyle(el).borderTopLeftRadius), bezel: Math.min(el.offsetHeight * 0.46, 30), data: [...ctx.getImageData(0, 0, R, R).data],
+        };
+      });
+      assert.deepEqual([...new Set(hrefs)], ['data:image/svg+xml']);
+      const f = (t) => (1 - (1 - t) ** 4) ** 0.25;
+      const shift = (t0) => { const t = Math.max(t0, 0.002), lo = Math.max(0, t - 0.001), hi = Math.min(1, t + 0.001); const a = Math.min(Math.atan((f(hi) - f(lo)) / (hi - lo)), 1.3); return f(t) * Math.tan(a - Math.asin(Math.sin(a) / 1.5)); };
+      const peak = Math.max(...Array.from({ length: 257 }, (_, i) => shift(i / 256)));
+      let worst = 0;
+      for (let y = 0; y < R; y++) for (let x = 0; x < R; x++) {
+        // 左上角：离圆心多远（圆角里）或离近的那条边多深，决定往里弯多少、朝哪弯
+        const qx = r - x - 0.5, qy = r - y - 0.5, round = qx > 0 && qy > 0, d = Math.hypot(qx, qy);
+        const depth = round ? r - d : r - Math.max(qx, qy);
+        const m = depth > 0 ? (shift(Math.min(depth / bezel, 1)) / peak) * 127 : 0;
+        const [nx, ny] = round ? [qx / d, qy / d] : qx > qy ? [1, 0] : [0, 1];
+        if (!round && Math.abs(qx - qy) < 1.5) continue; // 两条边相接的 45° 线上，归哪边都行
+        worst = Math.max(worst, Math.abs(data[(y * R + x) * 4] - (128 + nx * m)), Math.abs(data[(y * R + x) * 4 + 1] - (128 + ny * m)));
+      }
+      assert.ok(R > 10 && worst <= 12, `边长 ${R}，和公式最多差 ${worst.toFixed(1)}（满刻度 255）`);
+    }),
     test('换歌只记「放到哪」，不重写整份歌单；重新打开还是这首，换歌单后又是整份', async (page) => {
       const saved = () => page.evaluate(() => ['music-nebula.session', 'music-nebula.session.spot'].map((k) => JSON.parse(localStorage.getItem(k))));
       await page.evaluate(() => { void window.__nebula.player.playSong(window.__nebula.songsData()[7]); });
