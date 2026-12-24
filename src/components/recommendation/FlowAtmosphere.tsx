@@ -1,5 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react';
-import { flowColors, type FlowPalette } from './flowColors';
+import { watchFlowColors, type FlowPalette } from './flowColors';
 
 export function FlowAtmosphere({ cover, palette, revealWallpaper, paused }: {
   cover?: string; palette?: FlowPalette; revealWallpaper: boolean; paused: boolean;
@@ -7,16 +7,14 @@ export function FlowAtmosphere({ cover, palette, revealWallpaper, paused }: {
   const [layers, setLayers] = useState<{ id: number; cover?: string; palette: FlowPalette | null }[]>([{ id: 0, cover: palette ? cover : '', palette: palette ?? null }]);
   useEffect(() => {
     if (!palette && cover === undefined) return;
-    let current = true;
     const apply = (resolved: FlowPalette | null) => {
-      if (current) setLayers(previous => {
+      setLayers(previous => {
         const last = previous.at(-1)!;
         return last.cover === cover && last.palette === resolved ? previous : [last, { id: last.id + 1, cover, palette: resolved }];
       });
     };
-    if (palette) apply(palette);
-    else void flowColors(cover ?? '').then(apply);
-    return () => { current = false; };
+    if (palette) return apply(palette);
+    return watchFlowColors(cover ?? '', apply);
   }, [cover, palette]);
 
   useEffect(() => {

@@ -198,7 +198,7 @@ export function TravelSpace({ lines, loading = false, songKey, lsOpen, song, car
       p.renderer.dispose();
       p.covers.dispose();
       p.atlas.dispose();
-    }
+    } else p.covers.stop();
   };
 
   const model = useMemo(() => {

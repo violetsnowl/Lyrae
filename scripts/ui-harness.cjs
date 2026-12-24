@@ -45,12 +45,12 @@ const setup = () => {
   localStorage.setItem('music-nebula.session', JSON.stringify({ tracks: list('库', 200), currentId: 0, playlist: { platform: 'netease', id: 'qa', name: '测试歌单', cover: '' } }));
 };
 
-/** 打开浏览器并返回 test(名字, 步骤, { patch, ready })；patch 在替身接口之后运行，用来塞坏数据；ready=false 不等星云出现。 */
+/** 打开浏览器并返回 test(名字, 步骤, { patch, ready, before })；patch 在替身接口之后运行，用来塞坏数据；ready=false 不等星云出现；before 在打开页面之前运行（装网络替身），返回值作为步骤的第二个参数。 */
 async function openHarness() {
   const browser = await chromium.launch({ executablePath: chrome, headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--allow-file-access-from-files'] });
   let passed = 0;
   const failures = [];
-  const test = async (name, run, { patch, ready = true } = {}) => {
+  const test = async (name, run, { patch, ready = true, before } = {}) => {
     const ctx = await browser.newContext({ viewport: { width: 1600, height: 900 } });
     const errors = [];
     try {
@@ -58,12 +58,13 @@ async function openHarness() {
       if (patch) await ctx.addInitScript(patch);
       const page = await ctx.newPage();
       page.on('pageerror', (e) => errors.push(String(e)));
+      const extra = await before?.(page);
       await page.goto(PAGE);
       if (ready) {
         await page.waitForFunction(() => window.__nebula?.total === 200 && window.__nebula.visible() >= 10);
         await page.waitForTimeout(600);
       }
-      await run(page);
+      await run(page, extra);
       assert.deepEqual(errors, [], '不得有页面异常');
       passed++;
       console.log(`通过 ${name}`);

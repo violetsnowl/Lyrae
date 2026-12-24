@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BackgroundSetting } from '../../lib/backgrounds';
 import { PRESET_AMBIENT } from '../../lib/bgSampler';
-import { fieldFromHue, flowColors, sampleFlowColors, type FlowPalette } from '../recommendation/flowColors';
+import { fieldFromHue, flowColors, sampleFlowColors, watchFlowColors, type FlowPalette } from '../recommendation/flowColors';
 
 const nebula = PRESET_AMBIENT.nebula!;
 const defaultField = fieldFromHue(nebula.hue, nebula.sat * 100);
@@ -12,9 +12,7 @@ export function useFoyerPalette(active: boolean, background: BackgroundSetting, 
 
   useEffect(() => {
     if (!active || !cover) return;
-    let current = true;
-    void flowColors(cover).then(field => { if (current) setRecent({ cover, field }); });
-    return () => { current = false; };
+    return watchFlowColors(cover, field => setRecent({ cover, field }));
   }, [active, cover]);
 
   useEffect(() => {

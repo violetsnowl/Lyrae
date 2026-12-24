@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；封面没取到会自己再试；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -35,6 +35,41 @@ const { openHarness } = require('./ui-harness.cjs');
     await page.mouse.move(1597, 450);
     await page.locator('.sd-orb[aria-label="账号"]').click();
     await page.locator('.sd-panel.is-open').locator('button, [role=button]').filter({ hasText: '汽水音乐' }).first().click();
+  };
+
+  /** 第 0 首（开着时正在放的那首）换成有封面的；背景用「雾中封面」，那里也有它。 */
+  const coverPatch = () => {
+    const s = JSON.parse(localStorage.getItem('music-nebula.session'));
+    s.tracks[0].cover = 'https://cover.test/a.png';
+    localStorage.setItem('music-nebula.session', JSON.stringify(s));
+    localStorage.setItem('music-nebula.bg-cover-mode.v2', 'blend');
+  };
+  /** 图床的替身：down 时一律取不到。hits = 一共来要过几次。 */
+  const coverNet = async (page) => {
+    const net = { down: true, hits: 0 };
+    /** 等到一次隔了三秒以上的再试（前后隔 2、6、20 秒，也就是第二次），之后二十秒内不会再自动试。返回这次之前一共来要过几次。 */
+    net.retried = async () => {
+      const end = Date.now() + 30000;
+      for (let seen = net.hits, since = Date.now(); Date.now() < end; await page.waitForTimeout(50)) {
+        if (net.hits === seen) continue;
+        if (Date.now() - since > 3000) return seen;
+        seen = net.hits;
+        since = Date.now();
+      }
+      throw new Error('三十秒里没有自动再试');
+    };
+    const png = Buffer.from((await page.evaluate(() => {
+      const c = Object.assign(document.createElement('canvas'), { width: 64, height: 64 });
+      const x = c.getContext('2d');
+      x.fillStyle = 'rgb(200 40 40)';
+      x.fillRect(0, 0, 64, 64);
+      return c.toDataURL();
+    })).split(',')[1], 'base64');
+    await page.route(/^https:\/\/(cover\.test|y\.gtimg\.cn)\//, (route) => {
+      net.hits++;
+      return net.down ? route.abort() : route.fulfill({ body: png, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } });
+    });
+    return net;
   };
 
   await Promise.all([
@@ -206,6 +241,98 @@ const { openHarness } = require('./ui-harness.cjs');
       assert.match(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).playlist.name), /快歌单/);
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).tracks.length), 12);
     }),
+  ]);
+
+  // 封面这几条另起一批：页面一起开得太多，机器太忙，别的检查会等超时
+  await Promise.all([
+    test('封面头一次没取到：先显示占位，过一会儿自己补上，播放条、卡片、听音空间、背景颜色、雾中封面一起回来，每次只重取一份', async (page, net) => {
+      await page.waitForSelector('.music-card.is-current .vinyl');
+      const look = () => page.evaluate(() => ({
+        bar: document.querySelector('.bp-cover img')?.naturalWidth ?? 0,
+        barBg: getComputedStyle(document.querySelector('.bp-cover')).backgroundImage,
+        card: document.querySelector('.music-card.is-current .cover-img')?.naturalWidth ?? 0,
+        hero: document.querySelector('.ls-hero')?.style.backgroundImage ?? '',
+        ghost: document.querySelector('.env-ghost .ghost-far')?.naturalWidth ?? 0,
+        acc: document.documentElement.style.getPropertyValue('--cover-acc'),
+      }));
+      await page.locator('.bp-cover').click();
+      await page.waitForSelector('.ls-hero');
+      const before = await net.retried();
+      await page.waitForTimeout(800);
+      assert.equal(net.hits, before + 1, '几处都在等同一张，一次只重取一份');
+      const gone = await look();
+      assert.deepEqual([gone.bar, gone.card, gone.ghost], [0, 0, 0]);
+      for (const bg of [gone.barBg, gone.hero]) assert.match(bg, /^linear-gradient/, `没取到时显示占位渐变（${JSON.stringify(gone)}）`);
+      net.down = false;
+      await page.waitForFunction((acc) => document.querySelector('.bp-cover img')?.naturalWidth > 0
+        && document.querySelector('.music-card.is-current .cover-img')?.naturalWidth > 0
+        && document.querySelector('.env-ghost .ghost-far')?.naturalWidth > 0
+        && /cover\.test/.test(document.querySelector('.ls-hero')?.style.backgroundImage)
+        && document.documentElement.style.getPropertyValue('--cover-acc') !== acc, gone.acc, { timeout: 26000 });
+    }, { patch: coverPatch, before: coverNet }),
+    test('封面没取到：网络恢复马上重取；切走再切回来也马上重取，还挂着的那张卡片跟着一起回来', async (page, net) => {
+      // 刚自动再试过一次，下一次要等二十秒：这之后马上回来的，不是靠自动再试
+      const shown = () => page.waitForFunction(() => document.querySelector('.bp-cover img')?.naturalWidth > 0
+        && document.querySelector('.music-card[data-song-id="0"] .cover-img')?.naturalWidth > 0, null, { timeout: 8000 });
+      const lost = () => page.waitForSelector('.music-card[data-song-id="0"] .vinyl', { timeout: 8000 });
+      const play = (i) => page.evaluate((n) => { void window.__nebula.player.playSong(window.__nebula.songsData()[n]); }, i);
+      await lost();
+      await net.retried();
+      net.down = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await shown();
+      net.down = true;
+      await page.reload();
+      await lost();
+      const near = (await cards(page)).find((c) => c.id !== 0).id;
+      await net.retried();
+      await play(near);
+      await page.waitForFunction((id) => window.__nebula.player.getState().song?.id === id, near);
+      await page.waitForTimeout(300);
+      assert.equal(await page.locator('.music-card[data-song-id="0"] .vinyl').count(), 1, '切走后那张卡片还挂着、还空着');
+      net.down = false;
+      await play(0);
+      await shown();
+    }, { patch: coverPatch, before: coverNet }),
+    test('有一张封面取回来了，别的也马上跟着试，不各等各的钟', async (page, net) => {
+      await page.waitForSelector('.music-card[data-song-id="0"] .vinyl');
+      await net.retried(); // 第 0 首的下一次要等二十秒
+      await page.evaluate(() => { void window.__nebula.player.playTransient({ ...window.__nebula.songsData()[3], id: -5, sourceId: '外来', title: '外来的歌', cover: 'https://cover.test/b.png' }); });
+      await page.waitForFunction(() => window.__nebula.player.getState().song?.id === -5 && !document.querySelector('.bp-cover img'));
+      net.down = false;
+      await page.waitForFunction(() => document.querySelector('.bp-cover img')?.naturalWidth > 0
+        && document.querySelector('.music-card[data-song-id="0"] .cover-img')?.naturalWidth > 0, null, { timeout: 12000 });
+    }, { patch: coverPatch, before: coverNet }),
+    test('断网时听音空间退回小图，不当成最终结果：网好了再打开就换成清楚的大图', async (page, net) => {
+      const hero = () => page.evaluate(() => document.querySelector('.ls-hero')?.style.backgroundImage ?? '');
+      await page.reload();
+      await page.waitForSelector('.music-card.is-current .vinyl');
+      await page.locator('.bp-cover').click();
+      await page.waitForSelector('.ls-hero');
+      await net.retried();
+      net.down = false;
+      await page.evaluate(() => window.dispatchEvent(new Event('online')));
+      await page.waitForFunction(() => /R300x300/.test(document.querySelector('.ls-hero')?.style.backgroundImage), null, { timeout: 8000 });
+      await page.keyboard.press('Escape');
+      await page.waitForSelector('.ls-hero', { state: 'detached' });
+      await page.locator('.bp-cover').click();
+      await page.waitForFunction(() => /R800x800/.test(document.querySelector('.ls-hero')?.style.backgroundImage), null, { timeout: 8000 }).catch(async () => assert.fail(`大图没换上（${await hero()}）`));
+    }, { before: coverNet, patch: () => {
+      const s = JSON.parse(localStorage.getItem('music-nebula.session'));
+      Object.assign(s.tracks[0], { cover: 'https://y.gtimg.cn/music/photo_new/T002R300x300M000qa.jpg', platform: 'qq' });
+      localStorage.setItem('music-nebula.session', JSON.stringify(s));
+    } }),
+    test('门厅「继续播放」的封面没取到，过一会儿自己补上', async (page, net) => {
+      await page.waitForSelector('.foyer-resume');
+      await page.waitForFunction(() => !document.querySelector('.foyer-resume img'));
+      net.down = false;
+      await page.waitForFunction(() => document.querySelector('.foyer-resume img')?.naturalWidth > 0, null, { timeout: 26000 });
+    }, { ready: false, before: coverNet, patch: () => {
+      const s = JSON.parse(localStorage.getItem('music-nebula.session'));
+      s.tracks[0].cover = 'https://cover.test/a.png';
+      localStorage.setItem('music-nebula.session', JSON.stringify(s));
+      localStorage.setItem('music-nebula.stage-space.v3', JSON.stringify({ noFoyer: false }));
+    } }),
   ]);
   // 上面几条掐着时间，这条要反复重排整片星云，放在后面单独跑
   await test('封面错落（隐藏开关）：默认均匀，快捷键切过去谁也不压谁，点哪张哪张长大，切回来和原来一样', async (page) => {

@@ -8,6 +8,7 @@ import { setListenSettings, useListenSettings, type ListenSettings } from '../..
 import { useBigCover } from '../../lib/listen/bigCover';
 import { applyListenLayout } from '../../lib/listen/layout';
 import { placeholderBg } from '../../lib/coverPlaceholder';
+import { coverCame, useCover } from '../../lib/coverRetry';
 import { qualityName } from '../../lib/quality';
 import { InfoPane, type InfoPaneState } from '../InfoModals';
 import { IconChevronRight } from '../icons';
@@ -76,19 +77,20 @@ const ART_FADE_MS = 700;
 
 /**
  * 切歌时大封面交叉淡化（#131）：新封面先在后台解码好，再一次性换上；旧封面盖在上面 0.7 秒淡出。
- * 解码完成前一直显示旧封面，不会闪空白；连续切歌时只认最后一次。
+ * 解码完成前一直显示旧封面，不会闪空白；连续切歌时只认最后一次。取不到就叫 onLost，由外面换成占位再试。
  */
-function useArtCrossfade(art: Art): { cur: Art; prev: Art | null } {
+function useArtCrossfade(art: Art, onLost: () => void): { cur: Art; prev: Art | null } {
   const [cur, setCur] = useState(art);
   const [prev, setPrev] = useState<Art | null>(null);
   const curRef = useRef(cur);
   curRef.current = cur;
   useEffect(() => {
-    if (art.key === curRef.current.key) return;
     let cancelled = false;
     let timer = 0;
     const swap = () => {
       if (cancelled) return;
+      if (art.url) coverCame(art.url);
+      if (art.key === curRef.current.key) return;
       setPrev(curRef.current);
       setCur(art);
       timer = window.setTimeout(() => setPrev(null), ART_FADE_MS + 100);
@@ -96,7 +98,7 @@ function useArtCrossfade(art: Art): { cur: Art; prev: Art | null } {
     if (art.url) {
       const img = new Image();
       img.src = art.url;
-      img.decode().then(swap, swap);
+      img.decode().then(swap, () => (img.naturalWidth ? swap() : !cancelled && onLost()));
     } else swap();
     return () => {
       cancelled = true;
@@ -256,11 +258,13 @@ export const ListenSpace = memo(function ListenSpace({
 
   // 大封面用实测够清楚的原图（#158）：先小图，大图后台解码好再淡入换上
   const cover = useBigCover(song ?? null, open);
+  const { lost, onLost } = useCover(cover);
   // 没有封面图的歌（本地 / 演示 / 后端没拿到）：和播放条封面同一个低饱和占位
   const art = useArtCrossfade(
-    cover
+    cover && !lost
       ? { key: cover, url: cover, style: { backgroundImage: `url(${JSON.stringify(cover)})` } }
       : { key: `ph-${song?.hue1 ?? ''}-${song?.hue2 ?? ''}`, url: '', style: { background: placeholderBg(song?.hue1, song?.hue2) } },
+    onLost,
   );
   const hasTranslation = lines.some((l) => !!l.translation);
   // 有读音（罗马音或假名注音，#172）才出现读音开关

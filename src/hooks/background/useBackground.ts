@@ -11,6 +11,8 @@ import {
   type CoverSample,
   type LyricPalette,
 } from '../../lib/coverColors';
+import { pictureOf } from '../../lib/coverBitmap';
+import { waitForCover } from '../../lib/coverRetry';
 import type { DesktopWallpaperSetResult } from '../../lib/playlist/ipcClient';
 import type { VisualAtmosphere } from '../../lib/atmosphere';
 import {
@@ -133,6 +135,26 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     document.documentElement.dataset.bgKind = envMode ? 'env' : 'media';
   }, [envMode]);
 
+  // 封面那一下没取到：先用中性色，等能取到了，下面几处取色重来一遍
+  const [coverBack, setCoverBack] = useState(0);
+  useEffect(() => {
+    if (!coverKey) return;
+    let gone = false;
+    let cancel = () => {};
+    // 真的取到了才重来；最多补三回，图床不让读像素时不会没完没了
+    const look = (left: number) => {
+      pictureOf(coverKey).then(
+        () => { if (!gone && left < 3) setCoverBack((n) => n + 1); },
+        () => { if (!gone && left) cancel = waitForCover(coverKey, () => look(left - 1)); },
+      );
+    };
+    look(3);
+    return () => {
+      gone = true;
+      cancel();
+    };
+  }, [coverKey]);
+
   // 当前封面自身的亮度 / 饱和度（壁纸模式下取色来源是壁纸，这里单独按封面再算一次）
   useEffect(() => {
     let cancelled = false;
@@ -146,7 +168,7 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     return () => {
       cancelled = true;
     };
-  }, [coverKey]);
+  }, [coverKey, coverBack]);
 
   // 环境光取色（NEBULA_UI_SYSTEM §4）：所有背景模式都产出 --acc 等变量（进度条、当前项等要用），
   // 「环境光」模式下背景层直接由这些变量绘制，并顺带写旧的 ambient 变量（--glow-rgb / 歌词明暗）。
@@ -189,7 +211,7 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     return () => {
       cancelled = true;
     };
-  }, [bgSetting, coverKey, envMode]);
+  }, [bgSetting, coverKey, envMode, coverBack]);
 
   // 环境光：背景自有输出（--glow-rgb 等 CSS 变量）；「环境光」模式由上面的取色统一写入
   useEffect(() => {
@@ -262,7 +284,7 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     return () => {
       cancelled = true;
     };
-  }, [bgSetting, coverKey]);
+  }, [bgSetting, coverKey, coverBack]);
 
   return { bgSetting, bgCoverMode, atmosphere, handleSelectBg, handleCoverMode, applyWallpaperResult, handleBgFile,
     wallpaperReady: restored || userPicked.current };

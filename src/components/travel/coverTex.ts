@@ -1,4 +1,5 @@
 import { squareBitmap } from '../../lib/coverBitmap';
+import { waitForCover } from '../../lib/coverRetry';
 import { thumbUrl } from '../../lib/space/tone';
 import { bigUrl } from './covers';
 
@@ -24,6 +25,8 @@ interface Entry {
   q: 0 | 1 | 2;
   /** 小图（1）、大图（2）各取到哪一步：0 没请求，1 排队或下载中，2 好了，3 失败 */
   st: Record<1 | 2, 0 | 1 | 2 | 3>;
+  /** 这首歌里已经为它等过一回再试；叫它就不等了 */
+  unwait?: () => void;
 }
 
 interface Load {
@@ -109,9 +112,16 @@ export class CoverTextures {
           if (this.dead) return bmp?.close();
           e.st[l.q] = bmp ? 2 : 3;
           if (bmp) this.uploads.push({ ...l, bmp });
+          // 没取到：等封面能取到了再要。每首歌只等一回，有的封面本来就没有大图，不能没完没了
+          else e.unwait ??= waitForCover(l.url, () => this.forgive(e));
           this.pumpLoads();
         });
     }
+  }
+
+  /** 失败的不记着，下次画到再取。 */
+  private forgive(e: Entry): void {
+    for (const q of [1, 2] as const) if (e.st[q] === 3) e.st[q] = 0;
   }
 
   private allocLayer(frame: number): number {
@@ -221,17 +231,28 @@ export class CoverTextures {
     }
     this.uploads.length = 0;
     // 新歌 frameNo 从 0 重新计数：把旧歌的 used 归位到 -10，确保 allocLayer(frame) 的 `e.used < frame - 2` 立即生效
-    for (const e of this.map.values()) e.used = -10;
+    for (const e of this.map.values()) {
+      e.used = -10;
+      e.unwait?.();
+      e.unwait = undefined;
+      this.forgive(e);
+    }
   }
 
-  dispose(): void {
+  /** 不再取图（不碰显卡，上下文丢了也能叫）。等着再试的要取消，不然它们会一直拿着这整块画布。 */
+  stop(): void {
     this.dead = true;
     for (const u of this.uploads) u.bmp.close();
-    this.gl.deleteTexture(this.tex);
-    this.gl.deleteFramebuffer(this.readFb);
-    this.gl.deleteFramebuffer(this.drawFb);
+    for (const e of this.map.values()) e.unwait?.();
     this.map.clear();
     this.uploads = [];
     this.loading = [];
+  }
+
+  dispose(): void {
+    this.stop();
+    this.gl.deleteTexture(this.tex);
+    this.gl.deleteFramebuffer(this.readFb);
+    this.gl.deleteFramebuffer(this.drawFb);
   }
 }

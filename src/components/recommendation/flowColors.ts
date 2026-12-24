@@ -1,4 +1,5 @@
 import { rgbToHsl } from '../../lib/coverColors';
+import { waitForCover } from '../../lib/coverRetry';
 
 export type FlowPalette = { near: string; far: string; dusk: string; star: string };
 
@@ -69,4 +70,16 @@ export function flowColors(src: string): Promise<FlowPalette | null> {
   if (samples.size > 48) samples.delete(samples.keys().next().value!);
   void pending.then(palette => { if (!palette && samples.get(src) === pending) samples.delete(src); });
   return pending;
+}
+
+/** 采一张封面的雾色交给 apply。没取到时先交 null，能取到了再采一次（本来就没颜色的封面也会多采这一次，结果一样）。返回取消函数。 */
+export function watchFlowColors(src: string, apply: (palette: FlowPalette | null) => void): () => void {
+  let on = true;
+  let cancel = () => {};
+  const give = (palette: FlowPalette | null) => { if (on) apply(palette); };
+  void flowColors(src).then(palette => {
+    give(palette);
+    if (!palette && src && on) cancel = waitForCover(src, () => void flowColors(src).then(give));
+  });
+  return () => { on = false; cancel(); };
 }

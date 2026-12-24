@@ -1,8 +1,9 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
 import type { CSSProperties } from 'react';
 import type { CardSpec } from '../lib/layout';
 import { registerGlass } from '../lib/glass';
 import { placeholderBg } from '../lib/coverPlaceholder';
+import { coverCame, useCover } from '../lib/coverRetry';
 import { boundedCardStyle, isCoverLoaded, markCoverLoaded, scheduleCardCoverRefresh } from '../lib/space/active';
 
 interface MusicCardProps {
@@ -33,7 +34,7 @@ function MusicCardImpl({
   onHoverChange,
   registerEl,
 }: MusicCardProps) {
-  const [coverError, setCoverError] = useState(false);
+  const { lost: coverError, onLost } = useCover(card.track.cover);
   const articleRef = useRef<HTMLElement | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
@@ -58,7 +59,9 @@ function MusicCardImpl({
     return registerGlass(chipRef.current, 'g2');
   }, [hovered]);
   // 初始位置按透镜投影算，和舞台帧循环一致（之后位置全由帧循环写入）
-  const style = boundedCardStyle(card, pan, zoom);
+  // 只在外面传来新东西时重算：封面自己取到 / 没取到引起的重画，手里的 pan 可能早就过时，重算会把卡片拽回旧位置
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const style = useMemo(() => boundedCardStyle(card, pan, zoom), [card, pan, zoom, hovered, isCurrent, isFailed, matched]);
 
   const { track } = card;
   const markDomReady = () => {
@@ -126,9 +129,10 @@ function MusicCardImpl({
             onLoad={() => {
               markCoverLoaded(track.cover);
               markDomReady();
+              coverCame(track.cover!);
             }}
             onError={() => {
-              setCoverError(true);
+              onLost();
               markDomReady();
             }}
           />

@@ -2035,6 +2035,8 @@ html[data-tray-menu] #root {
 }
 
 .bp-cover {
+  position: relative;
+  overflow: hidden;
   flex: none;
   width: 48px;
   height: 48px;
@@ -2045,6 +2047,11 @@ html[data-tray-menu] #root {
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.35);
   /* 悬停缩放用标准曲线，回弹只留给状态切换（审查第 23 条） */
   transition: transform 0.18s var(--ease-std);
+}
+
+/* 按下时落在按钮上而不是图片上：按住的瞬间换了歌，图片会被换掉，点击就丢了 */
+.bp-cover .cover-img {
+  pointer-events: none;
 }
 
 .bp-cover:hover:not(:disabled) {

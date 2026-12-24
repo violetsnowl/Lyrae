@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { Track } from '../../lib/catalog';
+import { useCover } from '../../lib/coverRetry';
 import { claimFoyerNotes } from '../../lib/onboarding';
 import type { EmptyPhase } from '../EmptyNebula';
 import './foyer.css';
@@ -40,7 +41,7 @@ function Note({ on, label }: { on: boolean; label: string }) {
 
 export function Foyer({ phase, song, onResume, onMain, onFlow, onImport, onLogin }: Props) {
   const [welcome] = useState(() => greeting(new Date().getHours()));
-  const [brokenArt, setBrokenArt] = useState('');
+  const { lost, onLost } = useCover(song?.cover);
   const primary = onFlow ? { label: '进入星流', action: onFlow }
     : onMain ? { label: '进入星云', action: onMain } : { label: '导入音乐', action: onImport };
   // 门厅里真有「进入星流 / 进入星云」时才来问（这次启动只算一次），没有可注释的入口时不占次数
@@ -56,7 +57,7 @@ export function Foyer({ phase, song, onResume, onMain, onFlow, onImport, onLogin
     <div className="foyer-copy">
       <h1 id="foyer-title">{welcome}</h1>
       {song ? <button className="foyer-resume" type="button" disabled={leaving} onClick={onResume}>
-        {song.cover && brokenArt !== song.cover && <img src={song.cover} onError={() => setBrokenArt(song.cover ?? '')} alt="" draggable={false} />}
+        {song.cover && !lost && <img src={song.cover} onError={onLost} alt="" draggable={false} />}
         <span className="foyer-resume-copy">
           <span className="foyer-action-label">继续播放 <Arrow play /></span>
           <span className="foyer-song">{song.title}</span>

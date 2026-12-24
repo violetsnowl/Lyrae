@@ -81,6 +81,7 @@ function decodes(url: string): Promise<boolean> {
   });
 }
 
+/** 这首歌该用哪张图；'' = 现在什么都取不到，先用小图，但别记成结果，下次再问。 */
 async function resolveBig(song: Track, need: number): Promise<string> {
   const small = song.cover ?? '';
   const stated = statedPx(small);
@@ -108,7 +109,8 @@ async function resolveBig(song: Track, need: number): Promise<string> {
   }
   const guess = hiResCover(small);
   if (guess !== small && (await decodes(guess))) return guess;
-  return small;
+  // 连小图也取不到：是这会儿网络不行，不是没有大图
+  return (await decodes(small)) ? small : '';
 }
 
 function remember(key: string, url: string, need: number): void {
@@ -168,9 +170,9 @@ export function useBigCover(song: Track | null, open: boolean): string {
         return;
       }
       void resolveBig(song, need).then((url) => {
-        remember(key, url, need);
+        if (url) remember(key, url, need);
         window.clearTimeout(hold);
-        if (!cancelled) setShown({ key, url });
+        if (!cancelled) setShown({ key, url: url || small });
       });
     };
     if (openRef.current) run();
@@ -196,6 +198,7 @@ export function useBigCover(song: Track | null, open: boolean): string {
       const need = neededPx();
       if (cached(k, need)) return;
       void resolveBig(s, need).then((url) => {
+        if (!url) return;
         remember(k, url, need);
         if (!cancelled && shownRef.current.key === k) setShown({ key: k, url });
       });

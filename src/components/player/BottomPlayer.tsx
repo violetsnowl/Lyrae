@@ -9,6 +9,7 @@ import type { DesktopPlaybackSourceOption } from '../../lib/playlist/ipcClient';
 import type { PlaybackSourceSwitchResult, QualitySwitchResult } from '../../lib/audio/desktopPlayback';
 import { platformName } from '../../lib/quality';
 import { placeholderBg } from '../../lib/coverPlaceholder';
+import { coverCame, useCover } from '../../lib/coverRetry';
 import {
   IconPrev,
   IconNext,
@@ -143,9 +144,8 @@ export const BottomPlayer = memo(function BottomPlayer({
 }: BottomPlayerProps) {
   const state = useAudioPlayer();
   const hasSong = !!state.song;
-  const coverStyle = state.song?.cover
-    ? { backgroundImage: `url(${state.song.cover})`, backgroundSize: 'cover' as const, backgroundPosition: 'center' as const }
-    : { background: placeholderBg(state.song?.hue1, state.song?.hue2) };
+  const cover = state.song?.cover;
+  const { lost, onLost } = useCover(cover);
   const timeText = `${formatTime(state.currentTime)} / ${formatTime(state.duration)}`;
   const lapsedPlat = lapsedPlatformOf(state.error, state.song?.source);
   const guide = lapsedPlat ? null : playbackGuideOf(state.error, state.song, loggedDirectCount, !!onOpenAccounts, spotifyBlocked);
@@ -165,12 +165,15 @@ export const BottomPlayer = memo(function BottomPlayer({
           <button
             className="bp-cover"
             data-np-cover
-            style={coverStyle}
+            style={{ background: placeholderBg(state.song?.hue1, state.song?.hue2) }}
             aria-label="进入听音空间"
             data-tip="进入听音空间"
             disabled={!hasSong}
             onClick={onOpenNowPlaying}
-          />
+          >
+            {/* 用 <img> 不用背景图：背景图没取到时没有任何通知，没法再试 */}
+            {cover && !lost && <img key={cover} className="cover-img" src={cover} onLoad={() => coverCame(cover)} onError={onLost} alt="" draggable={false} />}
+          </button>
           <div className="bp-meta">
             <button className="bp-title" disabled={!hasSong} onClick={onOpenSongDetail} data-tip="查看歌曲详情">
               {state.song?.title ?? '未在播放'}

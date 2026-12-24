@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { IconNext, IconPause, IconPlay, IconPrev } from './player/icons';
 import { extractEnvironment } from '../lib/environment';
+import { coverCame, useCover } from '../lib/coverRetry';
 import './tray-menu.css';
 
 interface TrayState {
@@ -65,8 +66,9 @@ export function TrayMenuApp() {
     };
   }, [api]);
 
+  const { lost, onLost } = useCover(state.cover);
   useEffect(() => {
-    if (!state.hasSong || !state.cover) {
+    if (!state.hasSong || !state.cover || lost) {
       setGlowRgb(null);
       return;
     }
@@ -86,7 +88,7 @@ export function TrayMenuApp() {
     return () => {
       cancelled = true;
     };
-  }, [state.hasSong, state.cover]);
+  }, [state.hasSong, state.cover, lost]);
 
   useLayoutEffect(() => {
     const el = cardRef.current;
@@ -117,7 +119,7 @@ export function TrayMenuApp() {
           <>
             <button type="button" className="tray-music" onClick={() => act('show-main')}>
               <span className="tray-cover">
-                {state.cover ? <img src={state.cover} alt="" /> : null}
+                {state.cover && !lost ? <img src={state.cover} onLoad={() => coverCame(state.cover)} onError={onLost} alt="" /> : null}
               </span>
               <span className="tray-meta">
                 <div className="tray-title">{state.title}</div>
