@@ -189,7 +189,7 @@ export class QishuiLogin {
         console.warn('[QishuiLogin] 取签名脚本失败：', err instanceof Error ? err.message : String(err));
       }
     }
-    throw new Error(gone ? '汽水改了登录方式，请更新天琴' : '连不上汽水的登录服务，请检查网络');
+    throw new Error(gone ? '汽水改了登录方式，请更新 Lyrae' : '连不上汽水的登录服务，请检查网络');
   }
 
   /** 签名引擎只建一次：连点「显示二维码」时后来的等同一次。建到一半失败就关掉这次的页面，下次从头再来。 */

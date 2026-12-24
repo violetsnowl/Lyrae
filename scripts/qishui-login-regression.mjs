@@ -131,7 +131,7 @@ await test('官方地址一个不行换另一个；都不通、回来的是别�
   AbortSignal.timeout = (ms) => { limits.push(ms); return realTimeout.call(AbortSignal, ms); };
   for (net of ['断网', '拦截页', '半截']) await assert.rejects(login.initSignEngine(), { message: '连不上汽水的登录服务，请检查网络' });
   net = '撤了';
-  await assert.rejects(login.initSignEngine(), { message: '汽水改了登录方式，请更新天琴' }, '网是通的，别让人白查网络');
+  await assert.rejects(login.initSignEngine(), { message: '汽水改了登录方式，请更新 Lyrae' }, '网是通的，别让人白查网络');
   AbortSignal.timeout = realTimeout;
   assert.deepEqual([asked.length, views.length], [8, 0]);
   assert.deepEqual([...new Set(asked.map((a) => new URL(a.url).host))], ['lf-headquarters-speed.yhgfb-cn-static.com', 'lf-c-flwb.bytetos.com'], '只能是字节自己的地址；换成我们的镜像，等于又在分发');
