@@ -233,12 +233,12 @@ const nativeFiles = (dir) => {
     const nSongs = Array.isArray(sr?.data) ? sr.data.length : Array.isArray(sr?.data?.tracks) ? sr.data.tracks.length : -1;
     rec('不登录搜索有结果', sr?.ok === true && nSongs > 0, { ok: sr?.ok, nSongs, err: sr?.error });
 
-    // 4) 汽水：登录入口 → 签名引擎页面（内嵌视图在 CDP 里是另一个页面目标）
+    // 4) 汽水：登录入口 → 签名引擎页面（内嵌视图在 CDP 里是另一个页面目标）。签名脚本不随包、登录时现取，所以要真的拿到二维码才算数
     const qs = await page.evaluate(() => window.nebulaAPI.loginQrFor('qishui'));
     await sleep(1500);
     const urls = context.pages().map((p) => p.url());
     const engine = urls.filter((u) => /^http:\/\/127\.0\.0\.1:\d+\/security_(seed|host)\.html/.test(u));
-    rec('汽水签名引擎页面已加载', engine.length > 0, { qishuiQrOk: qs?.ok, qishuiErr: qs?.error, engine });
+    rec('汽水二维码能生成（签名脚本现取）', qs?.ok === true && engine.length > 0, { err: qs?.error, engine });
 
     // 5) 6) kuromoji 罗马音 + 解灰闸 / 禁用桩：熔断后没法往主进程里塞脚本，改用没打熔断的开发版 electron.exe
     //    （ELECTRON_RUN_AS_NODE=1）读安装目录里的 app.asar：代码、依赖、字典都是安装后的真文件，只是运行壳不同。

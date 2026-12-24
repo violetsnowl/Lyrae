@@ -1,7 +1,10 @@
 <!doctype html>
 <!--
   改自 Mineradio（作者 XxHuberrr，GPL-3.0，https://github.com/XxHuberrr/Mineradio-paused）的同名页面，2026-08-25 引入。
-  之后的修改：注释与资源地址改成本项目的，见 git 记录。按 GPL-3.0 使用，正文见仓库根目录的 LICENSE。
+  Mineradio 的这部分移植自 Wx2yZx 的 Mineradio-Qishui-QR-Login（GPL-3.0-only，https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login）。
+  之后的修改（2026-08-25 起，最近一次 2026-12-24）：加了 mcs 埋点代理和诊断记录，断网等报错改成中文，注释改成本项目的；逐次改动见 git 记录。
+  按 GPL-3.0 使用，正文见仓库根目录的 LICENSE。
+  sdk-glue.js 不在这个目录里：它是字节跳动的脚本，没有开源许可，由 qishuiLogin.ts 登录时从官方地址现取，再从本地 server 交给这页。
 -->
 <html>
   <head>
@@ -193,8 +196,8 @@
             responseURL: xhr.responseURL,
             headers: xhr.getAllResponseHeaders(),
           });
-          xhr.onerror = () => reject(new Error('XMLHttpRequest network error'));
-          xhr.ontimeout = () => reject(new Error('XMLHttpRequest timeout'));
+          xhr.onerror = () => reject(new Error('连不上汽水的登录服务，请检查网络'));
+          xhr.ontimeout = () => reject(new Error('汽水的登录服务没有回应，请稍后再试'));
           xhr.send(request.body == null ? null : request.body);
         });
       };

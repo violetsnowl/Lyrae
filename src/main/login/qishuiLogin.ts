@@ -9,6 +9,7 @@ import type { AccountInfo } from '../types';
 
 // 扫码登录的流程、设备身份格式和安全页（qishui-sign-engine/security_host.html）改自 Mineradio
 // （作者 XxHuberrr，GPL-3.0，https://github.com/XxHuberrr/Mineradio-paused），2026-08-25 引入，之后有修改。
+// Mineradio 的这部分移植自 Wx2yZx 的 Mineradio-Qishui-QR-Login（GPL-3.0-only，https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login）。
 const API_BASE = 'https://api.qishui.com';
 const AID = '386088';
 const APP_VERSION = '3.5.2';
@@ -21,8 +22,17 @@ const AUTH_PARTITION = 'persist:nebula-qishui-auth';
 const QISHUI_AUTH_INVALID_CODE = 1000016;
 /** 登录过期提示文案（与酷狗 / 波点同一条命名习惯）。 */
 export const QISHUI_AUTH_EXPIRED = '汽水登录已过期，请重新登录';
-const OFFICIAL_BDMS_URL =
-  'https://lf-headquarters-speed.yhgfb-cn-static.com/obj/rc-client-security/web/stable/1.0.0.41/bdms.js';
+/**
+ * 登录请求要带 a_bogus 签名，由字节跳动自己的网页脚本算：sdk-glue 起头，它再去同样这两个域名取 bdms.js（BDMS_VERSION）。
+ * 这两个脚本没有开源许可，不随软件分发，也不能放回仓库：登录时从官方地址现取。地址带版本号，内容固定；前一个取不到换后一个。
+ */
+const SDK_GLUE_URLS = [
+  'https://lf-headquarters-speed.yhgfb-cn-static.com/obj/rc-client-security/web/glue/1.0.0.36/sdk-glue.js',
+  'https://lf-c-flwb.bytetos.com/obj/rc-client-security/web/glue/1.0.0.36/sdk-glue.js',
+];
+const SDK_GLUE_TIMEOUT_MS = 8000;
+/** 签名引擎的两页加起来只等这么久：sdk-glue 自己取 bdms.js 也是 30 秒放弃，再等没用。 */
+const ENGINE_PAGES_TIMEOUT_MS = 30_000;
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) SodaMusic/3.2.1 Chrome/136.0.7103.59 ' +
@@ -60,6 +70,9 @@ export class QishuiLogin {
   private msToken = '';
   private browserInfo: any = null;
   private initialized = false;
+  private initializing: Promise<void> | null = null;
+  /** 现取来的 sdk-glue.js，由本地 server 原样交给安全页。 */
+  private sdkGlue: Buffer = Buffer.alloc(0);
   private lastPassportRequest: { url: string } | null = null;
   private capturedCookies: Record<string, string> = {};
   private assetServer: http.Server | null = null;
@@ -136,11 +149,12 @@ export class QishuiLogin {
         });
         return;
       }
-      const filePath = path.join(enginePath, urlPath === '/' ? 'security_seed.html' : urlPath);
+      // 只取文件名：照着整段路径拼，本机别的程序用 /../ 就能读到目录外的文件
+      const filePath = path.join(enginePath, urlPath === '/' ? 'security_seed.html' : path.basename(urlPath));
       const ext = path.extname(filePath);
       const contentType = mimeTypes[ext] || 'application/octet-stream';
       try {
-        const content = fs.readFileSync(filePath);
+        const content = urlPath === '/sdk-glue.js' ? this.sdkGlue : fs.readFileSync(filePath);
         res.writeHead(200, {
           'Content-Type': contentType,
           'Cache-Control': 'no-store',
@@ -161,25 +175,51 @@ export class QishuiLogin {
     });
   }
 
-  /** 初始化签名引擎（未挂载的 WebContentsView + BDMS SDK） */
-  private async initSignEngine(): Promise<void> {
-    if (this.initialized) return;
+  /** 现取 sdk-glue：走登录分区的网络栈（跟随系统代理、用它的磁盘缓存）。不通、太慢或取回来的不是完整的它，就换下一个地址。 */
+  private async fetchSdkGlue(ses: any): Promise<Buffer> {
+    let gone = false;
+    for (const url of SDK_GLUE_URLS) {
+      try {
+        const res = await ses.fetch(url, { headers: { 'User-Agent': UA }, signal: AbortSignal.timeout(SDK_GLUE_TIMEOUT_MS) });
+        const code = Buffer.from(await res.arrayBuffer());
+        if (res.ok && code.includes('bdmsVersion')) return code; // 这个词在文件最末尾，只取到半截也认得出来
+        gone ||= res.status === 404;
+        console.warn(`[QishuiLogin] 取签名脚本：回来的不是它（HTTP ${res.status}）`);
+      } catch (err) {
+        console.warn('[QishuiLogin] 取签名脚本失败：', err instanceof Error ? err.message : String(err));
+      }
+    }
+    throw new Error(gone ? '汽水改了登录方式，请更新天琴' : '连不上汽水的登录服务，请检查网络');
+  }
 
-    await this.startAssetServer();
+  /** 签名引擎只建一次：连点「显示二维码」时后来的等同一次。建到一半失败就关掉这次的页面，下次从头再来。 */
+  private initSignEngine(): Promise<void> {
+    if (this.initialized) return Promise.resolve();
+    this.initializing ??= this.createSignEngine()
+      .catch((err) => {
+        this.closeView();
+        throw err;
+      })
+      .finally(() => { this.initializing = null; });
+    return this.initializing;
+  }
+
+  /** 初始化签名引擎（未挂载的 WebContentsView + BDMS SDK） */
+  private async createSignEngine(): Promise<void> {
     const { WebContentsView, session } = this.electronModules;
     const ses = session.fromPartition(AUTH_PARTITION);
     this.authSession = ses;
+    this.sdkGlue = await this.fetchSdkGlue(ses);
+    await this.startAssetServer();
 
-    // sdk-glue 运行时会动态加载官方 bdms.js，重定向到本地资源（离线可用 + 不被风控篡改）
-    ses.webRequest.onBeforeRequest({ urls: [OFFICIAL_BDMS_URL] }, (_details: any, callback: any) => {
-      callback({ redirectURL: this.assetBase + 'bdms.js' });
+    // 安装请求拦截（捕获 BDMS 签名后的 URL）。同一个会话的 onBeforeRequest 只认最后注册的那个，别再加第二个。
+    // 安全页关了同源限制，跑的又是网上取来的脚本：不许它读本机文件，摄像头、麦克风、定位这些也一概不给
+    ses.webRequest.onBeforeRequest({ urls: ['https://api.qishui.com/passport/*', 'file:///*'] }, (details: any, callback: any) => {
+      const local = details.url.startsWith('file:');
+      if (!local) this.lastPassportRequest = { url: details.url };
+      callback({ cancel: local });
     });
-
-    // 安装请求拦截（捕获 BDMS 签名后的 URL）
-    ses.webRequest.onBeforeRequest({ urls: ['https://api.qishui.com/passport/*'] }, (details: any, callback: any) => {
-      this.lastPassportRequest = { url: details.url };
-      callback({ cancel: false });
-    });
+    ses.setPermissionRequestHandler((_wc: any, _permission: string, callback: any) => callback(false));
 
     // 跨域 XHR 的 CORS 放行 + 捕获 Set-Cookie（无 CORS 头时 XHR 的 Set-Cookie 不会写入 session）
     ses.webRequest.onHeadersReceived(
@@ -226,7 +266,7 @@ export class QishuiLogin {
     ses.webRequest.onErrorOccurred({ urls: ['<all_urls>'] }, (details: any) => {
       const err = String(details.error || '');
       if (/ssl|err_|failed/i.test(err)) {
-        console.log("[QishuiLogin] 请求错误:");
+        console.log('[QishuiLogin] 请求错误：', err, new URL(details.url).host);
       }
     });
 
@@ -244,10 +284,24 @@ export class QishuiLogin {
     });
     this.view.webContents.setUserAgent(UA);
 
-    // 加载签名引擎 HTML（从本地 HTTP server，确保 XHR cookie 写入 session）
+    // 要有个头：后来的点击都在等这同一次，页面卡住不回来就只能重启软件了
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('汽水的登录组件加载超时，请检查网络')), ENGINE_PAGES_TIMEOUT_MS);
+    });
+    try {
+      await Promise.race([this.loadEnginePages(this.view), timeout]);
+    } finally {
+      clearTimeout(timer);
+    }
+    this.initialized = true;
+  }
+
+  /** 加载签名引擎 HTML（从本地 HTTP server，确保 XHR cookie 写入 session） */
+  private async loadEnginePages(view: any): Promise<void> {
     // 1. 加载 seed 页面设置 msToken
-    await this.view.webContents.loadURL(this.assetBase + 'security_seed.html');
-    let storedToken = await this.view.webContents.executeJavaScript(
+    await view.webContents.loadURL(this.assetBase + 'security_seed.html');
+    let storedToken = await view.webContents.executeJavaScript(
       `localStorage.getItem('xmsty') || localStorage.getItem('xmst') || ''`,
       true,
     );
@@ -255,34 +309,33 @@ export class QishuiLogin {
       storedToken = crypto.randomBytes(88).toString('base64url') + '==';
     }
     this.msToken = String(storedToken);
-    await this.view.webContents.executeJavaScript(
+    await view.webContents.executeJavaScript(
       `localStorage.setItem('xmst', ${JSON.stringify(this.msToken)});
        localStorage.setItem('xmsty', ${JSON.stringify(this.msToken)}); true`,
       true,
     );
 
     // 2. 加载 host 页面（BDMS SDK）
-    await this.view.webContents.loadURL(this.assetBase + 'security_host.html');
-    await this.waitForBdms();
+    await this.loadHostPage(view.webContents);
 
     // 3. 获取浏览器指纹
-    this.browserInfo = await this.view.webContents.executeJavaScript('window.__qishuiBrowserInfo()', true);
-    this.initialized = true;
+    this.browserInfo = await view.webContents.executeJavaScript('window.__qishuiBrowserInfo()', true);
   }
 
-  /** 等待 BDMS SDK 就绪 */
-  private async waitForBdms(timeoutMs = 20000): Promise<void> {
-    const deadline = Date.now() + timeoutMs;
-    while (Date.now() < deadline) {
-      const status = await this.view!.webContents.executeJavaScript(`({
-        glue: window._sdkGlueVersionMap && window._sdkGlueVersionMap.sdkGlueVersion,
-        bdms: window._sdkGlueVersionMap && window._sdkGlueVersionMap.bdmsVersion,
-        loaded: Boolean(window.bdms),
-      })`);
-      if (status && status.loaded && status.bdms) return;
-      await new Promise(r => setTimeout(r, 100));
-    }
-    throw new Error('汽水安全组件初始化超时：bdms 未就绪');
+  /**
+   * 加载安全页，等 BDMS SDK 就绪。一个域名连上了却不回应时，sdk-glue 5 秒后改从另一个域名取 bdms.js，可卡住的那条请求还拖着页面「加载中」。
+   * 所以不等整页：页面结构好了就开始问，就绪后再给页面 1 秒收尾，还没完就把卡住的请求停掉。
+   */
+  private async loadHostPage(wc: any): Promise<void> {
+    const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const domReady = new Promise((r) => wc.once('dom-ready', r));
+    const loaded = wc.loadURL(this.assetBase + 'security_host.html');
+    await Promise.race([domReady, loaded]);
+    const js = 'Boolean(window.bdms && window._sdkGlueVersionMap && window._sdkGlueVersionMap.bdmsVersion)';
+    // 页面加载中只有 mainFrame 上的 executeJavaScript 会执行，webContents 上的那个要等到加载完
+    while (!(await wc.mainFrame.executeJavaScript(js))) await sleep(100);
+    const stuck = await Promise.race([loaded.then(() => false, () => false), sleep(1000).then(() => true)]);
+    if (stuck) wc.stop();
   }
 
   /** 通用 passport 请求（通过签名引擎） */
@@ -748,10 +801,7 @@ export class QishuiLogin {
         storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
       });
     }
-    if (this.view && !this.view.webContents.isDestroyed()) {
-      this.view.webContents.close();
-    }
-    this.view = null;
+    this.closeView();
     this.browserInfo = null;
     this.msToken = '';
     this.initialized = false;
@@ -761,6 +811,11 @@ export class QishuiLogin {
       this.assetServer = null;
       this.assetBase = '';
     }
+  }
+
+  private closeView(): void {
+    if (this.view?.webContents && !this.view.webContents.isDestroyed()) this.view.webContents.close();
+    this.view = null;
   }
 
   private async ensureIdentity(): Promise<{

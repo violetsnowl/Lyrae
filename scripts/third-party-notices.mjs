@@ -4,8 +4,8 @@
  * 收两类东西：
  * - 暂存目录 node_modules 里的全部包（原样进安装包）；
  * - 打进 dist / dist-main 的包：根 package.json 的 dependencies 里没有进暂存目录的那些，连同它们自己的依赖。
- * 另有几样不是 npm 包的（字体、日语词典、原生音频模块里的 Rust 代码、随仓库的 React），在 EXTRA 里手写。
- * 找不到许可正文又不在 KNOWN_TEXT 里的包会让打包失败：宁可停下来补，也不悄悄漏掉。
+ * 另有几样不是 npm 包的（字体、原生音频模块里的 Rust 代码、随仓库的 React 和改自 Mineradio 的代码），在 buildNotices 里手写。
+ * 找不到许可正文、又补不出标准正文（见 standardText）的包会让打包失败：宁可停下来补，也不悄悄漏掉。
  *
  * 单独运行：node scripts/third-party-notices.mjs <暂存目录> [输出文件]
  */
@@ -127,10 +127,16 @@ export function buildNotices(stagingDir, repoDir = root) {
       text: `MIT License\n\nCopyright (c) 2015 Paul Lietar\n\n${PERMISSION}\n\n这个原生模块还编入了下列 Rust 包，各自的许可证见 https://crates.io ：\n${crates.join(', ')}`,
     });
   }
+  const react = fs.readFileSync(path.join(repoDir, 'src', 'main', 'login', 'qishui-sign-engine', 'react.js'), 'utf8');
+  sections.push({
+    title: `React ${/React v([\d.]+)/.exec(react)[1]}（汽水音乐登录安全页自带的 react.js 和 react-dom.js）`,
+    meta: 'MIT · https://github.com/facebook/react',
+    text: `MIT License\n\nCopyright (c) Facebook, Inc. and its affiliates.\n\n${PERMISSION}\n\nreact-dom.js 里有一小段来自 Modernizr（MIT，https://github.com/Modernizr/Modernizr）。`,
+  });
   sections.push({
     title: 'Mineradio（汽水音乐扫码登录的安全页与流程、酷狗歌单的字段整理）',
     meta: 'GPL-3.0 · https://github.com/XxHuberrr/Mineradio-paused',
-    text: 'src/main/login/qishui-sign-engine/security_host.html、src/main/login/qishuiLogin.ts 与 src/main/adapters/kugouAdapter.ts 里有改自 Mineradio 的代码，作者 XxHuberrr，按 GPL-3.0 使用，改动见各文件开头的说明与本仓库的提交记录。GPL-3.0 正文见随包的 LICENSE.txt。',
+    text: 'src/main/login/qishui-sign-engine/security_host.html、src/main/login/qishuiLogin.ts 与 src/main/adapters/kugouAdapter.ts 里有改自 Mineradio 的代码，作者 XxHuberrr，按 GPL-3.0 使用；其中汽水扫码登录由 Mineradio 移植自 Wx2yZx 的 Mineradio-Qishui-QR-Login（GPL-3.0-only，https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login）。改动见各文件开头的说明与本仓库的提交记录。GPL-3.0 正文见随包的 LICENSE.txt。',
   });
 
   const line = '='.repeat(78);

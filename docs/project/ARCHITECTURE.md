@@ -319,6 +319,7 @@ flowchart TD
 - `electron/embeddedSheet.cjs`（`createSheetHost`）：同一时间最多一个内嵌页面。第三方页面是主窗口里的 `WebContentsView`（圆角 14），盖在渲染端外壳 `components/LoginSheet.tsx` 的正文区上。渲染端在进场动画结束后上报正文区位置（`nebula:sheet:bounds`），之后窗口缩放 / 滚动都重报；用户关闭走 `nebula:sheet:close`，程序关闭（登录成功）发 `nebula:sheet:closed` 让外壳退场。新开一个会把前一个以 `superseded` 收掉。外部传入的视图（汽水签名引擎）关闭时只摘下、不销毁。
 - 用它的：QQ（`persist:qq-music-login`）、酷我（`persist:kuwo-login`）的官方登录页；汽水二次验证页。各平台的 Cookie 轮询与成功判定没变。
 - 汽水改为扫码类登录（kind 'qr'，二维码显示在账号面板）；签名引擎从隐藏窗口改为从不挂载的 `WebContentsView`，2046 时经 `present` 显示在弹窗里，弹窗被关就取消验证。
+- 汽水签名要用字节跳动的两个网页脚本，没有开源许可，不进仓库也不进安装包（#474）：点「显示二维码」时 `qishuiLogin.ts` 用登录分区的网络从官方地址现取 `sdk-glue.js`（两个地址，前一个不行换后一个），经本地 server 交给安全页，它再自己去取 `bdms.js`。签名组件一就绪就用，不等整页加载完（一个域名卡住时整页会一直「加载中」）；30 秒没就绪报超时，并关掉这次的页面；连点只建一个引擎。这一页关了同源限制、跑的是网上取来的脚本，所以不许它读本机文件，摄像头、麦克风这些权限一概不给。`ci-guard.mjs` 的 `signEngineProblems` 限定 `qishui-sign-engine/` 里只许有哪几个文件，别处按内容认，回归和发版都查。
 - **Spotify 不用内嵌**：Google 不允许在 Electron 的窗口 / 视图里登录（「此浏览器或应用不安全」）。改用 `shell.openExternal` 打开默认浏览器授权（PKCE + 本机回环 `127.0.0.1:5588`，10 分钟超时），能复用用户浏览器里的登录。YouTube Music 同理，见快照。
 - 壁纸库：桌面版也用应用内的 `WallpaperPicker`，外壳同信息弹窗；独立窗口 `view=wallpaper` 与相关 IPC 已删除。
 - 宽度适配（#184）：`createWidthFitter` 在页面加载完、弹窗宽度变化（停下 200ms 后）时量页面，排版宽度大于可视宽度就整页缩小到刚好放下（`setZoomFactor`，下限 0.5，最多 100%）；换页面、宽度变化都先回到 100% 再量。接管来的视图关闭时恢复原缩放。登录弹窗宽 1100。

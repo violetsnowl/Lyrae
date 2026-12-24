@@ -89,6 +89,6 @@ The source code is licensed under [GPL-3.0](LICENSE). Under Section 7(e) of the 
 
 ## Acknowledgments
 
-The Qishui QR sign-in and the Kugou playlist cleanup are adapted from [Mineradio](https://github.com/XxHuberrr/Mineradio-paused) (GPL-3.0). Service integrations were informed by [qishui-music-api](https://github.com/GSQZ/qishui-music-api), [PyBodian](https://github.com/MoeclubM/PyBodian), KuGouMusicApi, youtubei.js, and [Folia](https://github.com/chthollyphile/folia-major).
+The Qishui QR sign-in and the Kugou playlist cleanup are adapted from [Mineradio](https://github.com/XxHuberrr/Mineradio-paused) (GPL-3.0), whose QR sign-in was ported from [Mineradio-Qishui-QR-Login](https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login) (GPL-3.0). Service integrations were informed by [qishui-music-api](https://github.com/GSQZ/qishui-music-api), [PyBodian](https://github.com/MoeclubM/PyBodian), KuGouMusicApi, youtubei.js, and [Folia](https://github.com/chthollyphile/folia-major).
 
 Lyrae is built on the work of many open-source projects, including [Electron](https://www.electronjs.org/), [React](https://react.dev/), [Vite](https://vite.dev/), [NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced), [librespot](https://github.com/librespot-org/librespot), [kuromoji.js](https://github.com/takuyaa/kuromoji.js), and [music-metadata](https://github.com/Borewit/music-metadata). The full list and licenses ship with the installer: Settings › General › About › Open-source licenses.

@@ -1,7 +1,11 @@
 // 汽水扫码登录：二维码显示在账号面板里（kind 'qr'），二次验证（2046）期间轮询不得重入（#181，验证页一直闪的老问题），
-// 验证页经内嵌弹窗显示、弹窗被关就取消验证。全部离线。
+// 验证页经内嵌弹窗显示、弹窗被关就取消验证；字节跳动的签名脚本不在仓库里，登录时现取。全部离线。
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { mock } from 'node:test';
+import { signEngineProblems } from './ci-guard.mjs';
 const require = createRequire(import.meta.url), api = require('../dist-main/index.cjs');
 console.log = console.warn = () => {};
 const print = (s) => process.stdout.write(s + '\n');
@@ -40,6 +44,155 @@ function makeLogin(present) {
     },
   };
   return { login, scripts, hooks };
+}
+
+/**
+ * 真的走一遍建签名引擎：会话和页面是假的，本地 server 是真的。official 决定官方地址回什么，onSeed / onHost 是两页加载时要做的事
+ * （不回来 = 页面一直「加载中」），isReady 决定第几次问「好了没」才算好。
+ */
+function engineFixture(official, { onSeed, onHost, isReady = (times) => times === 2 } = {}) {
+  const views = [], asked = [], gates = [], seen = {};
+  const ses = {
+    fetch: async (url, init) => { asked.push({ url, init }); return official(url); },
+    webRequest: { onBeforeRequest: (filter, gate) => gates.push({ urls: filter.urls, gate }), onHeadersReceived() {}, onErrorOccurred() {} },
+    setPermissionRequestHandler: (handler) => { seen.permission = handler; },
+    clearStorageData: async () => {},
+  };
+  class View {
+    closed = false; checks = 0; stops = 0; loading = Promise.resolve();
+    alive() { if (this.closed) throw new Error('页面已经关了'); }
+    webContents = {
+      setUserAgent() {},
+      isDestroyed: () => this.closed,
+      close: () => { this.closed = true; },
+      once: (event, fn) => { assert.equal(event, 'dom-ready'); this.domReady = fn; },
+      loadURL: (url) => {
+        const isHost = url.endsWith('/security_host.html');
+        if (isHost) setImmediate(() => this.domReady?.());
+        return (this.loading = Promise.race([Promise.resolve((isHost ? onHost : onSeed)?.(url)), new Promise((_, no) => { this.abort = no; })]));
+      },
+      stop: () => { this.stops++; this.abort(new Error('ERR_ABORTED')); },
+      // 和真的一样：webContents 上的要等页面加载完才执行，mainFrame 上的不用等
+      executeJavaScript: async (js) => { await this.loading.catch(() => {}); this.alive(); return js.includes('BrowserInfo') ? { encrypted: '' } : ''; },
+      mainFrame: { executeJavaScript: async () => { this.alive(); return isReady(++this.checks); } },
+    };
+    constructor() { views.push(this); }
+  }
+  const login = new api.QishuiLogin({ get: () => null, set() {} }, { WebContentsView: View, session: { fromPartition: () => ses }, present: () => null });
+  return { login, views, asked, gates, seen };
+}
+const GLUE = 'window._SdkGlueInit = () => {}; /* 假的 */ window._sdkGlueVersionMap = { bdmsVersion: "1" };';
+const TIMEOUT = '汽水的登录组件加载超时，请检查网络';
+
+await test('字节的签名脚本不在仓库里，安全页拿到的是刚从官方地址现取的', async () => {
+  assert.deepEqual(signEngineProblems(path.resolve(import.meta.dirname, '..')), []);
+  const got = {};
+  const { login, views, asked } = engineFixture(() => new Response(GLUE), {
+    onHost: async (url) => {
+      const html = await (await fetch(url)).text();
+      for (const [, src] of html.matchAll(/<script src="([^"]+)"/g)) got[src] = await (await fetch(new URL(src, url))).text();
+      got['bdms.js'] = (await fetch(new URL('bdms.js', url))).status;
+      // 浏览器和 fetch 会先把 /../ 化简掉，这里原样发
+      got.outside = await new Promise((r) => { http.get({ port: new URL(url).port, path: '/../qishuiLogin.ts' }, (res) => { res.resume(); r(res.statusCode); }); });
+    },
+  });
+  await login.initSignEngine();
+  assert.deepEqual(Object.keys(got), ['react.js', 'react-dom.js', 'sdk-glue.js', 'bdms.js', 'outside'], '页面按这个顺序加载脚本');
+  assert.deepEqual([got['sdk-glue.js'], got['bdms.js'], got.outside], [GLUE, 404, 404], '本地 server 只给目录里的文件');
+  assert.equal(asked.length, 1);
+  assert.deepEqual([views[0].checks, views[0].stops], [2, 0], '签名组件没好就接着等；页面正常加载完就别去停它');
+  await login.clear();
+});
+
+await test('安全页跑的是网上取来的脚本：读不了本机文件，要不到摄像头、麦克风这些权限；签名后的地址照常记下', async () => {
+  const { login, gates, seen } = engineFixture(() => new Response(GLUE));
+  await login.initSignEngine();
+  assert.equal(gates.length, 1, '同一个会话的 onBeforeRequest 只认最后一个，多注册等于白注册');
+  assert.deepEqual(gates[0].urls, ['https://api.qishui.com/passport/*', 'file:///*']);
+  const ask = (url) => { let answer; gates[0].gate({ url }, (r) => { answer = r.cancel; }); return answer; };
+  assert.deepEqual([ask('https://api.qishui.com/passport/x?a_bogus=1'), ask('file:///C:/x/cookies.json')], [false, true]);
+  assert.equal(login.lastPassportRequest.url, 'https://api.qishui.com/passport/x?a_bogus=1');
+  let allowed;
+  seen.permission(null, 'media', (ok) => { allowed = ok; });
+  assert.equal(allowed, false);
+  await login.clear();
+});
+
+await test('官方地址一个不行换另一个；都不通、回来的是别的网页或半截脚本，马上说连不上，不留页面，网好了再点就行', async () => {
+  let net = '断网';
+  const { login, views, asked } = engineFixture((url) => {
+    if (net === '断网') throw new Error('net::ERR_INTERNET_DISCONNECTED');
+    if (net === '拦截页') return new Response('<html>请先登录网络</html>');
+    if (net === '半截') return new Response(GLUE.slice(0, GLUE.length / 2));
+    if (net === '撤了') return new Response('Not Found', { status: 404 });
+    return url === asked[0].url ? new Response(GLUE, { status: 503 }) : new Response(GLUE);
+  });
+  const limits = [], realTimeout = AbortSignal.timeout;
+  AbortSignal.timeout = (ms) => { limits.push(ms); return realTimeout.call(AbortSignal, ms); };
+  for (net of ['断网', '拦截页', '半截']) await assert.rejects(login.initSignEngine(), { message: '连不上汽水的登录服务，请检查网络' });
+  net = '撤了';
+  await assert.rejects(login.initSignEngine(), { message: '汽水改了登录方式，请更新天琴' }, '网是通的，别让人白查网络');
+  AbortSignal.timeout = realTimeout;
+  assert.deepEqual([asked.length, views.length], [8, 0]);
+  assert.deepEqual([...new Set(asked.map((a) => new URL(a.url).host))], ['lf-headquarters-speed.yhgfb-cn-static.com', 'lf-c-flwb.bytetos.com'], '只能是字节自己的地址；换成我们的镜像，等于又在分发');
+  assert.deepEqual([limits, asked.every((a) => a.init.signal instanceof AbortSignal)], [Array(8).fill(8000), true], '对方一直不回应也要有个头');
+  net = '只剩第二个';
+  await login.initSignEngine();
+  assert.deepEqual([asked.length, views.length], [10, 1]);
+  await login.clear();
+});
+
+await test('连点「显示二维码」只建一个引擎；加载到一半失败就关掉那一页，再点从头来', async () => {
+  let broken = true;
+  const { login, views, asked } = engineFixture(() => new Response(GLUE), { onHost: async () => { if (broken) throw new Error('坏了'); } });
+  const click3 = () => Promise.allSettled([login.initSignEngine(), login.initSignEngine(), login.initSignEngine()]);
+  assert.deepEqual((await click3()).map((r) => r.reason?.message), ['坏了', '坏了', '坏了']);
+  assert.deepEqual([asked.length, views.map((v) => v.closed), login.view], [1, [true], null]);
+  broken = false;
+  assert.ok((await click3()).every((r) => r.status === 'fulfilled'));
+  await login.initSignEngine();
+  assert.deepEqual([asked.length, views.map((v) => v.closed)], [2, [true, false]]);
+  await login.clear();
+});
+
+/** 用假时钟建引擎：reached 在卡住的那一页开始加载时 resolve；at(毫秒) 把时钟拨到那一刻，返回当时的结果（还没结果就是 undefined）。 */
+async function onFakeClock(options, fn) {
+  let reached;
+  const loading = new Promise((r) => { reached = r; });
+  const stuck = () => { reached(); return new Promise(() => {}); };
+  const fx = engineFixture(() => new Response(GLUE), options(stuck));
+  mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    let result, now = 0;
+    const start = () => fx.login.initSignEngine().then(() => { result = '成功'; }, (e) => { result = e.message; });
+    start();
+    await loading;
+    const at = async (ms) => {
+      for (; now < ms; now += 50) { mock.timers.tick(50); await new Promise(setImmediate); }
+      return result;
+    };
+    await fn(fx, at);
+  } finally {
+    mock.timers.reset();
+    await fx.login.clear();
+  }
+}
+
+await test('一个域名连上了却不回应，另一个已经把 bdms.js 取来：就绪后再等页面 1 秒就停掉卡住的请求，照样出码', async () => {
+  await onFakeClock((stuck) => ({ onHost: stuck, isReady: (times) => times > 50 }), async ({ views }, at) => {
+    assert.deepEqual([await at(5900), views[0].stops], [undefined, 0], '约 5 秒就绪，还在给页面收尾的 1 秒');
+    assert.deepEqual([await at(6200), views[0].stops, views[0].closed], ['成功', 1, false]);
+  });
+});
+
+for (const page of ['onSeed', 'onHost']) {
+  await test(`${page === 'onSeed' ? '种子页' : '安全页'}一直卡着：30 秒报超时并关掉页面，不会永远停在「正在生成二维码…」`, async () => {
+    await onFakeClock((stuck) => ({ [page]: stuck, isReady: () => false }), async ({ views }, at) => {
+      assert.equal(await at(29_900), undefined);
+      assert.equal(await at(30_000), TIMEOUT);
+      assert.equal(views[0].closed, true);
+    });
+  });
 }
 
 await test('适配器是扫码登录（kind qr）：createQr 返回二维码令牌和扫码地址', async () => {

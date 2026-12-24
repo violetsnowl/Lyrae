@@ -809,12 +809,23 @@ const scanSteps = (app: string): ReactNode[] => [
 ];
 
 /** 扫码区：二维码出来之前只有三步说明和按钮，点了按钮才出现二维码（不再先摆一块空方框）。 */
-function ScanFlow({ app, qr, status, onStart }: { app: string; qr: string | null; status: string; onStart: () => void }) {
+function ScanFlow({ app, qr, status, onStart }: { app: string; qr: string | null; status: string; onStart: () => Promise<void> }) {
+  // 码还没回来时再点不算数：每取到一次码就开一轮定时查询，连点会留下几轮停不掉的
+  const busyRef = useRef(false);
+  const start = async () => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    try {
+      await onStart();
+    } finally {
+      busyRef.current = false;
+    }
+  };
   return (
     <div className="rp-flow">
       {qr ? <img className="rp-qr" src={qr} alt={`${app}登录二维码`} /> : <LoginSteps steps={scanSteps(app)} />}
       {status && <div className="rp-flow-status">{status}</div>}
-      <button type="button" className={`btn ${qr ? 'sec' : 'primary'} full`} onClick={onStart}>
+      <button type="button" className={`btn ${qr ? 'sec' : 'primary'} full`} onClick={() => void start()}>
         {qr ? '刷新二维码' : '显示二维码'}
       </button>
     </div>

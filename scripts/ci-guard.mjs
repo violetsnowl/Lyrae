@@ -36,6 +36,26 @@ export function resolveDispatchVersion({ inputVersion, rootPkg }) {
   return { version, prerelease: isPrereleaseVersion(version), override_version: version !== rootPkg?.version };
 }
 
+/**
+ * 汽水扫码登录要用字节跳动的 sdk-glue.js 和 bdms.js，它们没有开源许可，由软件登录时从官方地址现取（qishuiLogin.ts），不能放回仓库或安装包。
+ * 安全页目录只许有这几个文件，多一个少一个都不行；别处按内容认。返回问题列表，空数组就是没问题。
+ */
+export function signEngineProblems(appDir) {
+  const rel = 'src/main/login/qishui-sign-engine';
+  const want = ['react-dom.js', 'react.js', 'security_host.html', 'security_seed.html'];
+  const dir = path.join(appDir, rel);
+  const found = fs.existsSync(dir) ? fs.readdirSync(dir) : [];
+  // 挪到别处、改名、塞进别的文件也算：按这两个脚本开头的写法认
+  const smuggled = ['dist', 'dist-main', 'electron', 'src']
+    .flatMap((d) => (fs.existsSync(path.join(appDir, d)) ? fs.readdirSync(path.join(appDir, d), { recursive: true }).map((f) => path.join(d, f)) : []))
+    .filter((f) => /\.(js|cjs|mjs|html)$/i.test(f) && /window\.bdms\|\||if\(window\._SdkGlueInit\)/.test(fs.readFileSync(path.join(appDir, f), 'utf8')));
+  return [
+    ...want.filter((f) => !found.includes(f)).map((f) => `缺少 ${rel}/${f}`),
+    ...found.filter((f) => !want.includes(f)).map((f) => `${rel} 里多出 ${f}（字节跳动的脚本没有许可，不能随包分发）`),
+    ...smuggled.map((f) => `${f} 里是字节跳动的脚本（没有许可，不能随包分发）`),
+  ];
+}
+
 export function checkStagedApp(stagingDir, expectVersion) {
   const pkgPath = path.join(stagingDir, 'package.json');
   if (!fs.existsSync(pkgPath)) throw new Error(`缺少暂存目录 package.json：${pkgPath}`);
@@ -70,6 +90,7 @@ export function checkStagedApp(stagingDir, expectVersion) {
   }
   if (!hasStub) problems.push('unblockmusic-utils 不是禁用桩');
   if (!fs.existsSync(path.join(stagingDir, 'electron', 'recover.html'))) problems.push('缺少 electron/recover.html（界面崩溃后的静态页）');
+  problems.push(...signEngineProblems(stagingDir));
   // GPL 要求随包给出许可证正文；第三方声明里抽查几个最容易漏的（打进 bundle 的、原生模块里的、改来的代码）
   const read = (name) => (fs.existsSync(path.join(stagingDir, name)) ? fs.readFileSync(path.join(stagingDir, name), 'utf8') : '');
   if (!/GNU GENERAL PUBLIC LICENSE/.test(read('LICENSE.txt'))) problems.push('缺少 LICENSE.txt（GPL-3.0 正文）');

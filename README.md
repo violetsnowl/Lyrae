@@ -89,6 +89,6 @@ pnpm desktop
 
 ## 致谢
 
-汽水音乐的扫码登录和酷狗歌单的整理改自 [Mineradio](https://github.com/XxHuberrr/Mineradio-paused)（GPL-3.0）。各平台的接口用法参考了 [qishui-music-api](https://github.com/GSQZ/qishui-music-api)、[PyBodian](https://github.com/MoeclubM/PyBodian)、KuGouMusicApi、youtubei.js 和 [Folia](https://github.com/chthollyphile/folia-major)。
+汽水音乐的扫码登录和酷狗歌单的整理改自 [Mineradio](https://github.com/XxHuberrr/Mineradio-paused)（GPL-3.0），其中扫码登录的上游是 [Mineradio-Qishui-QR-Login](https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login)（GPL-3.0）。各平台的接口用法参考了 [qishui-music-api](https://github.com/GSQZ/qishui-music-api)、[PyBodian](https://github.com/MoeclubM/PyBodian)、KuGouMusicApi、youtubei.js 和 [Folia](https://github.com/chthollyphile/folia-major)。
 
 Lyrae 站在许多开源项目的肩膀上，其中包括 [Electron](https://www.electronjs.org/)、[React](https://react.dev/)、[Vite](https://vite.dev/)、[NeteaseCloudMusicApi Enhanced](https://github.com/NeteaseCloudMusicApiEnhanced/api-enhanced)、[librespot](https://github.com/librespot-org/librespot)、[kuromoji.js](https://github.com/takuyaa/kuromoji.js) 和 [music-metadata](https://github.com/Borewit/music-metadata)。完整清单和许可证随安装包附带，在 设置 › 通用 › 关于 › 开源许可 里可以打开。

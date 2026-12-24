@@ -624,9 +624,20 @@ test('CI 护栏与 DMG 预留：tag 版本一致校验、prerelease 判断、暂
     assert.throws(() => checkStagedApp(staging, '0.1.0'), /缺少 electron\/recover\.html[^]*缺少 LICENSE\.txt[^]*没有 qrc-decoder/);
     fs.mkdirSync(path.join(staging, 'electron'));
     fs.writeFileSync(path.join(staging, 'electron', 'recover.html'), 'x');
+    const engine = path.join('src', 'main', 'login', 'qishui-sign-engine');
+    fs.cpSync(path.join(__dirname, '..', engine), path.join(staging, engine), { recursive: true });
     fs.copyFileSync(path.join(__dirname, '..', 'LICENSE'), path.join(staging, 'LICENSE.txt'));
     fs.writeFileSync(path.join(staging, 'THIRD-PARTY-NOTICES.txt'), ['react 1', 'qrc-decoder 1', 'kuromoji 1', '@neteasecloudmusicapienhanced/api 1', 'librespot（x）', 'Mineradio（x）'].join('\n'));
     assert.equal(checkStagedApp(staging, '0.1.0').version, '0.1.0');
+    // 字节跳动的签名脚本不能随包分发；安全页自己的文件也不能少
+    fs.writeFileSync(path.join(staging, engine, 'bdms.js'), 'x');
+    fs.rmSync(path.join(staging, engine, 'react.js'));
+    assert.throws(() => checkStagedApp(staging, '0.1.0'), /缺少 \S+react\.js[^]*多出 bdms\.js/);
+    fs.rmSync(path.join(staging, engine, 'bdms.js'));
+    // 塞进别的文件也认得出来
+    fs.writeFileSync(path.join(staging, engine, 'react.js'), 'window.bdms||function(){}');
+    assert.throws(() => checkStagedApp(staging, '0.1.0'), /react\.js 里是字节跳动的脚本/);
+    fs.writeFileSync(path.join(staging, engine, 'react.js'), 'x');
 
     // Mac dmg 无背景图时不设 background，有 build/dmg-background.png 时自动带上
     const cfgWithoutBg = createBuilderConfig({ electronVersion: '0.0.0', outputDir: staging, stagingDir: staging });
@@ -678,6 +689,7 @@ test('第三方声明：安装包里的依赖和打进 bundle 的依赖都有条
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ version: '1.2.3', dependencies: { kuromoji: '1', '@neteasecloudmusicapienhanced/api': '1', 'electron-updater': '1' } }));
     const text = buildNotices(staging);
     assert.ok(text.includes('/tree/v1.2.3'), '写明对应版本的源码地址');
+    assert.match(text, /^React 17\.\d+\.\d+（汽水音乐登录安全页[^]*?Copyright \(c\) Facebook/m, '随仓库的 React 不是 npm 依赖，要单独写');
     assert.ok(text.includes('某某的许可正文') && /no-text 1\.0\.0[^]*?Copyright \(c\) Someone\n/.test(text));
     // 主进程与界面两个 bundle 里实际出现的包，一个都不能少
     const common = { absWorkingDir: root, bundle: true, write: false, metafile: true, logLevel: 'silent', outdir: 'x' };

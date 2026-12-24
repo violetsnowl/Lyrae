@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -89,6 +89,25 @@ const { openHarness } = require('./ui-harness.cjs');
       await until(0.9, 1);
     }, { patch: () => {
       window.nebulaAPI.fetchLyric = async (t) => (t.sourceId === '库1' ? { ok: true, data: { lines: [{ timeMs: 0, text: '第一句' }, { timeMs: 20000, text: '第二句' }] } } : { ok: false, error: 'not-found' });
+    } }),
+    test('扫码登录连点「显示二维码」：只取一次码，之后只有一轮在查扫没扫', async (page) => {
+      await page.mouse.move(1597, 450);
+      await page.locator('.sd-orb[aria-label="账号"]').click();
+      await page.locator('.sd-panel.is-open').locator('button, [role=button]').filter({ hasText: '汽水音乐' }).first().click();
+      await page.locator('.sd-panel.is-open button', { hasText: '显示二维码' }).evaluate((b) => { b.click(); b.click(); b.click(); });
+      await page.waitForSelector('.sd-panel.is-open .rp-qr');
+      await page.waitForFunction(() => window.__polls > 0, null, { timeout: 5000 });
+      await page.waitForTimeout(300);
+      assert.deepEqual(await page.evaluate(() => [window.__qrs, window.__polls]), [1, 1]);
+    }, { patch: () => {
+      window.__qrs = window.__polls = 0;
+      const api = window.nebulaAPI;
+      const login = {
+        loginPlatforms: async () => ({ ok: true, data: [{ platform: 'qishui', name: '汽水音乐', kind: 'qr', unavailableReason: null }] }),
+        loginQrFor: async () => { window.__qrs++; await new Promise((r) => setTimeout(r, 300)); return { ok: true, data: { unikey: 'k', payload: 'x', imageDataUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' } }; },
+        loginPollFor: async () => { window.__polls++; return { ok: true, data: { ok: false, message: '等待扫码' } }; },
+      };
+      window.nebulaAPI = new Proxy(api, { get: (o, k) => login[k] ?? o[k] });
     } }),
     test('先点慢歌单再点快歌单：画面停在后点的歌单', async (page) => {
       await page.evaluate(() => { window.__delay.slow = 2200; });
