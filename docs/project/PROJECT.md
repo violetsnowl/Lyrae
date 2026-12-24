@@ -104,7 +104,7 @@ pnpm qa:playback-live # 默认 108 条公开跨平台挑战样本联网统计
 
 ### 4.3 音源 / 防盗链
 
-- Electron 主进程用 `webRequest.onBeforeSendHeaders` 对音乐平台域名注入 Referer/Origin/UA，并放开 CORS 响应头。
+- 音频走本地 AudioProxy，由它带各平台的来源头；Electron 主进程只给酷我的请求补 Referer / UA（`setupRequestInterception`），并放开各平台图片的 CORS 响应头。
 - 音源失败链路：主平台取 URL → 失败则 SongResolver 用歌名+歌手跨平台搜索兜底 → 前端 `<audio>` onerror 触发 skipNext + 卡片置灰。
 
 ### 4.4 测试约定

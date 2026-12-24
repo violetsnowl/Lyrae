@@ -95,6 +95,8 @@ export function createQishuiLoginAdapter(
         // 成功判定以 qishuiLogin 内部单一真源为准（含凭证校验 + cookie 持久化）
         if (data._loginOk === true) return { ok: true, message: '汽水音乐登录成功' };
         if (data.status === 'scanned') return { ok: false, message: '已扫码，请在手机上确认' };
+        // 二维码 5 分钟过期（2026-12-24 实测：status 从 new 变成 expired，error_code 仍是 0）
+        if (data.status === 'expired') return { ok: false, final: true, message: '二维码已过期，请重新生成' };
         return { ok: false, message: '用汽水音乐 App 扫码登录' };
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);

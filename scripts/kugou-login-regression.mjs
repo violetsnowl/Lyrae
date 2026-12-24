@@ -94,7 +94,7 @@ await test('pollLogin：各状态文案；成功后存 token/userid/mid/dfid 与
  assert.equal(q.mid,midAtCreate);
  assert.equal(q.signature,kugouWebSign(withoutSig(q)));
  const expired=await login.pollLogin('k1');
- assert.equal(expired.ok,false);assert.match(expired.message,/过期/);
+ assert.deepEqual(expired,{ok:false,final:true,message:'二维码已过期，请重新生成'}); // final：界面据此停止查询、收起作废的码
  assert.equal(store.has('kugou'),false);
  phase='success';
  const okSession=new KugouLogin(store,http);

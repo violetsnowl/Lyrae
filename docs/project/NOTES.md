@@ -218,7 +218,7 @@
 - **播放队列和曲库共用同一个数组**（2026-12-22）：`playSong(track, songs)` 直接持有传入的数组。队列要增删时整份换新，不能 `push` / `splice`，否则曲库跟着变，所有编号错位。队列下标和曲目 id 也可能不同，跨会话只能记曲目 id。
 - **点播先取链、再交给播放器会丢掉「后点的取消先点的」**（2026-12-22）：先后顺序由 `AudioPlayer` 的代次保证，界面层不要自己 `await resolveSong`。换歌单同理，用 `usePlaylistImport` 的载入序号。
 - **模拟断网要拦到「写数据」那一层**（2026-12-22）：只拦新连接或 DNS 不够，已建好的长连接还能取到播放地址，音频却下不来，看着像断网修复没生效。空闲的长连接不在 `process._getActiveHandles()` 里，要在主进程里同时拦 `net.Socket.prototype.connect` 和 `_writeGeneric`，放行本机回环。
-- **同一个会话的 `webRequest`，每种监听只认最后注册的那个**（2026-12-24，#474）：再注册一次就把前一个顶掉，不报错。汽水登录里原来注册了两次 `onBeforeRequest`，把 bdms.js 换成本地文件的那次从来没生效过，注释却一直说「离线可用」。要管几类地址，写在一个监听里分支。`electron/main.cjs` 的 `setupRequestInterception` 也是同样写法：给网易云、QQ、酷狗、酷我各注册一次 `onBeforeSendHeaders`，实测只有最后的酷我带上了来源头，还没看出症状，没改。
+- **同一个会话的 `webRequest`，每种监听只认最后注册的那个**（2026-12-24，#474）：再注册一次就把前一个顶掉，不报错。汽水登录里原来注册了两次 `onBeforeRequest`，把 bdms.js 换成本地文件的那次从来没生效过，注释却一直说「离线可用」。要管几类地址，写在一个监听里分支。`electron/main.cjs` 里网易云、QQ、酷狗的来源头也是这样从没生效过，#477 删掉了，只留酷我。
 - **只让某个登录分区断网**（2026-12-24，#474）：`session.enableNetworkEmulation({ offline: true })` 在 Electron 45 上没拦住页面，也没拦住 `session.fetch`。改用 `session.setProxy` 指到一个不存在的代理、放行 127.0.0.1，再 `closeAllConnections()`；只断某个域名用启动参数 `host-resolver-rules`。
 - **`webContents.executeJavaScript` 会等整页加载完**（2026-12-24，#474）：页面里有一条请求卡着不回来，`await loadURL` 和它就一起等（Chromium 约 30 秒才放弃没握上手的连接，握上手的能一直等）。要在加载中就问页面，等 `dom-ready` 之后用 `webContents.mainFrame.executeJavaScript`。
 - **曲目里不能放大块数据**（2026-12-22）：曲目随会话整份写进 localStorage，每次换歌都重写一遍。本地封面以前编码在曲目里，24 首就让每次切歌卡 0.28 秒。图片存成文件，曲目里只放地址。

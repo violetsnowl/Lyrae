@@ -87,7 +87,7 @@ await test('扫码轮询：等待 / 过期 / 状态异常 / 网络波动都不�
  const login=new BodianLogin(store,f.transport);
  assert.deepEqual(await login.pollLogin('QRX'),{ok:false,message:'等待扫码…'});
  checkSign(f.calls[0].url);
- state=2;assert.deepEqual(await login.pollLogin('QRX'),{ok:false,message:'二维码已过期，请刷新'});
+ state=2;assert.deepEqual(await login.pollLogin('QRX'),{ok:false,final:true,message:'二维码已过期，请重新生成'});
  state=9;assert.match((await login.pollLogin('QRX')).message,/已扫码，请在手机上确认/);
  code=500;assert.match((await login.pollLogin('QRX')).message,/状态异常.*500/);
  code=200;boom=true;const r=await login.pollLogin('QRX');assert.equal(r.ok,false);assert.match(r.message,/网络波动.*ECONNRESET/);

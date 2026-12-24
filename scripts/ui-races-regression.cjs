@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码；换歌只记「放到哪」，重开接得上；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -20,6 +20,22 @@ const { openHarness } = require('./ui-harness.cjs');
     throw new Error('画面里可点的封面不足两张');
   };
   const player = (page) => page.evaluate(() => { const s = window.__nebula.player.getState(); return { id: s.song?.id, playing: s.playing, loading: s.loading, title: s.song?.title }; });
+  /** 汽水扫码登录的替身：__qrMs = 码多久才回来，__reply = 问「扫了没」时答什么。 */
+  const qishuiLoginApi = () => {
+    Object.assign(window, { __qrs: 0, __qrsDone: 0, __polls: 0, __qrMs: 300, __reply: { ok: false, message: '等待扫码' } });
+    const api = window.nebulaAPI;
+    const login = {
+      loginPlatforms: async () => ({ ok: true, data: [{ platform: 'qishui', name: '汽水音乐', kind: 'qr', unavailableReason: null }] }),
+      loginQrFor: async () => { window.__qrs++; await new Promise((r) => setTimeout(r, window.__qrMs)); window.__qrsDone++; return { ok: true, data: { unikey: 'k', payload: 'x', imageDataUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' } }; },
+      loginPollFor: async () => { window.__polls++; return { ok: true, data: window.__reply }; },
+    };
+    window.nebulaAPI = new Proxy(api, { get: (o, k) => login[k] ?? o[k] });
+  };
+  const openQishuiLogin = async (page) => {
+    await page.mouse.move(1597, 450);
+    await page.locator('.sd-orb[aria-label="账号"]').click();
+    await page.locator('.sd-panel.is-open').locator('button, [role=button]').filter({ hasText: '汽水音乐' }).first().click();
+  };
 
   await Promise.all([
     test('连点两张封面：点下立刻换成这首并进入加载，最后停在后点的那首', async (page) => {
@@ -91,24 +107,35 @@ const { openHarness } = require('./ui-harness.cjs');
       window.nebulaAPI.fetchLyric = async (t) => (t.sourceId === '库1' ? { ok: true, data: { lines: [{ timeMs: 0, text: '第一句' }, { timeMs: 20000, text: '第二句' }] } } : { ok: false, error: 'not-found' });
     } }),
     test('扫码登录连点「显示二维码」：只取一次码，之后只有一轮在查扫没扫', async (page) => {
-      await page.mouse.move(1597, 450);
-      await page.locator('.sd-orb[aria-label="账号"]').click();
-      await page.locator('.sd-panel.is-open').locator('button, [role=button]').filter({ hasText: '汽水音乐' }).first().click();
+      await openQishuiLogin(page);
       await page.locator('.sd-panel.is-open button', { hasText: '显示二维码' }).evaluate((b) => { b.click(); b.click(); b.click(); });
       await page.waitForSelector('.sd-panel.is-open .rp-qr');
       await page.waitForFunction(() => window.__polls > 0, null, { timeout: 5000 });
       await page.waitForTimeout(300);
       assert.deepEqual(await page.evaluate(() => [window.__qrs, window.__polls]), [1, 1]);
-    }, { patch: () => {
-      window.__qrs = window.__polls = 0;
-      const api = window.nebulaAPI;
-      const login = {
-        loginPlatforms: async () => ({ ok: true, data: [{ platform: 'qishui', name: '汽水音乐', kind: 'qr', unavailableReason: null }] }),
-        loginQrFor: async () => { window.__qrs++; await new Promise((r) => setTimeout(r, 300)); return { ok: true, data: { unikey: 'k', payload: 'x', imageDataUrl: 'data:image/gif;base64,R0lGODlhAQABAAAAACwAAAAAAQABAAA=' } }; },
-        loginPollFor: async () => { window.__polls++; return { ok: true, data: { ok: false, message: '等待扫码' } }; },
-      };
-      window.nebulaAPI = new Proxy(api, { get: (o, k) => login[k] ?? o[k] });
-    } }),
+    }, { patch: qishuiLoginApi }),
+    test('码还没回来就退回账号列表：晚到的码作废，不留下没人停得掉的查询', async (page) => {
+      await openQishuiLogin(page);
+      await page.evaluate(() => { window.__qrMs = 900; });
+      await page.locator('.sd-panel.is-open button', { hasText: '显示二维码' }).click();
+      await page.locator('.sd-panel.is-open .back').first().click();
+      await page.waitForFunction(() => window.__qrs === 1 && window.__qrsDone === 1, null, { timeout: 3000 });
+      await page.waitForTimeout(2600);
+      assert.equal(await page.evaluate(() => window.__polls), 0);
+    }, { patch: qishuiLoginApi }),
+    test('二维码过期：说清楚、收起作废的码、不再查询，可以再点「显示二维码」', async (page) => {
+      await openQishuiLogin(page);
+      await page.evaluate(() => { window.__reply = { ok: false, final: true, message: '二维码已过期，请重新生成' }; });
+      const show = page.locator('.sd-panel.is-open button', { hasText: '显示二维码' });
+      await show.click();
+      await page.waitForSelector('.sd-panel.is-open .rp-qr');
+      await page.locator('.rp-flow-status', { hasText: '二维码已过期' }).waitFor({ timeout: 4000 });
+      assert.equal(await page.locator('.rp-qr').count(), 0);
+      await page.waitForTimeout(2600);
+      assert.equal(await page.evaluate(() => window.__polls), 1, '过期后不再问');
+      await show.click();
+      await page.waitForSelector('.sd-panel.is-open .rp-qr');
+    }, { patch: qishuiLoginApi }),
     test('玻璃折射的贴图是画出来的，不是位图（位图每帧重传，放着不动显存能涨到几个 GB），形状和规范 §3.6 的公式一致', async (page) => {
       const { hrefs, R, r, bezel, data } = await page.evaluate(async () => {
         const el = document.querySelector('.player-surface');

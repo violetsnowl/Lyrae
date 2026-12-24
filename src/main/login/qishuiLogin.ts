@@ -33,6 +33,13 @@ const SDK_GLUE_URLS = [
 const SDK_GLUE_TIMEOUT_MS = 8000;
 /** 签名引擎的两页加起来只等这么久：sdk-glue 自己取 bdms.js 也是 30 秒放弃，再等没用。 */
 const ENGINE_PAGES_TIMEOUT_MS = 30_000;
+/**
+ * 本地 server 的端口。安全页的设备身份存在 localStorage，它按「地址 + 端口」分开存：端口每次都变，重启后就成了一台新电脑。
+ * 被别的程序占着时临时换一个，那次登录照常，只是身份是新的。
+ */
+const ASSET_PORT = 47386;
+/** 安全页里记设备身份的键。 */
+const IDENTITY_KEY = 'nebula_qishui_identity';
 const UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 ' +
   '(KHTML, like Gecko) SodaMusic/3.2.1 Chrome/136.0.7103.59 ' +
@@ -98,7 +105,7 @@ export class QishuiLogin {
       '.html': 'text/html',
       '.js': 'application/javascript',
     };
-    this.assetServer = http.createServer((req, res) => {
+    const server = http.createServer((req, res) => {
       const urlPath = (req.url || '/').split('?')[0];
       // mcs 埋点代理：Node TLS 转发（Chromium 的 TLS 指纹被抖音风控拒绝，Node/curl 正常）
       if (urlPath === '/mcs-proxy') {
@@ -166,13 +173,13 @@ export class QishuiLogin {
         res.end('Not found');
       }
     });
-    await new Promise<void>((resolve) => {
-      this.assetServer!.listen(0, '127.0.0.1', () => {
-        const addr = this.assetServer!.address() as any;
-        this.assetBase = `http://127.0.0.1:${addr.port}/`;
-        resolve();
-      });
+    const listen = (port: number) => new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(port, '127.0.0.1', () => { server.off('error', reject); resolve(); });
     });
+    await listen(ASSET_PORT).catch(() => listen(0));
+    this.assetServer = server;
+    this.assetBase = `http://127.0.0.1:${(server.address() as any).port}/`;
   }
 
   /** 现取 sdk-glue：走登录分区的网络栈（跟随系统代理、用它的磁盘缓存）。不通、太慢或取回来的不是完整的它，就换下一个地址。 */
@@ -192,9 +199,13 @@ export class QishuiLogin {
     throw new Error(gone ? '汽水改了登录方式，请更新 Lyrae' : '连不上汽水的登录服务，请检查网络');
   }
 
-  /** 签名引擎只建一次：连点「显示二维码」时后来的等同一次。建到一半失败就关掉这次的页面，下次从头再来。 */
+  /** 签名引擎只建一次：连点「显示二维码」时后来的等同一次。建到一半失败、或建好后页面进程崩了，就关掉那一页，下次从头再来。 */
   private initSignEngine(): Promise<void> {
-    if (this.initialized) return Promise.resolve();
+    if (this.initialized) {
+      if (!this.view.webContents.isDestroyed() && !this.view.webContents.isCrashed()) return Promise.resolve();
+      console.warn('[QishuiLogin] 安全页的进程没了，重新打开');
+      this.closeView();
+    }
     this.initializing ??= this.createSignEngine()
       .catch((err) => {
         this.closeView();
@@ -253,10 +264,7 @@ export class QishuiLogin {
           if (eq <= 0) continue;
           const name = sc.slice(0, eq).trim();
           const value = sc.slice(eq + 1).split(';')[0]!.trim();
-          if (name && value) {
-            this.capturedCookies[name] = value;
-            console.log("[QishuiLogin] 捕获 Set-Cookie:");
-          }
+          if (name && value) this.capturedCookies[name] = value;
         }
         callback({ responseHeaders: headers });
       },
@@ -396,13 +404,7 @@ export class QishuiLogin {
       console.warn("[QishuiLogin] 签名后 msToken 与本地不一致（SDK 替换），使用签名 URL 的 msToken");
     }
     // 补充捕获：XHR 响应头的 Set-Cookie 直接并入（onHeadersReceived 可能因 URL 模式漏匹配）
-    const setCookies = this.parseSetCookieHeader(String(response.headers || ''));
-    if (setCookies.length) {
-      console.log("[QishuiLogin] request 响应头 Set-Cookie:");
-      for (const c of setCookies) {
-        if (c.name && c.value) this.capturedCookies[c.name] = c.value;
-      }
-    }
+    for (const c of this.parseSetCookieHeader(String(response.headers || ''))) this.capturedCookies[c.name] = c.value;
     return envelope;
   }
 
@@ -477,8 +479,7 @@ export class QishuiLogin {
 
     // 二次验证处理
     if (Number(data.error_code) === 2046) {
-      console.log("[QishuiLogin] 2046 二次验证触发，envelope keys:");
-      console.log("[QishuiLogin] 2046 envelope(截断):");
+      console.log('[QishuiLogin] 官方要求二次验证');
       const decision = { ...envelope, ...data };
       // 关键：服务端 flow 已绑定固定 verify_portrait_id（std_verify_flow_id），
       // 必须沿用同一个 portrait_id 继续流程，否则组件报 mulit_verify_exist（已存在验证）
@@ -490,17 +491,10 @@ export class QishuiLogin {
         decision.verify_portrait_id = serverFlowId;
         // 同步 identity，让后续请求（pack_verify_ways_data 等）使用同一 portrait
         this.identity = { ...identity, verifyPortraitId: serverFlowId };
-        await this.view
-          ?.webContents.executeJavaScript(
-            `localStorage.setItem('nebula_qishui_identity', ${JSON.stringify(JSON.stringify(this.identity))}); true`,
-            true,
-          )
-          .catch(() => {});
       } else {
         decision.verify_portrait_id = identity.verifyPortraitId;
       }
-      console.log("[QishuiLogin] 2046 decision 关键字段:");
-      
+
       // 在主窗口的内嵌弹窗里显示验证页：弹窗被关掉（用户关、被别的页面顶替、主窗口没了）就取消这次验证
       const sheet = this.electronModules.present(this.view, '汽水音乐安全验证');
       let dismissed = false;
@@ -529,13 +523,11 @@ export class QishuiLogin {
           } })})`,
           true,
         );
-        console.log("[QishuiLogin] 二次验证结果:");
         if (!verified || verified.status !== true) {
           throw new Error(verified?.message || '二次验证未完成');
         }
       } catch (err) {
-        console.log("[QishuiLogin] 二次验证异常:");
-        console.log("[QishuiLogin] security trace(截断):");
+        console.warn('[QishuiLogin] 二次验证没有通过：', err instanceof Error ? err.message : String(err));
         throw err;
       } finally {
         // 摘下验证页（页面本身留着，下次 2046 还要用）
@@ -557,16 +549,12 @@ export class QishuiLogin {
     const isSuccess =
       (Number(data.error_code) === 0 && (String(data.status) === '3' || String(data.status) === 'confirmed')) ||
       (Number(data.error_code) === 2156 && hasCredential);
-    console.log("[QishuiLogin] checkQrConnect 判断:");
     if (isSuccess) {
-      console.log("[QishuiLogin] 登录成功，收集 cookie");
+      console.log('[QishuiLogin] 登录成功');
       // 直接从 session 收集 cookie（不导航，避免 session 重置）
       await this.persistSessionCookies(data.session_cookie || '', envelope);
       data._loginOk = true;
-    } else {
-      console.log("[QishuiLogin] checkQrConnect 未判定成功，完整 envelope:");
     }
-    console.log("[QishuiLogin] checkQrConnect 返回:");
     return data;
   }
 
@@ -580,11 +568,9 @@ export class QishuiLogin {
 
   /** 持久化会话 cookie */
   private async persistSessionCookies(sessionCookie: string, extra?: any): Promise<void> {
-    console.log("[QishuiLogin] persistSessionCookies 收到 session_cookie 长度:");
     const current = parseCookieString(this.cookies.get('qishui')?.cookies || '');
     // 合并 API 返回的 session_cookie
     const newCookies = parseCookieString(sessionCookie);
-    console.log("[QishuiLogin] session_cookie 包含字段:");
     Object.assign(current, newCookies);
 
     // 兜底：扫描 envelope 深层字段中的 "name=value; ..." 形状字符串（凭证可能在 data 的其它字段）
@@ -609,7 +595,6 @@ export class QishuiLogin {
       };
       walk(extra);
       if (scan.size) {
-        console.log("[QishuiLogin] envelope 深层扫描到凭证字段:");
         for (const kv of scan) {
           const eq = kv.indexOf('=');
           current[kv.slice(0, eq)] = kv.slice(eq + 1);
@@ -618,35 +603,18 @@ export class QishuiLogin {
     }
 
     // 方案A核心：合并通过 onHeadersReceived 手动拦截到的 Set-Cookie 凭证（最关键）
-    const capturedEntries = Object.entries(this.capturedCookies);
-    if (capturedEntries.length) {
-      console.log("[QishuiLogin] 合并 capturedCookies:");
-      for (const [k, v] of capturedEntries) {
-        if (v) current[k] = v;
-      }
-    } else {
-      console.log("[QishuiLogin] capturedCookies 为空，未拦截到 Set-Cookie");
+    for (const [k, v] of Object.entries(this.capturedCookies)) {
+      if (v) current[k] = v;
     }
 
     // 从 authSession 补充收集（capturedCookies 优先，session 起补充作用）
     if (this.authSession) {
-      const sessionCookies = await this.authSession.cookies.get({});
-      console.log("[QishuiLogin] authSession cookies 总数:");
-      console.log("[QishuiLogin] authSession cookie 字段:");
-      for (const cookie of sessionCookies) {
-        if (this.isSessionCookieName(cookie.name)) {
-          if (!current[cookie.name]) {
-            current[cookie.name] = cookie.value;
-            console.log("[QishuiLogin] 收集 authSession cookie:");
-          }
-        } else {
-          console.log("[QishuiLogin] 跳过非凭证 cookie:");
-        }
+      for (const cookie of await this.authSession.cookies.get({})) {
+        if (this.isSessionCookieName(cookie.name) && !current[cookie.name]) current[cookie.name] = cookie.value;
       }
     }
 
     const cookieStr = buildCookieString(current);
-    console.log("[QishuiLogin] 最终 cookie 长度:");
     this.cookies.set('qishui', cookieStr, this.msToken, '汽水音乐');
     // 清空拦截缓存，避免下次登录混入旧凭证
     this.capturedCookies = {};
@@ -655,12 +623,8 @@ export class QishuiLogin {
   /** 获取账号信息 */
   async getAccount(): Promise<AccountInfo | null> {
     const rec = this.cookies.get('qishui');
-    if (!rec?.cookies) {
-      console.log("[QishuiLogin] getAccount: 无 cookie 记录");
-      return null;
-    }
+    if (!rec?.cookies) return null;
     const cookie = rec.cookies;
-    console.log("[QishuiLogin] getAccount: cookie 长度:");
 
     // 提取用户信息（汽水/抖音系凭证常见 uid_v2 / sessionid / sid_guard / uid_tt）
     const sidGuard = this.extractCookieValue(cookie, 'sid_guard');
@@ -671,9 +635,8 @@ export class QishuiLogin {
       (sidGuard.split('|')[0] || '') ||
       this.extractCookieValue(cookie, 'uid_tt') ||
       '';
-    console.log("[QishuiLogin] getAccount: uid_v2=");
     if (!userId) {
-      console.log("[QishuiLogin] getAccount: 未找到登录态字段（uid_v2/sessionid/uid/sid_guard/uid_tt），返回 null");
+      console.warn('[QishuiLogin] 存下的登录信息里没有账号字段，按没登录处理');
       return null;
     }
 
@@ -794,28 +757,27 @@ export class QishuiLogin {
     };
   }
 
-  /** 清理会话 */
+  /** 退出登录：关掉安全页，清空登录分区（登录 Cookie 和设备身份都在里面）。这次启动没登录过，也要清到以前留下的。 */
   async clear(): Promise<void> {
-    if (this.authSession) {
-      await this.authSession.clearStorageData({
-        storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
-      });
-    }
-    this.closeView();
+    this.closeView(); // 先关页面再清，免得它又写回去
     this.browserInfo = null;
     this.msToken = '';
-    this.initialized = false;
     this.identity = null; // 重置设备身份，下次登录生成新的
+    this.capturedCookies = {};
     if (this.assetServer) {
       this.assetServer.close();
       this.assetServer = null;
       this.assetBase = '';
     }
+    await this.electronModules.session.fromPartition(AUTH_PARTITION).clearStorageData({
+      storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
+    });
   }
 
   private closeView(): void {
     if (this.view?.webContents && !this.view.webContents.isDestroyed()) this.view.webContents.close();
     this.view = null;
+    this.initialized = false;
   }
 
   private async ensureIdentity(): Promise<{
@@ -825,50 +787,25 @@ export class QishuiLogin {
     verifyPortraitId: string;
   }> {
     if (this.identity) return this.identity;
-    // 跨重启持久化（persist partition 的 localStorage）：身份必须稳定，否则服务端视为新设备并触发风控
-    try {
-      if (this.view && !this.view.webContents.isDestroyed()) {
-        const stored = await this.view.webContents.executeJavaScript(
-          `localStorage.getItem('nebula_qishui_identity') || ''`,
-          true,
-        );
-        const parsed = JSON.parse(String(stored || '{}'));
-        if (parsed && parsed.deviceId && parsed.installId && parsed.verifyPortraitId) {
-          const restored = parsed as {
-            deviceId: string;
-            installId: string;
-            computerName: string;
-            verifyPortraitId: string;
-          };
-          this.identity = restored;
-          return restored;
-        }
-      }
-    } catch {
-      /* 恢复失败则新建 */
-    }
+    const page = this.view.webContents;
+    // 设备号跨重启不变（存在登录分区的 localStorage 里），不然服务端每次都当成新电脑；verifyPortraitId 是一次登录流程的编号，每次启动换新
+    const saved = await page.executeJavaScript(`localStorage.getItem('${IDENTITY_KEY}')`, true)
+      .then((text: unknown) => JSON.parse(String(text || '{}')))
+      .catch(() => ({}));
     // 逐位生成数字串，避免 crypto.randomInt 的 max-min 超过 2^48-1 上限
     const randomDigits = (length: number): string => {
       let value = String(crypto.randomInt(1, 10));
       while (value.length < length) value += String(crypto.randomInt(0, 10));
       return value;
     };
-    this.identity = {
-      deviceId: randomDigits(16),
-      installId: randomDigits(15),
-      computerName: os.hostname() || 'Windows-PC',
-      verifyPortraitId: crypto.randomUUID() + '.login',
+    const device = {
+      deviceId: String(saved?.deviceId || randomDigits(16)),
+      installId: String(saved?.installId || randomDigits(15)),
+      computerName: String(saved?.computerName || os.hostname() || 'Windows-PC'),
     };
-    try {
-      if (this.view && !this.view.webContents.isDestroyed()) {
-        await this.view.webContents.executeJavaScript(
-          `localStorage.setItem('nebula_qishui_identity', ${JSON.stringify(JSON.stringify(this.identity))}); true`,
-          true,
-        );
-      }
-    } catch {
-      /* 持久化失败不阻塞登录 */
-    }
+    this.identity = { ...device, verifyPortraitId: crypto.randomUUID() + '.login' };
+    // 存不下不挡登录，只是下次启动又是新电脑
+    await page.executeJavaScript(`localStorage.setItem('${IDENTITY_KEY}', ${JSON.stringify(JSON.stringify(device))}); true`, true).catch(() => {});
     return this.identity;
   }
 

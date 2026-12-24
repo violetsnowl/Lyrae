@@ -1,6 +1,5 @@
 ﻿import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode } from 'react';
-import QRCode from 'qrcode';
 import type { DesktopLoginPlatform } from '../lib/playlist/ipcClient';
 import { directPlayableCount, spotifyDirectBlocked, type AccountState } from '../lib/accounts';
 import type { BackgroundSetting } from '../lib/backgrounds';
@@ -30,6 +29,7 @@ import {
   type FeedbackUiSnapshot,
 } from '../lib/feedback';
 import type { DesktopFeedbackDiagnostics } from '../lib/playlist/ipcClient';
+import { qrImage, useLoginRounds, useScanLogin } from '../hooks/accounts/useScanLogin';
 import { detectScript, songPace, toEngineLine, type EngineLine } from '../lib/listen/model';
 import { TYPO, measureUnits, renderUnits, unitFrame, waveOf, wholeLift, type UnitRt } from '../lib/listen/words';
 import './listen/lyric-words.css';
@@ -808,15 +808,19 @@ const scanSteps = (app: string): ReactNode[] => [
   '确认后自动完成登录。',
 ];
 
-/** 扫码区：二维码出来之前只有三步说明和按钮，点了按钮才出现二维码（不再先摆一块空方框）。 */
-function ScanFlow({ app, qr, status, onStart }: { app: string; qr: string | null; status: string; onStart: () => Promise<void> }) {
-  // 码还没回来时再点不算数：每取到一次码就开一轮定时查询，连点会留下几轮停不掉的
+/**
+ * 手机 App 扫码登录（网易云 / 酷狗 / 波点 / 汽水）：二维码出来之前只有三步说明和按钮，点了按钮才出现二维码（不再先摆一块空方框）。
+ * 汽水的二次验证页会在主窗口里弹出。
+ */
+function ScanLogin({ platform, app, everyMs, onSuccess }: { platform: string; app: string; everyMs?: number; onSuccess: () => void }) {
+  const { qr, status, start } = useScanLogin(platform, app, onSuccess, everyMs);
+  // 码还没回来时再点不算数，别让服务器连发几张码
   const busyRef = useRef(false);
-  const start = async () => {
+  const click = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
     try {
-      await onStart();
+      await start();
     } finally {
       busyRef.current = false;
     }
@@ -825,82 +829,11 @@ function ScanFlow({ app, qr, status, onStart }: { app: string; qr: string | null
     <div className="rp-flow">
       {qr ? <img className="rp-qr" src={qr} alt={`${app}登录二维码`} /> : <LoginSteps steps={scanSteps(app)} />}
       {status && <div className="rp-flow-status">{status}</div>}
-      <button type="button" className={`btn ${qr ? 'sec' : 'primary'} full`} onClick={() => void start()}>
+      <button type="button" className={`btn ${qr ? 'sec' : 'primary'} full`} onClick={() => void click()}>
         {qr ? '刷新二维码' : '显示二维码'}
       </button>
     </div>
   );
-}
-
-/** 网易云：官方库二维码登录（主项目既有实现）。 */
-function NeteaseLogin({ onSuccess }: { onSuccess: () => void }) {
-  const [qr, setQr] = useState<string | null>(null);
-  const [status, setStatus] = useState('');
-  const unikeyRef = useRef<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const failRef = useRef(0);
-
-  const stopPoll = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
-
-  const start = useCallback(async () => {
-    if (!window.nebulaAPI) return;
-    stopPoll();
-    setQr(null);
-    setStatus('正在生成二维码…');
-    const res = await window.nebulaAPI.loginQrFor('netease');
-    if (!res.ok) {
-      setStatus(`获取二维码失败：${res.error}`);
-      return;
-    }
-    unikeyRef.current = res.data.unikey;
-    if (res.data.imageDataUrl) {
-      setQr(res.data.imageDataUrl);
-    } else {
-      try {
-        setQr(await QRCode.toDataURL(res.data.payload, { width: 296, margin: 1 }));
-      } catch {
-        setStatus('二维码生成失败，请刷新重试');
-        return;
-      }
-    }
-    setStatus('打开网易云音乐 App，用「扫一扫」扫描上面的二维码');
-    failRef.current = 0;
-    pollRef.current = window.setInterval(async () => {
-      if (!unikeyRef.current) return;
-      try {
-        const r = await window.nebulaAPI!.loginPollFor('netease', unikeyRef.current);
-        if (!r.ok) {
-          failRef.current++;
-          if (failRef.current >= 3) {
-            setStatus(`轮询失败：${r.error}，请刷新二维码`);
-            stopPoll();
-          } else {
-            setStatus(`连接波动，自动重试（${failRef.current}/3）`);
-          }
-          return;
-        }
-        failRef.current = 0;
-        if (r.data.ok) {
-          stopPoll();
-          setStatus(r.data.message);
-          onSuccess();
-        } else {
-          setStatus(r.data.message);
-        }
-      } catch {
-        /* ignore */
-      }
-    }, 3000);
-  }, [onSuccess, stopPoll]);
-
-  useEffect(() => stopPoll, [stopPoll]);
-
-  return <ScanFlow app="网易云音乐" qr={qr} status={status} onStart={start} />;
 }
 
 /** QQ 音乐：官方登录页 + 粘贴 Cookie（主项目既有实现）。 */
@@ -1024,177 +957,22 @@ function SpotifyLogin({ onSuccess }: { onSuccess: () => void }) {
   );
 }
 
-/** 酷狗音乐：手机端扫码登录（用酷狗音乐 App 扫码）。 */
-function KugouLogin({ onSuccess }: { onSuccess: () => void }) {
-  const [qr, setQr] = useState<string | null>(null);
-  const [status, setStatus] = useState('');
-  const unikeyRef = useRef<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const failRef = useRef(0);
-
-  const stopPoll = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
-
-  const start = useCallback(async () => {
-    if (!window.nebulaAPI) return;
-    stopPoll();
-    setQr(null);
-    setStatus('正在生成二维码…');
-    const res = await window.nebulaAPI.loginQrFor('kugou');
-    if (!res.ok) {
-      setStatus(`获取二维码失败：${res.error}`);
-      return;
-    }
-    unikeyRef.current = res.data.unikey;
-    if (res.data.imageDataUrl) {
-      setQr(res.data.imageDataUrl);
-    } else {
-      try {
-        setQr(await QRCode.toDataURL(res.data.payload, { width: 296, margin: 1 }));
-      } catch {
-        setStatus('二维码生成失败，请刷新重试');
-        return;
-      }
-    }
-    setStatus('打开酷狗音乐 App，用「扫一扫」扫描上面的二维码');
-    failRef.current = 0;
-    pollRef.current = window.setInterval(async () => {
-      if (!unikeyRef.current) return;
-      try {
-        const r = await window.nebulaAPI!.loginPollFor('kugou', unikeyRef.current);
-        if (!r.ok) {
-          failRef.current++;
-          if (failRef.current >= 3) {
-            setStatus(`轮询失败：${r.error}，请刷新二维码`);
-            stopPoll();
-          } else {
-            setStatus(`连接波动，自动重试（${failRef.current}/3）`);
-          }
-          return;
-        }
-        failRef.current = 0;
-        if (r.data.ok) {
-          stopPoll();
-          setStatus(r.data.message);
-          onSuccess();
-        } else {
-          setStatus(r.data.message);
-        }
-      } catch {
-        /* ignore */
-      }
-    }, 3000);
-  }, [onSuccess, stopPoll]);
-
-  useEffect(() => stopPoll, [stopPoll]);
-
-  return (
-    <ScanFlow app="酷狗音乐" qr={qr} status={status} onStart={start} />
-  );
-}
-
-/** 波点音乐：手机端扫码登录（用波点音乐 App 扫码）。 */
-function BodianLogin({ onSuccess }: { onSuccess: () => void }) {
-  const [qr, setQr] = useState<string | null>(null);
-  const [status, setStatus] = useState('');
-  const unikeyRef = useRef<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const failRef = useRef(0);
-
-  const stopPoll = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
-
-  const start = useCallback(async () => {
-    if (!window.nebulaAPI) return;
-    stopPoll();
-    setQr(null);
-    setStatus('正在生成二维码…');
-    const res = await window.nebulaAPI.loginQrFor('bodian');
-    if (!res.ok) {
-      setStatus(`获取二维码失败：${res.error}`);
-      return;
-    }
-    unikeyRef.current = res.data.unikey;
-    if (res.data.imageDataUrl) {
-      setQr(res.data.imageDataUrl);
-    } else {
-      try {
-        setQr(await QRCode.toDataURL(res.data.payload, { width: 296, margin: 1 }));
-      } catch {
-        setStatus('二维码生成失败，请刷新重试');
-        return;
-      }
-    }
-    setStatus('打开波点音乐 App，用「扫一扫」扫描上面的二维码');
-    failRef.current = 0;
-    pollRef.current = window.setInterval(async () => {
-      if (!unikeyRef.current) return;
-      try {
-        const r = await window.nebulaAPI!.loginPollFor('bodian', unikeyRef.current);
-        if (!r.ok) {
-          failRef.current++;
-          if (failRef.current >= 3) {
-            setStatus(`轮询失败：${r.error}，请刷新二维码`);
-            stopPoll();
-          } else {
-            setStatus(`连接波动，自动重试（${failRef.current}/3）`);
-          }
-          return;
-        }
-        failRef.current = 0;
-        if (r.data.ok) {
-          stopPoll();
-          setStatus(r.data.message);
-          onSuccess();
-        } else {
-          setStatus(r.data.message);
-        }
-      } catch {
-        /* ignore */
-      }
-    }, 3000);
-  }, [onSuccess, stopPoll]);
-
-  useEffect(() => stopPoll, [stopPoll]);
-
-  return (
-    <ScanFlow app="波点音乐" qr={qr} status={status} onStart={start} />
-  );
-}
-
 /** YouTube Music：设备码登录。在默认浏览器打开 google.com/device 输入代码（Google 不允许在内嵌窗口里登录）。 */
 function YtmusicLogin({ onSuccess }: { onSuccess: () => void }) {
   const [code, setCode] = useState<{ userCode: string; verificationUrl: string } | null>(null);
   const [status, setStatus] = useState('');
   const [busy, setBusy] = useState(false);
-  const unikeyRef = useRef<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const failRef = useRef(0);
-  const polling = useRef(false);
-
-  const stopPoll = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
+  const { begin, stop } = useLoginRounds();
 
   const start = useCallback(async () => {
-    if (!window.nebulaAPI || busy) return;
-    stopPoll();
-    unikeyRef.current = null;
+    const api = window.nebulaAPI;
+    if (!api || busy) return;
+    const round = begin();
     setCode(null);
     setBusy(true);
     setStatus('正在获取登录代码…');
-    const res = await window.nebulaAPI.loginQrFor('ytmusic');
+    const res = await api.loginQrFor('ytmusic');
+    if (!round.alive()) return;
     setBusy(false);
     if (!res.ok) {
       setStatus(`获取登录代码失败：${res.error}`);
@@ -1205,42 +983,24 @@ function YtmusicLogin({ onSuccess }: { onSuccess: () => void }) {
       setStatus('获取登录代码失败，请重试');
       return;
     }
-    unikeyRef.current = unikey;
     setCode({ userCode, verificationUrl: verificationUrl || res.data.payload });
     setStatus('等待你在浏览器里完成授权…');
-    failRef.current = 0;
-    const seconds = Math.max(5, res.data.interval ?? 5);
-    pollRef.current = window.setInterval(async () => {
-      if (!unikeyRef.current || polling.current) return;
-      polling.current = true;
-      try {
-        const r = await window.nebulaAPI!.loginPollFor('ytmusic', unikeyRef.current);
-        if (!r.ok) {
-          failRef.current++;
-          if (failRef.current >= 3) {
-            setStatus(`轮询失败：${r.error}，请重新获取代码`);
-            stopPoll();
-          } else {
-            setStatus(`连接波动，自动重试（${failRef.current}/3）`);
-          }
-          return;
-        }
-        failRef.current = 0;
-        setStatus(r.data.message);
-        if (r.data.ok) {
-          stopPoll();
-          onSuccess();
-        } else if (r.data.final) {
-          stopPoll();
-          unikeyRef.current = null;
-        }
-      } catch {
-        /* ignore */
-      } finally {
-        polling.current = false;
+    let fails = 0;
+    round.poll(Math.max(5, res.data.interval ?? 5) * 1000, async () => {
+      const r = await api.loginPollFor('ytmusic', unikey);
+      if (r.ok && r.data.ok) onSuccess();
+      if (!round.alive()) return;
+      if (!r.ok) {
+        fails++;
+        if (fails < 3) return setStatus(`连接波动，自动重试（${fails}/3）`);
+        setStatus(`轮询失败：${r.error}，请重新获取代码`);
+        return stop();
       }
-    }, seconds * 1000);
-  }, [busy, onSuccess, stopPoll]);
+      fails = 0;
+      setStatus(r.data.message);
+      if (r.data.ok || r.data.final) stop();
+    });
+  }, [busy, onSuccess, begin, stop]);
 
   /** 刚复制的是哪一项（代码 / 链接），1.6 秒后恢复提示文字。 */
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
@@ -1267,8 +1027,6 @@ function YtmusicLogin({ onSuccess }: { onSuccess: () => void }) {
     await window.nebulaAPI.openExternal(code.verificationUrl);
     setStatus(ok ? '代码已复制，到浏览器里粘贴就行' : '已在浏览器打开，请照着上面的代码输入');
   }, [code, copy]);
-
-  useEffect(() => stopPoll, [stopPoll]);
 
   const linkText = code ? code.verificationUrl.replace(/^https:\/\//, '') : 'google.com/device';
 
@@ -1335,85 +1093,6 @@ function YtmusicLogin({ onSuccess }: { onSuccess: () => void }) {
         </>
       )}
     </div>
-  );
-}
-
-/** 汽水音乐：手机端扫码登录（用汽水音乐 App 扫码）。二次验证的验证页会在主窗口里弹出。 */
-function QishuiLogin({ onSuccess }: { onSuccess: () => void }) {
-  const [qr, setQr] = useState<string | null>(null);
-  const [status, setStatus] = useState('');
-  const unikeyRef = useRef<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const failRef = useRef(0);
-  const inflightRef = useRef(false);
-
-  const stopPoll = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
-
-  const start = useCallback(async () => {
-    if (!window.nebulaAPI) return;
-    stopPoll();
-    setQr(null);
-    setStatus('正在生成二维码…');
-    const res = await window.nebulaAPI.loginQrFor('qishui');
-    if (!res.ok) {
-      setStatus(`获取二维码失败：${res.error}`);
-      return;
-    }
-    unikeyRef.current = res.data.unikey;
-    if (res.data.imageDataUrl) {
-      setQr(res.data.imageDataUrl);
-    } else {
-      try {
-        setQr(await QRCode.toDataURL(res.data.payload, { width: 296, margin: 1 }));
-      } catch {
-        setStatus('二维码生成失败，请刷新重试');
-        return;
-      }
-    }
-    setStatus('打开汽水音乐 App，用「扫一扫」扫描上面的二维码');
-    failRef.current = 0;
-    inflightRef.current = false;
-    pollRef.current = window.setInterval(async () => {
-      // 二次验证要等用户在验证页里操作，上一次查询还没回来就不再发下一次
-      if (!unikeyRef.current || inflightRef.current) return;
-      inflightRef.current = true;
-      try {
-        const r = await window.nebulaAPI!.loginPollFor('qishui', unikeyRef.current);
-        if (!r.ok) {
-          failRef.current++;
-          if (failRef.current >= 3) {
-            setStatus(`轮询失败：${r.error}，请刷新二维码`);
-            stopPoll();
-          } else {
-            setStatus(`连接波动，自动重试（${failRef.current}/3）`);
-          }
-          return;
-        }
-        failRef.current = 0;
-        if (r.data.ok) {
-          stopPoll();
-          setStatus(r.data.message);
-          onSuccess();
-        } else {
-          setStatus(r.data.message);
-        }
-      } catch {
-        /* ignore */
-      } finally {
-        inflightRef.current = false;
-      }
-    }, 2000);
-  }, [onSuccess, stopPoll]);
-
-  useEffect(() => stopPoll, [stopPoll]);
-
-  return (
-    <ScanFlow app="汽水音乐" qr={qr} status={status} onStart={start} />
   );
 }
 
@@ -1517,12 +1196,12 @@ function PlatformLogin({
       </div>
     );
   }
-  if (platform === 'netease') return <NeteaseLogin onSuccess={() => onRefresh('netease')} />;
+  if (platform === 'netease') return <ScanLogin platform="netease" app="网易云音乐" onSuccess={() => onRefresh('netease')} />;
   if (platform === 'qq') return <QqLogin lapsed={lapsed} onSuccess={() => onRefresh('qq')} />;
-  if (platform === 'kugou') return <KugouLogin onSuccess={() => onRefresh('kugou')} />;
-  if (platform === 'qishui') return <QishuiLogin onSuccess={() => onRefresh('qishui')} />;
+  if (platform === 'kugou') return <ScanLogin platform="kugou" app="酷狗音乐" onSuccess={() => onRefresh('kugou')} />;
+  if (platform === 'qishui') return <ScanLogin platform="qishui" app="汽水音乐" everyMs={2000} onSuccess={() => onRefresh('qishui')} />;
   if (platform === 'kuwo') return <KuwoLogin onSuccess={() => onRefresh('kuwo')} />;
-  if (platform === 'bodian') return <BodianLogin onSuccess={() => onRefresh('bodian')} />;
+  if (platform === 'bodian') return <ScanLogin platform="bodian" app="波点音乐" onSuccess={() => onRefresh('bodian')} />;
   if (platform === 'spotify') return <SpotifyLogin onSuccess={() => onRefresh('spotify')} />;
   if (platform === 'ytmusic') return <YtmusicLogin onSuccess={() => onRefresh('ytmusic')} />;
   if (platform === 'applemusic') return <AppleMusicLogin onSuccess={() => onRefresh('applemusic')} />;
@@ -1545,15 +1224,7 @@ function QishuiCarAuth() {
   const [nick, setNick] = useState('');
   const [qr, setQr] = useState<string | null>(null);
   const [status, setStatus] = useState('');
-  const unikeyRef = useRef<string | null>(null);
-  const pollRef = useRef<number | null>(null);
-  const inflightRef = useRef(false);
-  const stopPoll = useCallback(() => {
-    if (pollRef.current !== null) {
-      window.clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
-  }, []);
+  const { begin, stop } = useLoginRounds();
   const load = useCallback(async () => {
     const r = await api?.qishuiCarLoginStatus?.();
     if (r?.ok) {
@@ -1563,49 +1234,30 @@ function QishuiCarAuth() {
   }, [api]);
   useEffect(() => {
     void load();
-    return stopPoll;
-  }, [load, stopPoll]);
+  }, [load]);
   const start = useCallback(async () => {
     if (!api?.qishuiCarLoginQr) return;
-    stopPoll();
+    const round = begin();
     setQr(null);
     setStatus('正在生成二维码…');
     const res = await api.qishuiCarLoginQr();
-    if (!res.ok) {
-      setStatus(`获取二维码失败：${res.error}`);
-      return;
-    }
-    unikeyRef.current = res.data.unikey;
-    if (res.data.imageDataUrl) setQr(res.data.imageDataUrl);
-    else {
-      try {
-        setQr(await QRCode.toDataURL(res.data.payload, { width: 296, margin: 1 }));
-      } catch {
-        setStatus('二维码生成失败，请刷新重试');
-        return;
-      }
-    }
+    if (!round.alive()) return;
+    if (!res.ok) return setStatus(`获取二维码失败：${res.error}`);
+    const image = await qrImage(res.data);
+    if (!round.alive()) return;
+    if (!image) return setStatus('二维码生成失败，请刷新重试');
+    setQr(image);
     setStatus('打开抖音 App，用「扫一扫」扫描上面的二维码');
-    inflightRef.current = false;
-    pollRef.current = window.setInterval(async () => {
-      if (!unikeyRef.current || inflightRef.current) return;
-      inflightRef.current = true;
-      try {
-        const r = await api.qishuiCarLoginPoll!(unikeyRef.current);
-        if (!r.ok) return;
-        setStatus(r.data.message);
-        if (r.data.ok) {
-          stopPoll();
-          setQr(null);
-          void load();
-        } else if (r.data.final) stopPoll();
-      } catch {
-        /* ignore */
-      } finally {
-        inflightRef.current = false;
-      }
-    }, 2000);
-  }, [api, load, stopPoll]);
+    round.poll(2000, async () => {
+      const r = await api.qishuiCarLoginPoll!(res.data.unikey);
+      if (!round.alive() || !r.ok) return;
+      setStatus(r.data.message);
+      if (!r.data.ok && !r.data.final) return;
+      stop();
+      setQr(null);
+      if (r.data.ok) void load();
+    });
+  }, [api, load, begin, stop]);
   if (!api?.qishuiCarLoginStatus || state === null) return null;
   // 和上面的登录分开成独立一块（#221）：细线分隔 + 小标题「整曲播放 · 可选」，说明左对齐占满宽度
   if (state === 'authorized')

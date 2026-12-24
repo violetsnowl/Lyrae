@@ -75,7 +75,7 @@ export class BodianLogin {
     return { unikey: code, payload, imageDataUrl };
   }
 
-  async pollLogin(unikey: string): Promise<{ ok: boolean; message: string; nickname?: string }> {
+  async pollLogin(unikey: string): Promise<{ ok: boolean; message: string; final?: boolean; nickname?: string }> {
     let status: Awaited<ReturnType<BodianApi['call']>>;
     try {
       status = await this.api.call('/api/ucenter/login/qrCodeStatus', { session: null, signed: true, params: { qrCode: unikey } });
@@ -85,7 +85,7 @@ export class BodianLogin {
     if (status.code !== 200) return { ok: false, message: `二维码状态异常（错误码 ${status.code}），请刷新二维码` };
     const state = Number(status.data?.status);
     if (state === QR_EXPIRED) {
-      return { ok: false, message: '二维码已过期，请刷新' };
+      return { ok: false, final: true, message: '二维码已过期，请重新生成' };
     }
     if (state === QR_WAITING) return { ok: false, message: '等待扫码…' };
     if (state !== QR_CONFIRMED) return { ok: false, message: '已扫码，请在手机上确认' };

@@ -10,6 +10,8 @@ const require_ = createRequire(__filename);
 export interface QrStatus {
   ok: boolean;
   message: string;
+  /** 不用再查了（二维码作废）。 */
+  final?: boolean;
   nickname?: string;
 }
 
@@ -58,7 +60,7 @@ export class NeteaseLogin {
         const code = res?.body?.code;
         switch (code) {
           case 800:
-            return { ok: false, message: '二维码已过期，请重新生成' };
+            return { ok: false, final: true, message: '二维码已过期，请重新生成' };
           case 801:
             return { ok: false, message: '等待扫码…' };
           case 802:

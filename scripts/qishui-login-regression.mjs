@@ -2,6 +2,7 @@
 // 验证页经内嵌弹窗显示、弹窗被关就取消验证；字节跳动的签名脚本不在仓库里，登录时现取。全部离线。
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import net from 'node:net';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { mock } from 'node:test';
@@ -56,14 +57,15 @@ function engineFixture(official, { onSeed, onHost, isReady = (times) => times ==
     fetch: async (url, init) => { asked.push({ url, init }); return official(url); },
     webRequest: { onBeforeRequest: (filter, gate) => gates.push({ urls: filter.urls, gate }), onHeadersReceived() {}, onErrorOccurred() {} },
     setPermissionRequestHandler: (handler) => { seen.permission = handler; },
-    clearStorageData: async () => {},
+    clearStorageData: async () => { seen.clearedAfter = views.map((v) => v.closed); },
   };
   class View {
-    closed = false; checks = 0; stops = 0; loading = Promise.resolve();
+    closed = false; crashed = false; checks = 0; stops = 0; loading = Promise.resolve();
     alive() { if (this.closed) throw new Error('页面已经关了'); }
     webContents = {
       setUserAgent() {},
       isDestroyed: () => this.closed,
+      isCrashed: () => this.crashed,
       close: () => { this.closed = true; },
       once: (event, fn) => { assert.equal(event, 'dom-ready'); this.domReady = fn; },
       loadURL: (url) => {
@@ -155,6 +157,66 @@ await test('连点「显示二维码」只建一个引擎；加载到一半失�
   await login.clear();
 });
 
+await test('安全页的进程崩了：再点「显示二维码」会重新打开一页，不会一直报错到重启', async () => {
+  const { login, views } = engineFixture(() => new Response(GLUE));
+  await login.initSignEngine();
+  views[0].crashed = true;
+  await login.initSignEngine();
+  assert.deepEqual(views.map((v) => v.closed), [true, false]);
+  await login.clear();
+});
+
+await test('退出登录：先关页面再清分区；这次启动没登录过，也清得到以前留下的', async () => {
+  const fresh = engineFixture(() => new Response(GLUE));
+  await fresh.login.clear();
+  assert.deepEqual(fresh.seen.clearedAfter, []);
+  const used = engineFixture(() => new Response(GLUE));
+  await used.login.initSignEngine();
+  used.login.capturedCookies = { sessionid: '旧的' };
+  await used.login.clear();
+  assert.deepEqual([used.seen.clearedAfter, used.login.capturedCookies, used.login.initialized], [[true], {}, false]);
+});
+
+await test('安全页的地址每次启动都一样（设备身份按地址存）；端口被别的程序占着就临时换一个，照样能登录', async () => {
+  const portOf = async () => {
+    let port;
+    const { login } = engineFixture(() => new Response(GLUE), { onHost: (url) => { port = Number(new URL(url).port); } });
+    await login.initSignEngine();
+    await login.clear();
+    return port;
+  };
+  const FIXED = 47386;
+  const other = net.createServer();
+  // 占不到 = 这台电脑上正开着的 Lyrae 占着它：只验得了「换一个」
+  const mine = await new Promise((r) => { other.once('error', () => r(false)); other.listen(FIXED, '127.0.0.1', () => r(true)); });
+  const spare = await portOf();
+  assert.ok(spare > 0 && spare !== FIXED);
+  if (!mine) return;
+  await new Promise((r) => other.close(r));
+  assert.deepEqual([await portOf(), await portOf()], [FIXED, FIXED]);
+});
+
+await test('设备号重启后不变，验证编号每次启动换新；存过旧格式的沿用原来的设备号', async () => {
+  const saved = new Map();
+  const localStorage = { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) };
+  const boot = async () => {
+    const login = new api.QishuiLogin({ get: () => null, set() {} }, { WebContentsView: class {}, session: {}, present: () => null });
+    login.view = { webContents: { executeJavaScript: async (js) => new Function('localStorage', 'js', 'return eval(js)')(localStorage, js) } };
+    return login.ensureIdentity();
+  };
+  const a = await boot(), b = await boot();
+  assert.match(a.deviceId, /^[1-9]\d{15}$/);
+  assert.match(a.installId, /^[1-9]\d{14}$/);
+  assert.deepEqual([b.deviceId, b.installId, b.computerName], [a.deviceId, a.installId, a.computerName]);
+  assert.notEqual(b.verifyPortraitId, a.verifyPortraitId);
+  const [key] = saved.keys();
+  saved.set(key, JSON.stringify({ deviceId: '7000000000000001', installId: '700000000000002', computerName: '旧电脑', verifyPortraitId: '上次的.login' }));
+  const c = await boot();
+  assert.deepEqual([c.deviceId, c.installId, c.computerName], ['7000000000000001', '700000000000002', '旧电脑']);
+  assert.notEqual(c.verifyPortraitId, '上次的.login', '沿用上次的编号会被当成「已存在验证」');
+  assert.ok(!saved.get(key).includes('login'), '验证编号不落盘');
+});
+
 /** 用假时钟建引擎：reached 在卡住的那一页开始加载时 resolve；at(毫秒) 把时钟拨到那一刻，返回当时的结果（还没结果就是 undefined）。 */
 async function onFakeClock(options, fn) {
   let reached;
@@ -206,8 +268,8 @@ await test('适配器是扫码登录（kind qr）：createQr 返回二维码令�
   assert.deepEqual(await adapter.createQr(), { unikey: 'tok', payload: 'https://example.invalid/scan?token=tok' });
 });
 
-await test('轮询结果映射：成功 / 已扫码 / 等待扫码；出错不抛异常，只回一句话', async () => {
-  const replies = [{ _loginOk: true }, { status: 'scanned' }, { status: 'new' }, new Error('网络断了')];
+await test('轮询结果映射：成功 / 已扫码 / 等待扫码 / 过期（界面据 final 停止查询）；出错不抛异常，只回一句话', async () => {
+  const replies = [{ _loginOk: true }, { status: 'scanned' }, { status: 'new' }, { status: 'expired', error_code: 0 }, new Error('网络断了')];
   const adapter = api.createQishuiLoginAdapter({
     getQrCode: async () => ({ qrcode: '', token: 't', scanUrl: '' }),
     checkQrConnect: async () => { const r = replies.shift(); if (r instanceof Error) throw r; return r; },
@@ -215,7 +277,8 @@ await test('轮询结果映射：成功 / 已扫码 / 等待扫码；出错不�
   });
   assert.deepEqual(await adapter.pollLogin('t'), { ok: true, message: '汽水音乐登录成功' });
   assert.deepEqual(await adapter.pollLogin('t'), { ok: false, message: '已扫码，请在手机上确认' });
-  assert.equal((await adapter.pollLogin('t')).ok, false);
+  assert.deepEqual(await adapter.pollLogin('t'), { ok: false, message: '用汽水音乐 App 扫码登录' });
+  assert.deepEqual(await adapter.pollLogin('t'), { ok: false, final: true, message: '二维码已过期，请重新生成' });
   const failed = await adapter.pollLogin('t');
   assert.equal(failed.ok, false);
   assert.match(failed.message, /网络断了/);

@@ -746,40 +746,15 @@ function setupMenuAndShortcuts() {
 }
 
 /**
- * 全局请求拦截：
- * 1) onBeforeSendHeaders —— 对音乐平台域名注入 Referer/Origin/UA，解决 <audio> 防盗链 403；
- * 2) onHeadersReceived —— 放开跨域响应头，防止音频被 CORS 拦截。
+ * 默认会话的请求拦截：
+ * 1) onBeforeSendHeaders —— 给酷我的请求补来源头。同一个会话这种监听只留最后注册的那个，要再加平台得写进同一个里；
+ *    网易云、QQ、酷狗的封面不带来源头也取得到，歌曲都走本地 AudioProxy，由它带来源头；
+ * 2) onHeadersReceived —— 放开跨域响应头，封面取色和穿行的封面贴图要读得到像素。
  */
 function setupRequestInterception() {
   const ses = session.defaultSession;
-  const inject = (urls, headers) => {
-    ses.webRequest.onBeforeSendHeaders({ urls }, (details, callback) => {
-      details.requestHeaders = { ...details.requestHeaders, ...headers };
-      callback({ requestHeaders: details.requestHeaders });
-    });
-  };
-
-  inject(['*://*.music.163.com/*', '*://music.163.com/*', '*://*.music.126.net/*'], {
-    Referer: 'https://music.163.com/',
-    Origin: 'https://music.163.com',
-    'User-Agent': UA,
-  });
-
-  inject(['*://*.qq.com/*', '*://y.qq.com/*', '*://*.gtimg.cn/*', '*://*.qpic.cn/*'], {
-    Referer: 'https://y.qq.com/',
-    Origin: 'https://y.qq.com',
-    'User-Agent': UA,
-  });
-
-  inject(['*://*.kugou.com/*', '*://*.kugou.com.cn/*', '*://*.kugou.net/*'], {
-    Referer: 'https://www.kugou.com/',
-    Origin: 'https://www.kugou.com',
-    'User-Agent': UA,
-  });
-
-  inject(['*://*.kuwo.cn/*', '*://kuwo.cn/*'], {
-    Referer: 'https://www.kuwo.cn/',
-    'User-Agent': UA,
+  ses.webRequest.onBeforeSendHeaders({ urls: ['*://*.kuwo.cn/*', '*://kuwo.cn/*'] }, (details, callback) => {
+    callback({ requestHeaders: { ...details.requestHeaders, Referer: 'https://www.kuwo.cn/', 'User-Agent': UA } });
   });
 
   ses.webRequest.onHeadersReceived(
@@ -1106,7 +1081,7 @@ app.whenReady().then(async () => {
     qishuiCar: createQishuiCarLogin(adapters.qishui.car),
     wallpaperLibrary,
     mergedStore,
-    // 退出登录时同步清空 QQ / 酷我官方登录窗口独立分区的 Cookie，
+    // 退出登录时同步清空各家登录页独立分区的 Cookie（QQ / 酷我的官方登录页、汽水的安全页），
     // 确保 CookieStore 与浏览器会话一并干净退出。
     onCookieClear: async (platform, previous) => {
       // Spotify：退出时立刻关闭 librespot 会话并作废所有已签发的本地解密流地址
@@ -1122,8 +1097,9 @@ app.whenReady().then(async () => {
         return;
       }
       const partitions = { qq: 'persist:qq-music-login', kuwo: 'persist:kuwo-login' };
-      if (!partitions[platform]) return;
       try {
+        if (platform === 'qishui') await qishuiLogin.clear();
+        if (!partitions[platform]) return;
         await session.fromPartition(partitions[platform]).clearStorageData({
           storages: ['cookies', 'localstorage'],
         });

@@ -104,7 +104,7 @@ export class KugouLogin {
     return { unikey: key, payload, imageDataUrl };
   }
 
-  async pollLogin(unikey: string): Promise<{ ok: boolean; message: string; nickname?: string }> {
+  async pollLogin(unikey: string): Promise<{ ok: boolean; message: string; final?: boolean; nickname?: string }> {
     const dev = this.sessions.get(unikey) ?? { mid: newMid(), dfid: '-' };
     let resp: unknown;
     try {
@@ -117,7 +117,7 @@ export class KugouLogin {
     switch (st.state) {
       case 'expired':
         this.sessions.delete(unikey);
-        return { ok: false, message: '二维码已过期，请重新生成' };
+        return { ok: false, final: true, message: '二维码已过期，请重新生成' };
       case 'waiting':
         return { ok: false, message: '等待扫码…' };
       case 'scanned':
