@@ -59,7 +59,8 @@ app.on('ready', () => {
       const relative = path.relative(rendererBuild, fileURLToPath(url));
       if (!relative.startsWith('..') && !path.isAbsolute(relative)) { reply({}); return; }
     }
-    if (request.resourceType === 'image' && /^https?:$/.test(url.protocol)) {
+    // 穿行的封面用 fetch 取（lib/coverBitmap.ts），类型是 xhr
+    if (['image', 'xhr'].includes(request.resourceType) && /^https?:$/.test(url.protocol)) {
       const size = /(?:[?&]param=|R|\/)(\d+)[xy]\d+/i.exec(url.href)?.[1] || '800';
       const key = createHash('sha256').update(url.href).digest('hex').slice(0, 16);
       isolation.externalImages++;

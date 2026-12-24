@@ -312,7 +312,9 @@ export function useStage({
     const { cx, cy } = camCenter(frame);
     const n = world.cards.length;
     const mag = world.mag;
-    if (mag && spotlightRef.current?.step(playingIn(world, currentSongIdRef.current), performance.now(), REDUCED_MOTION)) controllerRef.current?.refresh();
+    const stageMode = document.documentElement.dataset.stageMode;
+    const unseen = stageMode === 'travel' && listenBus.k >= 0.98;
+    if (mag && spotlightRef.current?.step(playingIn(world, currentSongIdRef.current), performance.now(), REDUCED_MOTION, unseen)) controllerRef.current?.refresh();
     if (mountedARef.current.length !== n) mountedARef.current = new Float32Array(n);
     const mountedA = mountedARef.current;
     mountedA.fill(0);
@@ -320,7 +322,6 @@ export function useStage({
     const pool = pickPoolRef.current;
     // 聆听「沉降」：整片星云往下沉、后退（缩到 86%、下移 4vh，中心在 50% / 45%），在屏幕坐标上算（见 lens.applyXf）
     // 漫游歌词升级（样张 M）：沉降幅度随段落开合、间奏让位变化（主歌略沉，副歌浮起一半，间奏完全浮起）
-    const stageMode = document.documentElement.dataset.stageMode;
     const noSinkStage = stageMode === 'page' || stageMode === 'travel';
     const shape = !noSinkStage && stageShapeBus.on ? stageShapeBus : null;
     const sinkK = !noSinkStage && listenBus.style === 'sink' ? listenBus.k * (shape ? shape.sinkPos : 1) : 0;

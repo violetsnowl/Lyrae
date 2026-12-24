@@ -2248,10 +2248,11 @@ function WallpaperArt({ url, isImage }: { url: string | null; isImage: boolean }
  * 同一页里、段数相同的分段控件取同一段宽（按最宽的那段），左右边缘对齐（样张 L 第 3 版，用户反馈）。
  * 原来只靠每段至少 56px，新叫法变长后对不齐。每次渲染后量一次（只量当前这一页）。
  */
-function useSegAlign(ref: React.RefObject<HTMLElement>) {
+function useSegAlign(ref: React.RefObject<HTMLElement>, open: boolean) {
   useLayoutEffect(() => {
     const root = ref.current;
-    if (!root) return;
+    // 面板关着就不量：量宽度会逼浏览器当场排版，而这个组件每换一首歌都会重新渲染
+    if (!root || !open) return;
     const byN = new Map<number, HTMLElement[]>();
     root.querySelectorAll<HTMLElement>('.group .seg').forEach((sg) => {
       const n = sg.querySelectorAll(':scope > button').length;
@@ -2323,7 +2324,7 @@ export const AccountDock = memo(function AccountDock({
   const [pickOpen, setPickOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const pageRef = useRef<HTMLDivElement>(null);
-  useSegAlign(pageRef);
+  useSegAlign(pageRef, openRow === 'settings');
   // 背景方案完全由实际生效的 bgSetting 推出（不再单独存状态）：
   // 点「自定义」后取消选图、壁纸库里取消、刷新后恢复，高亮都不会和真实背景脱节。
   // 壁纸库的媒体走 wallpaper:// 协议；自己选的图片 / 视频是 data: 或 blob: URL。

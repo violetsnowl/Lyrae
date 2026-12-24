@@ -130,7 +130,7 @@ view blocks（同层互不依赖，组合只由 App 完成）
 | 内容 | 存在哪 | 谁读写 |
 |---|---|---|
 | 登录（各平台 Cookie / 令牌） | userData `cookies.json`（Apple 在分区 `Partitions\applemusic-login`） | 主进程 CookieStore |
-| 歌单、当前歌、插播歌与接回位置 | localStorage `music-nebula.session` | App.tsx 写，useStage / usePlaylist 读 |
+| 歌单、当前歌、插播歌与接回位置 | localStorage `music-nebula.session`；歌单没变、只换了歌时只写 `music-nebula.session.spot`，读的时候盖在前者之上，整份重写时删掉（#475） | `lib/session.ts`（App.tsx 调用写，useStage / usePlaylist 读） |
 | 音量、静音、播放顺序 | `music-nebula.player` | AudioPlayer（构造时读，`volumechange` / `setMode` 写） |
 | 播放位置（当前这首 + 秒数） | `music-nebula.position` | AudioPlayer（播放中每 2 秒、暂停、`pagehide` 写；`restore` 同一首时读，开头 3 秒内、结尾 5 秒内不恢复） |
 | 音质档位 | `music-nebula.quality` | preferences / desktopPlayback |

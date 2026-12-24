@@ -1,4 +1,5 @@
 import { hslToRgb as hslToRgbUnit, rgbToHsl as rgbToHslUnit } from './coverColors';
+import { pictureOf } from './coverBitmap';
 import { lyricPaletteFrom } from './listen/palette';
 
 /** coverColors 的色相单位是 0–1；本模块统一用角度（0–360）。 */
@@ -169,13 +170,7 @@ export function extractEnvironment(source: CanvasImageSource): EnvPalette | null
 
 /** 从图片 URL 取色（需要 CORS；桌面端主进程已放开音乐平台的 CORS 响应头）。 */
 export function environmentFromUrl(src: string): Promise<EnvPalette | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => resolve(extractEnvironment(img));
-    img.onerror = () => resolve(null);
-    img.src = src;
-  });
+  return pictureOf(src).then(extractEnvironment, () => null);
 }
 
 const css = (c: RGB) => `rgb(${c[0]} ${c[1]} ${c[2]})`;

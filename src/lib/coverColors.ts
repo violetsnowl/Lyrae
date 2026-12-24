@@ -1,3 +1,5 @@
+import { pictureOf } from './coverBitmap';
+
 /** 封面取色 + 歌词三色调色板（primary / secondary / highlight）。 */
 
 export interface CoverSample {
@@ -272,18 +274,8 @@ function sampleFromDrawable(
 
 /** 从封面图片 URL 采样（每 8 像素一次，跳过 alpha<0.5）。 */
 export async function sampleCover(src: string): Promise<CoverSample | null> {
-  const img = await new Promise<HTMLImageElement>((resolve, reject) => {
-    const im = new Image();
-    im.crossOrigin = 'anonymous';
-    im.onload = () => resolve(im);
-    im.onerror = () => reject(new Error('cover load failed'));
-    im.src = src;
-  });
-  return sampleFromDrawable(
-    (ctx, w, h) => ctx.drawImage(img, 0, 0, w, h),
-    img.naturalWidth || 1,
-    img.naturalHeight || 1,
-  );
+  const img = await pictureOf(src);
+  return sampleFromDrawable((ctx, w, h) => ctx.drawImage(img, 0, 0, w, h), img.width || 1, img.height || 1);
 }
 
 /** 从当前背景媒体元素（img / video）采样。 */

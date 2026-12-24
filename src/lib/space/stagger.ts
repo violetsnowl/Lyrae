@@ -561,15 +561,23 @@ const STAR_ROOM = [
   [0, 0.35],
   [0, 0.1],
 ] as const;
+/** 推不开时换一种往侧面滑的幅度接着推（同一档里接着上次的位置） */
+const STAR_SLIPS = [0, 0.5, 1.5, 4, 0] as const;
+/** 腾位置每帧最多算多久（毫秒）：歌多、按颜色排时常要试七八种摆法，一口气算完会在换歌那一刻卡一下 */
+const PLAN_MS = 2;
 /** 主角长大时，多远以内的让位；再往外 WALL 这么宽的一圈不动 */
 const REACH = 1200;
 const WALL = 750;
 const ease = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 
+type Room = { i: number; dx: number; dy: number }[];
+
 interface Spot {
   id: number;
   /** 长到最大时谁挪多少：i < 歌数是歌，再往后是第几个歌手名 */
-  room: { i: number; dx: number; dy: number }[];
+  room: Room;
+  /** 还没算完谁挪多少（分几帧算）；算完之前先不长大 */
+  plan: Generator<void, Room> | null;
   /** 0 = 原来大小，1 = 主角大小 */
   k: number;
   from: number;
@@ -598,8 +606,11 @@ export class Spotlight {
     });
   }
 
-  /** 每帧调用。返回 true = 还在变，请再来一帧。 */
-  step(focus: number, now: number, instant: boolean): boolean {
+  /**
+   * 每帧调用。返回 true = 还在变，请再来一帧。
+   * instant = 不要动画、当帧到位（减少动态效果）；unseen = 舞台正被穿行整个盖着：位置照样分帧算，算完直接到位，不为没人看的动画每帧重画。
+   */
+  step(focus: number, now: number, instant: boolean, unseen = false): boolean {
     const cur = this.spots.find((s) => s.to === 1);
     let dirty = false;
     if (focus !== (cur?.id ?? -1)) {
@@ -609,15 +620,27 @@ export class Spotlight {
         const back = this.spots.find((s) => s.id === focus);
         const k = jump ? 1 : (back?.k ?? 0);
         this.spots = this.spots.filter((s) => s !== back);
-        this.spots.push({ id: focus, room: back?.room ?? this.roomFor(focus), k, from: k, to: 1, t0: now });
+        this.spots.push({ id: focus, room: back?.room ?? [], plan: back ? back.plan : this.roomFor(focus), k, from: k, to: 1, t0: now });
       }
       dirty = true;
     }
     this.started = true;
     let moving = false;
     for (const s of this.spots) {
+      if (s.plan && s.to === 1) {
+        // 直接到位的（刚打开、减少动态效果）没有「慢慢长大」可等，一次算完
+        const until = performance.now() + PLAN_MS;
+        let r = s.plan.next();
+        while (!r.done && (s.k === 1 || performance.now() < until)) r = s.plan.next();
+        if (!r.done) {
+          moving = true;
+          continue;
+        }
+        Object.assign(s, { room: r.value, plan: null, t0: now });
+        dirty = true;
+      }
       if (s.k === s.to) continue;
-      const t = Math.min(1, (now - s.t0) / GROW_MS);
+      const t = unseen ? 1 : Math.min(1, (now - s.t0) / GROW_MS);
       s.k = t >= 1 ? s.to : s.from + (s.to - s.from) * ease(t);
       dirty = true;
       if (t < 1) moving = true;
@@ -627,7 +650,8 @@ export class Spotlight {
     return moving;
   }
 
-  private roomFor(id: number): Spot['room'] {
+  /** 算出它长到最大时谁挪多少。每试一种摆法停一下，由 step 决定这一帧还接不接着算。 */
+  private *roomFor(id: number): Generator<void, Room> {
     const { bx, by, bm, w } = this;
     if (bm[id]! >= FRONT - 0.01) return [];
     const T = w.period;
@@ -666,7 +690,7 @@ export class Spotlight {
     const me = near.findIndex((o) => o.i === id);
     const x0 = b.x.slice();
     const y0 = b.y.slice();
-    const fits = ([room, air]: readonly [number, number]): boolean => {
+    search: for (const [room, air] of STAR_ROOM) {
       near.forEach((o, j) => {
         b.x[j] = x0[j]!;
         b.y[j] = y0[j]!;
@@ -676,9 +700,11 @@ export class Spotlight {
         b.hh[j] = halfH(m, air) + (j === me ? room : 0);
       });
       const solver = new Solver(b, 0);
-      return [0, 0.5, 1.5, 4, 0].some((slip) => solver.run(whole ? T : 0, 200, slip) <= DONE);
-    };
-    STAR_ROOM.some(fits);
+      for (const slip of STAR_SLIPS) {
+        if (solver.run(whole ? T : 0, 200, slip) <= DONE) break search;
+        yield;
+      }
+    }
     return near.map((o, j) => ({ i: o.i, dx: b.x[j]! - o.x, dy: b.y[j]! - o.y })).filter((r) => Math.abs(r.dx) + Math.abs(r.dy) > 0.05);
   }
 

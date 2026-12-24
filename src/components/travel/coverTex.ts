@@ -1,12 +1,13 @@
-import { thumbOf } from '../../lib/space/thumbs';
+import { squareBitmap } from '../../lib/coverBitmap';
+import { thumbUrl } from '../../lib/space/tone';
 import { bigUrl } from './covers';
 
 /**
  * 穿行第二版的封面贴图：一张 256×256 × LAYERS 层的纹理数组，按最近使用分配层。
- * 先用星云已经下好的 72px 缩略图顶上（立刻有图），约 300px 的大图到了再替换。
+ * 先用取色时下过的小图顶上（浏览器缓存里有，立刻有图），约 300px 的大图到了再替换。
  *
  * 不卡帧的做法（2026-11-27 实测：一首歌开头几秒要上几十张封面，同步解码 + 整个数组重算 mipmap 会把帧耗时推到 5ms 以上）：
- *   - 图片先用 createImageBitmap 在后台裁成正方形、缩到 256（异步，不占这一帧）；
+ *   - 图片在后台线程解码、裁成正方形、缩到 256（lib/coverBitmap.ts），不占主线程，也不借显卡画布倒手；
  *   - 每帧最多上传 2 张，上传 ImageBitmap 很快；
  *   - mipmap 只给这一层单独生成（逐级 blitFramebuffer 缩一半），不碰其他层。
  * 圆角、柔化（降饱和与亮度）、内侧亮边都在着色器里做，这里只放原图。
@@ -14,36 +15,27 @@ import { bigUrl } from './covers';
 const SIZE = 256;
 const LEVELS = 9;
 const LAYERS = 128;
-const CONCURRENCY = 6;
+const CONCURRENCY = 12;
 
 interface Entry {
   layer: number;
   used: number;
-  /** 0 = 还没图，1 = 缩略图，2 = 大图 */
+  /** 0 = 还没图，1 = 小图，2 = 大图 */
   q: 0 | 1 | 2;
-  /** 缩略图：0 没做，1 做位图中，2 好了 */
-  th: 0 | 1 | 2;
-  /** 大图：0 没请求，1 下载中，2 好了，3 失败 */
-  big: 0 | 1 | 2 | 3;
+  /** 小图（1）、大图（2）各取到哪一步：0 没请求，1 排队或下载中，2 好了，3 失败 */
+  st: Record<1 | 2, 0 | 1 | 2 | 3>;
 }
 
-interface Upload {
+interface Load {
   url: string;
-  bmp: ImageBitmap;
   q: 1 | 2;
 }
 
-function squareBitmap(src: CanvasImageSource & { width: number; height: number }): Promise<ImageBitmap> {
-  const w = src.width;
-  const h = src.height;
-  const s = Math.min(w, h);
-  return createImageBitmap(src as ImageBitmapSource, (w - s) / 2, (h - s) / 2, s, s, {
-    resizeWidth: SIZE,
-    resizeHeight: SIZE,
-    resizeQuality: 'high',
-    premultiplyAlpha: 'premultiply',
-  });
+interface Upload extends Load {
+  bmp: ImageBitmap;
 }
+
+const srcOf = (l: Load) => (l.q === 1 ? thumbUrl(l.url) : bigUrl(l.url));
 
 export class CoverTextures {
   readonly tex: WebGLTexture;
@@ -51,7 +43,7 @@ export class CoverTextures {
   private free: number[] = [];
   private owner: (string | null)[] = new Array(LAYERS).fill(null);
   private uploads: Upload[] = [];
-  private loading: string[] = [];
+  private loading: Load[] = [];
   private running = 0;
   private dead = false;
   private readFb: WebGLFramebuffer | null;
@@ -82,57 +74,43 @@ export class CoverTextures {
   layerOf(url: string, frame: number): number {
     let e = this.map.get(url);
     if (!e) {
-      e = { layer: -1, used: frame, q: 0, th: 0, big: 0 };
+      e = { layer: -1, used: frame, q: 0, st: { 1: 0, 2: 0 } };
       this.map.set(url, e);
     }
     e.used = frame;
-    if (e.q === 0 && e.th === 0) {
-      const th = thumbOf(url, 72) as (CanvasImageSource & { width: number; height: number }) | null;
-      if (th) {
-        e.th = 1;
-        const ent = e;
-        squareBitmap(th)
-          .then((bmp) => {
-            ent.th = 2;
-            if (this.dead || ent.q >= 1) bmp.close();
-            else this.uploads.push({ url, bmp, q: 1 });
-          })
-          .catch(() => (ent.th = 2));
-      }
-    }
-    if (e.big === 0) {
-      e.big = 1;
-      this.loading.push(url);
+    if (e.st[2] === 0) {
+      // 后进先出：小图后进队，先取。认不出的平台两种地址一样，只取一次
+      this.request(e, { url, q: 2 });
+      if (e.q === 0 && e.st[1] === 0 && thumbUrl(url) !== bigUrl(url)) this.request(e, { url, q: 1 });
       this.pumpLoads();
     }
     return e.q ? e.layer : -1;
   }
 
-  /** 下大图（后进先出：每帧从远往近请求，最近的最后进队、最先取）。 */
+  private request(e: Entry, l: Load): void {
+    e.st[l.q] = 1;
+    this.loading.push(l);
+  }
+
+  /** 取图（后进先出：每帧从远往近请求，最近的最后进队、最先取）。 */
   private pumpLoads(): void {
     while (this.running < CONCURRENCY && this.loading.length) {
-      const url = this.loading.pop()!;
-      const e = this.map.get(url);
-      if (!e || e.big !== 1) continue;
+      const l = this.loading.pop()!;
+      const e = this.map.get(l.url)!;
+      if (e.q >= l.q) {
+        e.st[l.q] = 2; // 大图已经上了，小图不用再取
+        continue;
+      }
       this.running++;
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.decoding = 'async';
-      const done = (bmp: ImageBitmap | null) => {
-        this.running--;
-        if (this.dead) {
-          bmp?.close();
-          return;
-        }
-        e.big = bmp ? 2 : 3;
-        if (bmp) this.uploads.push({ url, bmp, q: 2 });
-        this.pumpLoads();
-      };
-      img.onload = () => {
-        squareBitmap(img).then(done, () => done(null));
-      };
-      img.onerror = () => done(null);
-      img.src = bigUrl(url);
+      void squareBitmap(srcOf(l), SIZE)
+        .catch(() => null)
+        .then((bmp) => {
+          this.running--;
+          if (this.dead) return bmp?.close();
+          e.st[l.q] = bmp ? 2 : 3;
+          if (bmp) this.uploads.push({ ...l, bmp });
+          this.pumpLoads();
+        });
     }
   }
 
@@ -155,9 +133,9 @@ export class CoverTextures {
       if (oe) {
         oe.layer = -1;
         oe.q = 0;
-        oe.th = 0;
-        // 被淘汰的大图下次用到时重新取（浏览器缓存里还有，很快）
-        if (oe.big === 2) oe.big = 0;
+        // 被淘汰的下次用到时重新取（浏览器缓存里还有，很快）
+        if (oe.st[1] === 2) oe.st[1] = 0;
+        if (oe.st[2] === 2) oe.st[2] = 0;
       }
     }
     return best;
@@ -214,8 +192,8 @@ export class CoverTextures {
         this.mipLayer(e.layer);
         n++;
       } catch {
-        // 跨域等原因读不了：放弃这张（占位色顶着）
-        e.big = 3;
+        // 传不上去：放弃这张（占位色顶着）
+        e.st[2] = 3;
       }
       up.bmp.close();
     }
@@ -234,18 +212,12 @@ export class CoverTextures {
 
   /** 切歌复用纹理数组：取消旧歌未开始的排队、释放待上传队列并回退未落盘状态、重置 LRU 帧号基准。 */
   resetForSong(): void {
-    for (const u of this.loading) {
-      const e = this.map.get(u);
-      if (e && e.big === 1) e.big = 0;
-    }
+    for (const l of this.loading) this.map.get(l.url)!.st[l.q] = 0;
     this.loading.length = 0;
     for (const u of this.uploads) {
       u.bmp.close();
       const e = this.map.get(u.url);
-      if (e && e.q < u.q) {
-        if (u.q === 2 && e.big === 2) e.big = 0;
-        if (u.q === 1 && e.th === 2) e.th = 0;
-      }
+      if (e && e.q < u.q) e.st[u.q] = 0;
     }
     this.uploads.length = 0;
     // 新歌 frameNo 从 0 重新计数：把旧歌的 used 归位到 -10，确保 allocLayer(frame) 的 `e.used < frame - 2` 立即生效

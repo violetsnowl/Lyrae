@@ -1,9 +1,11 @@
 import { audioPlayer, FOREIGN_SONG_ID } from './audio/AudioPlayer';
 import { type Track } from './catalog';
-import { toFrontendTrack, type DesktopTrack } from './playlist/ipcClient';
+import { toBackendTrack, toFrontendTrack, type DesktopTrack } from './playlist/ipcClient';
 import type { PlaylistMeta } from './playlistTypes';
 
 const SESSION_KEY = 'music-nebula.session';
+/** 歌单没变、只是换了一首歌时，单独记「放到哪」（PlaybackSpot），读的时候盖在上面那份之上。整份重写时删掉。 */
+const SPOT_KEY = 'music-nebula.session.spot';
 
 /** 持久化在 localStorage `music-nebula.session` 的结构（#366：只解析一次，字段与格式 100% 不变）。 */
 export interface SavedSession {
@@ -14,6 +16,9 @@ export interface SavedSession {
   resumeAfter?: number;
   playlist?: Partial<PlaylistMeta> | null;
 }
+
+/** 放到哪了：歌单里的第几首；不在歌单里的当前歌（插播、换歌单后留下的那首）存歌本身，以及播完后歌单从哪首接着放。 */
+export type PlaybackSpot = Pick<SavedSession, 'currentId' | 'currentTrack' | 'resumeAfter'>;
 
 export interface StartupSessionMeta {
   available: boolean;
@@ -35,6 +40,8 @@ let cachedDone = false;
 let cachedSession: SavedSession | null = null;
 let cachedMeta: StartupSessionMeta | null = null;
 let syncedBaseline: SyncedBaseline | null = null;
+/** 已经整份写进存档的歌单：还是这一份就不用重写 */
+let written: { songs: Track[]; playlist: PlaylistMeta | null } | null = null;
 
 function normalizePlaylistMeta(p: Partial<PlaylistMeta> | null | undefined): PlaylistMeta | null {
   if (!p || typeof p.platform !== 'string' || typeof p.id !== 'string') return null;
@@ -58,17 +65,44 @@ export function readStartupSessionOnce(): SavedSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    cachedSession = parsed as SavedSession;
+    const spot = JSON.parse(localStorage.getItem(SPOT_KEY) || 'null') as PlaybackSpot | null;
+    // 写的时候 undefined 的字段不落盘，所以三个字段整组换掉，不能只盖有的
+    cachedSession = spot ? { ...parsed, currentId: undefined, currentTrack: undefined, resumeAfter: undefined, ...spot } : (parsed as SavedSession);
   } catch {
     cachedSession = null;
   }
   return cachedSession;
 }
 
+/**
+ * 记下歌单和当前歌，退出后重开自动恢复。歌单没变时只写「放到哪」：一千多首的歌单整份重写要占主线程六七毫秒，每换一首歌卡一下。
+ * 超大整合歌单写不下时降级，只存它的 id。
+ */
+export function saveSession(songs: Track[], playlist: PlaylistMeta | null, spot: PlaybackSpot): void {
+  try {
+    if (written?.songs === songs && written.playlist === playlist) {
+      localStorage.setItem(SPOT_KEY, JSON.stringify(spot));
+      return;
+    }
+    const rest = { ...spot, playlist };
+    try {
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ tracks: songs.map((s) => toBackendTrack(s)), ...rest }));
+    } catch (err) {
+      if (playlist?.platform !== 'merged' || !playlist.id) throw err;
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ mergedId: playlist.id, ...rest }));
+    }
+    localStorage.removeItem(SPOT_KEY);
+    written = { songs, playlist };
+  } catch {
+    /* 存不下就只在这次有效 */
+  }
+}
+
 /** 丢掉存下的歌单与当前歌：界面反复出错时，用户在兜底页上选「清空当前歌单再打开」。 */
 export function clearSavedSession(): void {
   try {
     localStorage.removeItem(SESSION_KEY);
+    localStorage.removeItem(SPOT_KEY);
   } catch {
     /* ignore */
   }
@@ -107,6 +141,8 @@ export function restoreAudioAndRecordBaseline(
   recordBaseline: boolean,
 ): void {
   const meta = getStartupSessionMeta();
+  // 恢复出来的就是存档里那一份，接着放只需要记「放到哪」
+  if (recordBaseline) written = { songs: restored, playlist: meta.playlist };
   const hasTransient = !!(s.currentTrack && typeof s.currentTrack.platform === 'string' && typeof s.currentTrack.sourceId === 'string');
   if (hasTransient) {
     const transientTrack = toFrontendTrack(s.currentTrack!, FOREIGN_SONG_ID);

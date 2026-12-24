@@ -2086,7 +2086,8 @@ async function main() {
     };
   });
   await page.waitForFunction(() => !!document.querySelector('.app[data-listen]'), null, { timeout: 9000 }).catch(() => {});
-  await page.waitForTimeout(1200);
+  // 歌词淡入要 1.6 秒，中途还可能正赶上换句：等它亮起来，不卡在固定的一刻量
+  await page.waitForFunction(() => [...document.querySelectorAll('.lyrics-layer .flow-lyric')].some((el) => Number(getComputedStyle(el).opacity) > 0.5), null, { timeout: 4000 }).catch(() => {});
   const hideListen = await page.evaluate(() => {
     const ops = [...document.querySelectorAll('.lyrics-layer .flow-lyric')].map((el) => Number(getComputedStyle(el).opacity));
     return { listening: !!document.querySelector('.app[data-listen]'), maxOp: ops.length ? Math.max(...ops) : 0 };

@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码；换歌只记「放到哪」，重开接得上；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -109,6 +109,22 @@ const { openHarness } = require('./ui-harness.cjs');
       };
       window.nebulaAPI = new Proxy(api, { get: (o, k) => login[k] ?? o[k] });
     } }),
+    test('换歌只记「放到哪」，不重写整份歌单；重新打开还是这首，换歌单后又是整份', async (page) => {
+      const saved = () => page.evaluate(() => ['music-nebula.session', 'music-nebula.session.spot'].map((k) => JSON.parse(localStorage.getItem(k))));
+      await page.evaluate(() => { void window.__nebula.player.playSong(window.__nebula.songsData()[7]); });
+      await page.waitForFunction(() => localStorage.getItem('music-nebula.session.spot'), null, { timeout: 3000 });
+      const [whole, spot] = await saved();
+      assert.deepEqual([whole.currentId, whole.tracks.length, spot], [0, 200, { currentId: 7 }]);
+      await page.reload();
+      await page.waitForFunction(() => window.__nebula?.total === 200 && window.__nebula.player.getState().song);
+      assert.equal((await player(page)).id, 7);
+      // 插播一首不在歌单里的：重开后还是它，存档里先前的「第 7 首」不能冒出来
+      await page.evaluate(() => { window.__nebula.player.playTransient({ ...window.__nebula.songsData()[3], id: -5, sourceId: '外来', title: '外来的歌' }); });
+      await page.waitForFunction(() => JSON.parse(localStorage.getItem('music-nebula.session.spot')).currentTrack, null, { timeout: 3000 });
+      await page.reload();
+      await page.waitForFunction(() => window.__nebula?.total === 200 && window.__nebula.player.getState().song);
+      assert.equal((await player(page)).title, '外来的歌');
+    }),
     test('先点慢歌单再点快歌单：画面停在后点的歌单', async (page) => {
       await page.evaluate(() => { window.__delay.slow = 2200; });
       const row = (name) => page.locator('.sd-left .pl-row', { hasText: name }).first();
@@ -127,6 +143,7 @@ const { openHarness } = require('./ui-harness.cjs');
       await page.waitForTimeout(Math.max(0, 2200 - (Date.now() - started)) + 700);
       assert.equal(await page.evaluate(() => window.__nebula.total), 12, '慢歌单晚回来不能换掉画面');
       assert.match(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).playlist.name), /快歌单/);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).tracks.length), 12);
     }),
   ]);
   // 上面几条掐着时间，这条要反复重排整片星云，放在后面单独跑

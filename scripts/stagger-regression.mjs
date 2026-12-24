@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { mock } from 'node:test';
 import { buildSync } from 'esbuild';
 
 const require = createRequire(import.meta.url);
@@ -163,6 +164,7 @@ try {
     const w = M.stagger(build('chroma', songs), songs);
     const [a, b] = [...w.mag.keys()].filter((i) => near(w.mag[i], M.BASE));
     const spot = new M.Spotlight(w);
+    const clock = mock.method(performance, 'now', () => 0); // 腾位置按时间分帧算：时钟不走 = 当帧就算完
     spot.step(a, 0, false);
     assert.ok(near(w.mag[a], M.FRONT), '刚打开时直接到位');
     assert.equal(spot.step(b, 1000, false), true);
@@ -173,6 +175,45 @@ try {
     assert.ok(Math.abs(w.mag[a] - half) < 0.02, '途中换回去，从现在的大小接着长');
     assert.equal(spot.step(a, 3000, false), false);
     assert.ok(near(w.mag[a], M.FRONT) && near(w.mag[b], M.BASE));
+    clock.mock.restore();
+  }
+
+  // —— 腾位置分几帧算：歌多时不在换歌那一帧里一口气算完，算完之前谁也不动，结果和一次算完一样 ——
+  {
+    const songs = lists.get(700);
+    const make = () => M.stagger(build('chroma', songs), songs);
+    const base = make();
+    const ids = [...base.mag.keys()].filter((i) => near(base.mag[i], M.BASE)).slice(0, 12);
+    let ms = 0, longest = 0;
+    const clock = mock.method(performance, 'now', () => ms++); // 每看一次表过 1 毫秒
+    for (const id of ids) {
+      const once = make();
+      new M.Spotlight(once).step(id, 0, true);
+      const w = make();
+      const spot = new M.Spotlight(w);
+      spot.step(-1, 0, false);
+      let frames = 0;
+      while (spot.step(id, frames * 4, false) && w.mag[id] === base.mag[id] && frames < 200) {
+        assert.deepEqual([w.px, w.py], [base.px, base.py], '没算完谁也不动');
+        frames++;
+      }
+      longest = Math.max(longest, frames);
+      assert.equal(spot.step(id, 100_000, false), false);
+      assert.deepEqual([w.px, w.py, w.mag], [once.px, once.py, once.mag], `给 ${id} 腾的位置和一次算完一样`);
+    }
+    // 舞台被穿行盖着时：算完就到位，不再为没人看的动画每帧重画
+    const [id] = ids;
+    const once = make();
+    new M.Spotlight(once).step(id, 0, true);
+    const w = make();
+    const spot = new M.Spotlight(w);
+    spot.step(-1, 0, false);
+    let frames = 0;
+    while (spot.step(id, 0, false, true) && frames < 30) frames++;
+    assert.ok(frames < 30, `盖着时又画了 ${frames} 帧`);
+    assert.deepEqual([w.px, w.py, w.mag], [once.px, once.py, once.mag]);
+    clock.mock.restore();
+    assert.ok(longest >= 3, `最难的那首也只用了 ${longest} 帧，说明又挤进一帧里算了`);
   }
 
   // —— 同一份歌单每次排出来都一样（按颜色 / 按歌手）——

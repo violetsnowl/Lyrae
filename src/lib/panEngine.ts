@@ -61,6 +61,8 @@ export class PanController {
   /** 拖动换算：1 屏幕像素 = 多少世界坐标（按手下那一点的局部放大率算）。 */
   private dragK = 1;
   private anim = 0;
+  private vw = 0;
+  private vh = 0;
 
   constructor(
     private container: HTMLElement,
@@ -71,11 +73,18 @@ export class PanController {
     this.zoom = opts.initialZoom ?? 1;
   }
 
+  /**
+   * 画布大小：窗口变了才重新量。每帧都读 clientWidth 的话，同一帧里歌词刚写过样式，浏览器只好当场把整页样式重算一遍，
+   * 画之前再算一遍；换歌那一刻要重算一千多个元素，白付一次十毫秒。
+   */
+  private readonly measure = (): void => {
+    this.vw = this.container.clientWidth || window.innerWidth;
+    this.vh = this.container.clientHeight || window.innerHeight;
+  };
+
   private size(): { vw: number; vh: number } {
-    return {
-      vw: this.container.clientWidth || window.innerWidth,
-      vh: this.container.clientHeight || window.innerHeight,
-    };
+    if (!this.vw || !this.vh) this.measure();
+    return { vw: this.vw, vh: this.vh };
   }
 
   /** 平滑飞到某个镜头中心（世界坐标），可同时改缩放（搜索、回到正在播放）。 */
@@ -134,8 +143,7 @@ export class PanController {
 
   /** 回到画布中心。 */
   reset(): void {
-    const vw = this.container.clientWidth || window.innerWidth;
-    const vh = this.container.clientHeight || window.innerHeight;
+    const { vw, vh } = this.size();
     this.anim++;
     // 回到星云中心
     this.zoom = Math.max(0.62, this.opts.bounded.zoomMin(vw, vh));
@@ -233,7 +241,7 @@ export class PanController {
       this.velocity = { x: 0, y: 0 };
     }
     const delta =
-      e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * this.container.clientHeight : e.deltaY;
+      e.deltaMode === 1 ? e.deltaY * 40 : e.deltaMode === 2 ? e.deltaY * this.size().vh : e.deltaY;
     const factor = Math.exp(-delta * 0.0014);
     // 以屏幕中心（透镜中心）为锚缩放，镜头中心不动
     const b = this.opts.bounded;
@@ -250,6 +258,7 @@ export class PanController {
   };
 
   private onResize = (): void => {
+    this.measure();
     this.requestFrame();
   };
 
@@ -294,8 +303,8 @@ export class PanController {
     this.opts.onFrame({
       x: this.pan.x,
       y: this.pan.y,
-      vw: this.container.clientWidth || window.innerWidth,
-      vh: this.container.clientHeight || window.innerHeight,
+      vw,
+      vh,
       zoom: this.zoom,
     });
 

@@ -65,7 +65,7 @@ import { useStage } from './hooks/stage/useStage';
 import { useListenMode } from './hooks/listen/useListenMode';
 import { useGlass } from './lib/glass';
 import { libraryService } from './lib/library';
-import { getStartupSessionMeta, isInitialSessionUnchanged } from './lib/session';
+import { getStartupSessionMeta, isInitialSessionUnchanged, saveSession } from './lib/session';
 
 /** 演示曲库量（仅 `?demo=1` 开发 / QA 开关打开时生成）：渲染成本与它无关，仅影响数据生成与空间索引（线性）。 */
 const CARD_COUNT = 1000;
@@ -395,7 +395,7 @@ export default function App() {
     audioPlayer.playTransient(track);
   }, []);
 
-  // 会话记忆：导入歌单 + 当前播放歌曲（退出后重开自动恢复；超大整合歌单写入失败时降级仅存 mergedId）
+  // 会话记忆：导入歌单 + 当前播放歌曲（退出后重开自动恢复，见 lib/session.ts）
   useEffect(() => {
     if (!songs.length || songs[0]?.source === 'demo' || playlist.currentPlaylist?.recommendation || (playerState.song?.id ?? 0) <= -10000) return;
     const song = playerState.song;
@@ -409,37 +409,13 @@ export default function App() {
     const resumeAfter = song && !listed ? (audioPlayer.getResumeIndex() ?? -1) : undefined;
     // 启动刚同步恢复的快照若未发生任何变化，跳过这次原样序列化与 localStorage 写回（#366）
     if (isInitialSessionUnchanged(songs, currentId, song, listed, resumeAfter, playlist.currentPlaylist)) return;
-    const sessionMeta = {
+    // 歌单身份随会话保存：刷新后列表里才能标出「当前」，点它不会重新导入、打断恢复出来的当前歌
+    saveSession(songs, playlist.currentPlaylist, {
       currentId,
       // 不在歌单里的当前歌：存下这首歌本身，以及播完后歌单从哪首接着放（重开后按插播还原）
       currentTrack: song && !listed ? toBackendTrack(song) : undefined,
       resumeAfter,
-      // 歌单身份随会话保存：刷新后列表里才能标出「当前」，点它不会重新导入、打断恢复出来的当前歌
-      playlist: playlist.currentPlaylist,
-    };
-    try {
-      localStorage.setItem(
-        'music-nebula.session',
-        JSON.stringify({
-          tracks: songs.map((s) => toBackendTrack(s)),
-          ...sessionMeta,
-        }),
-      );
-    } catch {
-      if (playlist.currentPlaylist?.platform === 'merged' && playlist.currentPlaylist.id) {
-        try {
-          localStorage.setItem(
-            'music-nebula.session',
-            JSON.stringify({
-              mergedId: playlist.currentPlaylist.id,
-              ...sessionMeta,
-            }),
-          );
-        } catch {
-          /* ignore */
-        }
-      }
-    }
+    });
   }, [songs, playerState.song?.id, playerState.song?.sourceId, playlist.currentPlaylist]);
 
   // 音质档位：随当前歌曲变化拉取可用列表（桌面版）。兜底到别的平台供流时，列的是那个平台的档位
