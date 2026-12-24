@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { smallCovers } from './smallCovers';
 
 /**
  * 封面色调（#133 主舞台方向原型）：每张封面一个代表色，用 OKLab 表示（L 亮度，a / b 色度平面）。
@@ -6,7 +7,7 @@ import { useSyncExternalStore } from 'react';
  *
  * 取法：载入小缩略图（QQ 90×90 等），缩到 24×24，按 OKLab 加权求平均——彩色像素权重更高
  * （权重 0.35 + 色度/0.12，最多 1.35），所以「大片黑底 + 一小块红字」仍然偏暗、带一点红，不会被当成红封面。
- * 结果按封面地址缓存在 localStorage，1441 张只算一次。
+ * 结果按封面地址缓存在 localStorage，1441 张只算一次。没取到不等于没有颜色：不存，能取到了再取（#480）。
  */
 export type Tone = [number, number, number];
 
@@ -69,16 +70,6 @@ export function brightRgb(t: Tone, lMin = 0.62, boost = 1.35): [number, number, 
   return oklabToRgb(L, t[1] * boost, t[2] * boost);
 }
 
-// ---------------------------------------------------------------- 缩略图地址
-
-/** 取色只要很小的图：QQ R90x90、网易云 48×48、酷狗 100；认不出的原样用。 */
-export function thumbUrl(url: string): string {
-  if (/y\.gtimg\.cn\//.test(url) && /R\d+x\d+/.test(url)) return url.replace(/R\d+x\d+/, 'R90x90');
-  if (/\.music\.126\.net\//.test(url)) return `${url.split('?')[0]}?param=48y48`;
-  if (url.includes('{size}')) return url.replace('{size}', '100');
-  return url;
-}
-
 // ---------------------------------------------------------------- 取色
 
 let canvas: HTMLCanvasElement | null = null;
@@ -112,41 +103,14 @@ function toneOfImage(img: HTMLImageElement): Tone | null {
   return [sL / sw, sa / sw, sb / sw];
 }
 
-export function sampleTone(url: string, signal?: AbortSignal): Promise<Tone | null> {
-  return new Promise((resolve) => {
-    const img = new Image();
-    const settle = (tone: Tone | null) => {
-      signal?.removeEventListener('abort', abort);
-      img.onload = img.onerror = null;
-      resolve(tone);
-    };
-    const abort = () => { settle(null); img.removeAttribute('src'); };
-    if (signal?.aborted) return settle(null);
-    signal?.addEventListener('abort', abort, { once: true });
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    img.onload = () => {
-      try {
-        settle(toneOfImage(img));
-      } catch {
-        settle(null); // 跨域被拦（画布被污染）时拿不到像素
-      }
-    };
-    img.onerror = () => settle(null);
-    img.src = thumbUrl(url);
-  });
-}
-
 // ---------------------------------------------------------------- 缓存 + 批量
 
+/** 0 = 取到了，但没有颜色（整张透明）；只在这次有效，不存 */
 type Cached = Tone | 0;
 const tones = new Map<string, Cached>();
 let loaded = false;
 let saveTimer = 0;
-const queue: string[] = [];
-const queued = new Set<string>();
-let running = 0;
-/** 进度（这一批）：done / total；version 在一批全部完成时加一（A 色彩星图据此重新排布）。 */
+/** 进度（这份歌单头一次要的）：done / total；version 在颜色取齐、该重新排布时加一（A 色彩星图据此重新排布）。 */
 let snapshot = { done: 0, total: 0, version: 0 };
 const subs = new Set<() => void>();
 
@@ -157,7 +121,8 @@ function loadCache(): void {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return;
     const obj = JSON.parse(raw) as Record<string, number[] | 0>;
-    for (const [k, v] of Object.entries(obj)) tones.set(k, v === 0 ? 0 : [v[0]!, v[1]!, v[2]!]);
+    // 以前没取到也会存成 0，分不出是哪一种：都当没取过
+    for (const [k, v] of Object.entries(obj)) if (v) tones.set(k, [v[0]!, v[1]!, v[2]!]);
   } catch {
     /* 缓存坏了就重新取 */
   }
@@ -168,8 +133,8 @@ function saveSoon(): void {
   saveTimer = window.setTimeout(() => {
     saveTimer = 0;
     try {
-      const obj: Record<string, number[] | 0> = {};
-      for (const [k, v] of tones) obj[k] = v === 0 ? 0 : v.map((n) => Math.round(n * 1000) / 1000);
+      const obj: Record<string, number[]> = {};
+      for (const [k, v] of tones) if (v) obj[k] = v.map((n) => Math.round(n * 1000) / 1000);
       localStorage.setItem(CACHE_KEY, JSON.stringify(obj));
     } catch {
       /* 存不下就只在这次有效 */
@@ -181,40 +146,89 @@ function emit(): void {
   subs.forEach((f) => f());
 }
 
-function pump(): void {
-  while (running < CONCURRENCY && queue.length) {
-    const url = queue.shift()!;
-    running++;
-    void sampleTone(url).then((t) => {
-      tones.set(url, t ?? 0);
-      queued.delete(url);
-      running--;
-      const done = snapshot.done + 1;
-      const finished = done >= snapshot.total;
-      snapshot = { done, total: snapshot.total, version: snapshot.version + (finished ? 1 : 0) };
-      saveSoon();
-      // 进度每 24 张、以及最后一张时通知一次，别让面板每张都重绘
-      if (finished || done % 24 === 0) emit();
-      pump();
-    });
+/** 现在这份歌单有几首歌；每张封面有几首歌用 */
+let songs = 0;
+let want = new Map<string, number>();
+/** 还没有颜色的封面；其中头一次去取、还没回音的 */
+let missing = new Set<string>();
+let first = new Set<string>();
+/** 有了颜色、还没排进星云的有几首；其中有没有头一次去取就取到的 */
+let owed = 0;
+let early = false;
+let quiet = 0;
+/** 这份歌单已经排过一次 */
+let settled = false;
+/**
+ * 重排会让整片星云换位置、镜头回到正在放的歌，一份歌单尽量只排一次：取齐了就排；通的图床都取完、只差没取到的那些时，
+ * 等三秒看回不回得来再排。排过一次以后要安静十五秒才再排，时断时续的网不会每断一次就排一次。
+ */
+const QUIET = 3000;
+const QUIET_AGAIN = 15000;
+
+const covers = smallCovers(CONCURRENCY, (url, img) => {
+  if (img) keepTone(url, img);
+  if (first.delete(url)) {
+    snapshot = { ...snapshot, done: snapshot.total - first.size };
+    // 进度每 24 张、以及最后一张时通知一次，别让面板每张都重绘
+    if (!first.size || snapshot.done % 24 === 0) emit();
   }
+  if (!missing.size) settle();
+  else if (img || !quiet) {
+    // 只有真取到了才重新数：没取到的回音（探路的、死链接）不作数，不然永远数不完
+    stopQuiet();
+    if (owed && !covers.busy()) quiet = window.setTimeout(settle, settled ? QUIET_AGAIN : QUIET);
+  }
+});
+
+function stopQuiet(): void {
+  window.clearTimeout(quiet);
+  quiet = 0;
 }
 
-/** 确保这些封面都有色调：缺的排队去取（已在队里的不重复）。 */
+function keepTone(url: string, img: HTMLImageElement): void {
+  let tone: Tone | null = null;
+  try {
+    tone = toneOfImage(img);
+  } catch {
+    /* 跨域被拦（画布被污染）时拿不到像素 */
+  }
+  tones.set(url, tone ?? 0);
+  if (tone) saveSoon();
+  if (!missing.delete(url) || !tone) return;
+  owed += want.get(url)!;
+  if (first.has(url)) early = true;
+}
+
+function settle(): void {
+  stopQuiet();
+  // 失败过、后来才补回来的，不到歌单的二十分之一就不为它们惊动，下次排布时顺带排对；新加的歌一首也要到位
+  const due = early ? owed > 0 : owed > 0 && owed * 20 >= songs;
+  early = false;
+  if (!due) return;
+  owed = 0;
+  settled = true;
+  snapshot = { ...snapshot, version: snapshot.version + 1 };
+  emit();
+}
+
+/** 确保这份歌单的封面都有色调：缺的去取，上一份歌单没取完的不取了。每首歌一项，没有封面的给空串。 */
 export function ensureTones(urls: string[]): void {
   loadCache();
-  let added = 0;
-  for (const u of urls) {
-    if (!u || tones.has(u) || queued.has(u)) continue;
-    queued.add(u);
-    queue.push(u);
-    added++;
-  }
-  if (!added) return;
-  const busy = snapshot.done < snapshot.total;
-  snapshot = { done: busy ? snapshot.done : 0, total: (busy ? snapshot.total : 0) + added, version: snapshot.version };
+  songs = urls.length;
+  want = new Map();
+  for (const u of urls) if (u) want.set(u, (want.get(u) ?? 0) + 1);
+  stopQuiet();
+  owed = 0; // 换歌单时星云已经按手上的颜色排过了
+  early = settled = false;
+  const ask = [...want.keys()].filter((u) => !tones.has(u));
+  const idle = !ask.length && snapshot.done >= snapshot.total;
+  missing = new Set(ask);
+  first = new Set(ask);
+  covers.keep(new Set(want.keys()));
+  if (idle) return;
+  snapshot = { done: 0, total: ask.length, version: snapshot.version };
   emit();
-  pump();
+  covers.ask(ask);
 }
 
 /** 某张封面的色调；还没取到 / 取不到返回 null。 */

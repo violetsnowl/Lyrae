@@ -31,7 +31,7 @@ import { applyXf, camCenter, lensDelta, project, sized, worldPerPixel, type Proj
 import { ensureTones, oklabToRgb, toneOf, useToneProgress } from '../../lib/space/tone';
 import { airAlpha, captionK, frameAlphaBuffer, MIN_CARD_PX, onCardCoverReady, setActiveWorld } from '../../lib/space/active';
 import { StarField, type StarFrame } from '../../lib/space/stars';
-import { onThumbsReady } from '../../lib/space/thumbs';
+import { keepThumbs, onThumbsReady } from '../../lib/space/thumbs';
 
 /**
  * 星云里同时挂成 DOM 卡片的上限。几百张卡片同时变动时样式重算太贵（实测每张约 50µs/帧，
@@ -163,7 +163,9 @@ export function useStage({
   const toneProgress = useToneProgress();
   // 按颜色排布、缩小时每首歌画成封面颜色的星：把缺的封面色调排队去取，1441 张只取一次
   useEffect(() => {
-    ensureTones(songs.map((s) => s.cover ?? '').filter(Boolean));
+    const covers = songs.map((s) => s.cover ?? '');
+    ensureTones(covers);
+    keepThumbs(covers);
   }, [songs]);
   // 按颜色（全部）、按歌手（单曲歌手）都按色调排：一批取完（version 变）再排一次
   const toneVersion = lab.mode === 'chroma' || lab.mode === 'cluster' ? toneProgress.version : 0;

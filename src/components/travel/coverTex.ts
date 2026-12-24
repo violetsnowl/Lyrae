@@ -1,6 +1,6 @@
 import { squareBitmap } from '../../lib/coverBitmap';
 import { waitForCover } from '../../lib/coverRetry';
-import { thumbUrl } from '../../lib/space/tone';
+import { thumbUrl } from '../../lib/space/smallCovers';
 import { bigUrl } from './covers';
 
 /**

@@ -6,6 +6,8 @@ import { useEffect, useState } from 'react';
  * 图片失败一次，浏览器不会自己再取，换歌前就一直空着。这里隔一阵在后台重取一次，取到了再通知显示的地方换回去，
  * 期间一直显示占位，不会闪。同一张封面可能好几处都在等（播放条、星云卡片、听音空间、背景取色），合起来只取一份；
  * 谁先取到都算数（coverCame），等着的一起换回来。
+ *
+ * 一次上千张的小图不走这里，见 space/smallCovers.ts。
  */
 
 /** 每次隔多久再试（毫秒）：先快后慢，之后一分钟一次，直到取到或者没有地方在等了。 */
@@ -17,27 +19,105 @@ interface Wait {
   came: () => void;
   hurry: () => void;
 }
+/** 一家图床；p1、p2…music.126.net 这种只差数字的算一家。通不通是整家的事，大图小图共用这本账（#480）。 */
+export interface Host {
+  /** 上一次有回音是取到了还是没取到；null = 还不知道 */
+  up: boolean | null;
+  /** 上一次很快就有回音（取到，或者马上报错），见 isOpen */
+  open: boolean;
+  aliveAt: number;
+  failedAt: number;
+  /** 有几张在路上 */
+  road: number;
+}
+/** 没开代理时 Spotify、YouTube 的封面要等二十来秒才报错。浏览器自己同时只肯挂十来张，不限住的话，两家不通就能把所有图堵死。 */
+export const SCOUTS = 2;
+/** 这么久没回音算迟迟没回音 */
+export const SLOW = 2000;
+/** 这么久没回音，就当没取到 */
+export const GIVE_UP = 60000;
+/** 这么久以前的回音不算数了：代理可能关了 */
+const STALE = 30000;
+const hosts = new Map<string, Host>();
+const freed = new Set<() => void>();
+
+export function hostOf(url: string): Host {
+  const name = (/^[^:]+:\/+([^/:?]+)/.exec(url)?.[1] ?? '').replace(/\d+/g, '');
+  // 断网时每家都马上报错，不说明它们在有网时通不通。最早注册，别处听到「网络恢复」去取之前已经改好
+  if (!hosts.size) window.addEventListener('online', () => hosts.forEach((h) => (h.open = false)));
+  let host = hosts.get(name);
+  if (!host) hosts.set(name, (host = { up: null, open: false, aliveAt: 0, failedAt: 0, road: 0 }));
+  return host;
+}
+/** 可以放开取吗？不行的（迟迟没回音、还不知道）同时最多 SCOUTS 张在路上。 */
+export function isOpen(host: Host): boolean {
+  return host.open && Date.now() - Math.max(host.aliveAt, host.failedAt) < STALE;
+}
+/** 大图空出了位子：小图可能正等着。 */
+export function onRoadFree(f: () => void): void {
+  freed.add(f);
+}
+/** 有回音了；from = 什么时候去的 */
+export function answered(host: Host, ok: boolean, from: number): void {
+  const now = Date.now();
+  host.up = ok;
+  host.open = ok || now - from < SLOW;
+  if (ok) host.aliveAt = now;
+  else host.failedAt = now;
+}
+
 const waits = new Map<string, Wait>();
+const others = new Set<() => void>();
+
+/** 有一张失败过的取到了，多半是网好了：别的等着的也马上试，不用各等各的钟。 */
+export function coversBack(): void {
+  waits.forEach((w) => w.hurry());
+  others.forEach((f) => f());
+}
+/** 别处也有等着再试的封面（小图）：网好了叫一声。 */
+export function onCoversBack(f: () => void): void {
+  others.add(f);
+}
 
 function begin(url: string): Wait {
   const backs = new Set<() => void>();
+  const host = hostOf(url);
   let tries = 0;
   let timer = 0;
   let failedAt = Date.now();
   let img: HTMLImageElement | null = null;
+  let giveUp = 0;
   const later = () => {
     timer = window.setTimeout(go, WAITS[Math.min(tries++, WAITS.length - 1)]);
   };
   const go = () => {
     window.clearTimeout(timer);
+    if (!isOpen(host) && host.road >= SCOUTS) return later(); // 这家不通、已经有人在探路了：它们取到了会叫这张
+    const from = Date.now();
     img = new Image();
-    img.onload = came;
+    host.road++;
+    img.onload = () => {
+      letGo();
+      answered(host, true, from);
+      came();
+    };
     img.onerror = () => {
-      img = null;
+      letGo();
+      answered(host, false, from);
       failedAt = Date.now();
       later();
     };
+    giveUp = window.setTimeout(img.onerror, GIVE_UP);
     img.src = url;
+  };
+  const letGo = () => {
+    if (!img) return;
+    window.clearTimeout(giveUp);
+    img.onload = img.onerror = null;
+    if (!img.complete) img.removeAttribute('src');
+    img = null;
+    host.road--;
+    queueMicrotask(() => freed.forEach((f) => f())); // 等这次的回音记完账
   };
   const online = () => {
     tries = 0;
@@ -46,7 +126,7 @@ function begin(url: string): Wait {
   const stop = () => {
     window.clearTimeout(timer);
     window.removeEventListener('online', online);
-    if (img) img.onload = img.onerror = null;
+    letGo();
     waits.delete(url);
   };
   const came = () => {
@@ -54,13 +134,20 @@ function begin(url: string): Wait {
     const all = [...backs];
     backs.clear(); // 清空后，它们之后再取消就不会误收了同一张后来新开的等待
     all.forEach((f) => f());
-    waits.forEach((w) => w.hurry());
+    coversBack();
   };
-  // 有一张取到了，多半是网好了：别的也马上试，不用各等各的钟。刚试过的不算，免得死链接被反复催
-  const hurry = () => {
-    if (img || Date.now() - failedAt < WAITS[0]!) return;
+  const rush = () => {
     tries--; // 被催的这次不算数，原定的间隔不变
     go();
+  };
+  const hurry = () => {
+    if (img) return;
+    // 刚试过的不马上再试，免得死链接被反复催；但也不等原来的钟，凑满两秒就试
+    const wait = failedAt + WAITS[0]! - Date.now();
+    if (wait > 0) {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(rush, wait);
+    } else rush();
   };
   window.addEventListener('online', online);
   later();

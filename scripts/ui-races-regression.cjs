@@ -44,9 +44,14 @@ const { openHarness } = require('./ui-harness.cjs');
     localStorage.setItem('music-nebula.session', JSON.stringify(s));
     localStorage.setItem('music-nebula.bg-cover-mode.v2', 'blend');
   };
-  /** 图床的替身：down 时一律取不到。hits = 一共来要过几次。 */
+  /** 图床的替身：down 时一律取不到。hits = 一共来要过几次；取色和星云小封面用的小图（带跨域头）另走一条队，不算，见 cover-lost-regression.mjs。 */
   const coverNet = async (page) => {
-    const net = { down: true, hits: 0 };
+    const net = { down: true, hits: 0, failed: new Set() };
+    /** 等到这张真的取过一次、没取到。 */
+    net.lost = async (url) => {
+      for (let i = 0; i < 400 && !net.failed.has(url); i++) await page.waitForTimeout(20);
+      assert.ok(net.failed.has(url), `没人来取 ${url}`);
+    };
     /** 等到一次隔了三秒以上的再试（前后隔 2、6、20 秒，也就是第二次），之后二十秒内不会再自动试。返回这次之前一共来要过几次。 */
     net.retried = async () => {
       const end = Date.now() + 30000;
@@ -66,7 +71,9 @@ const { openHarness } = require('./ui-harness.cjs');
       return c.toDataURL();
     })).split(',')[1], 'base64');
     await page.route(/^https:\/\/(cover\.test|y\.gtimg\.cn)\//, (route) => {
-      net.hits++;
+      const small = route.request().resourceType() === 'image' && !!route.request().headers().origin;
+      if (!small) net.hits++;
+      if (!small && net.down) net.failed.add(route.request().url());
       return net.down ? route.abort() : route.fulfill({ body: png, contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } });
     });
     return net;
@@ -298,6 +305,7 @@ const { openHarness } = require('./ui-harness.cjs');
       await page.waitForSelector('.music-card[data-song-id="0"] .vinyl');
       await net.retried(); // 第 0 首的下一次要等二十秒
       await page.evaluate(() => { void window.__nebula.player.playTransient({ ...window.__nebula.songsData()[3], id: -5, sourceId: '外来', title: '外来的歌', cover: 'https://cover.test/b.png' }); });
+      await net.lost('https://cover.test/b.png');
       await page.waitForFunction(() => window.__nebula.player.getState().song?.id === -5 && !document.querySelector('.bp-cover img'));
       net.down = false;
       await page.waitForFunction(() => document.querySelector('.bp-cover img')?.naturalWidth > 0

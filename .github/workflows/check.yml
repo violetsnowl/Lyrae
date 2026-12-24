@@ -34,6 +34,7 @@ jobs:
       - run: node scripts/travel-path-regression.mjs
       - run: node scripts/roam-fit-regression.mjs
       - run: node scripts/stagger-regression.mjs
+      - run: node scripts/cover-lost-regression.mjs
 
   backend:
     name: 后端全部检查

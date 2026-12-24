@@ -1,4 +1,4 @@
-import { thumbUrl } from './tone';
+import { smallCovers } from './smallCovers';
 
 /**
  * 星层上的小封面（#133 / #134）：屏幕上小于 72px 的卡片不挂 DOM（几百张同时变动时样式重算太贵，
@@ -15,10 +15,8 @@ export interface ThumbPair {
   small: CanvasImageSource;
 }
 
-type Entry = ThumbPair | 0 | 1; // 0 = 失败，1 = 加载中
-const cache = new Map<string, Entry>();
-const queue: string[] = [];
-let running = 0;
+/** null = 图取到了但画不出来（拿不到画布） */
+const cache = new Map<string, ThumbPair | null>();
 const listeners = new Set<() => void>();
 let notifyTimer = 0;
 
@@ -45,44 +43,28 @@ function roundedCanvas(src: CanvasImageSource, size: number): HTMLCanvasElement 
   return c;
 }
 
-function pump(): void {
-  while (running < CONCURRENCY && queue.length) {
-    const url = queue.shift()!;
-    running++;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    const done = (entry: Entry) => {
-      cache.set(url, entry);
-      running--;
-      notify();
-      pump();
-    };
-    img.onload = () => {
-      const big = roundedCanvas(img, BIG);
-      // 分两步缩到 18px（72 → 36 → 18），比一步缩清楚
-      const mid = big && roundedCanvas(big, BIG / 2);
-      const small = mid && roundedCanvas(mid, SMALL);
-      if (!big || !small) return done(0);
-      done({ big, small });
-    };
-    img.onerror = () => done(0);
-    img.src = thumbUrl(url);
-  }
+const covers = smallCovers(CONCURRENCY, (url, img) => {
+  if (!img) return;
+  const big = roundedCanvas(img, BIG);
+  // 分两步缩到 18px（72 → 36 → 18），比一步缩清楚
+  const mid = big && roundedCanvas(big, BIG / 2);
+  const small = mid && roundedCanvas(mid, SMALL);
+  cache.set(url, big && small ? { big, small } : null);
+  notify();
+});
+
+/** 换歌单时叫：不在里面的不取了（以后画到还会再要）。 */
+export function keepThumbs(urls: string[]): void {
+  covers.keep(new Set(urls));
 }
 
-/** 某张封面在屏幕上 px 大小时用的圆角缩略图；还没有就排队去取（返回 null）。 */
+/** 某张封面在屏幕上 px 大小时用的圆角缩略图；还没有就排队去取（返回 null），没取到的会自己再试（#480）。 */
 export function thumbOf(url: string | undefined, px: number): CanvasImageSource | null {
   if (!url) return null;
   const e = cache.get(url);
-  if (e === undefined) {
-    cache.set(url, 1);
-    queue.push(url);
-    pump();
-    return null;
-  }
-  if (e === 0 || e === 1) return null;
-  return px < 26 ? e.small : e.big;
+  if (e) return px < 26 ? e.small : e.big;
+  if (e === undefined && !covers.has(url)) covers.ask([url]);
+  return null;
 }
 
 /** 有新的缩略图到了（节流）：舞台据此补画一帧。 */
