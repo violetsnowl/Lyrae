@@ -33,7 +33,7 @@ jobs:
         run: node scripts/update-sign.mjs check-key
 
   preflight:
-    name: 版本核对与纯本地检查
+    name: 版本核对
     runs-on: ubuntu-latest
     outputs:
       version: ${{ steps.ver.outputs.version }}
@@ -65,29 +65,13 @@ jobs:
             node scripts/ci-guard.mjs --resolve-version --input-version "${{ inputs.version }}" --github-output
           fi
 
-      - name: 构建与纯本地单测（不联网、不请求音乐平台）
-        shell: bash
-        run: |
-          pnpm build
-          pnpm build:main
-          pnpm check:arch
-          node scripts/sections-regression.mjs
-          node scripts/lyric-regression.mjs
-          node scripts/romanize-regression.mjs
-          node scripts/playlist-merge-regression.mjs
-          node scripts/travel-path-regression.mjs
-          node scripts/roam-fit-regression.mjs
-          node scripts/spotify-auth-regression.mjs
-          node scripts/spotify-audio-regression.mjs
-          node scripts/userdata-location-regression.cjs
-          node scripts/updater-regression.cjs
-          node scripts/native-regression.cjs
-          node scripts/media-session-regression.mjs
-          node infra/update-worker/test.mjs
+  checks:
+    name: 检查
+    uses: ./.github/workflows/check.yml
 
   package:
     name: 打包 (${{ matrix.name }})
-    needs: [signing-key, preflight]
+    needs: [signing-key, preflight, checks]
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
