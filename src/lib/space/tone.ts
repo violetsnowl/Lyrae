@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { drawSquare } from '../coverBitmap';
 import { coverAt } from '../coverSize';
 import { smallCovers } from './smallCovers';
 
@@ -85,7 +86,7 @@ function toneOfImage(img: HTMLImageElement): Tone | null {
   }
   if (!ctx) return null;
   ctx.clearRect(0, 0, SIZE, SIZE);
-  ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  drawSquare(ctx, img, 0, 0, SIZE);
   const d = ctx.getImageData(0, 0, SIZE, SIZE).data;
   let sw = 0;
   let sL = 0;
@@ -123,7 +124,11 @@ function loadCache(): void {
     if (!raw) return;
     const obj = JSON.parse(raw) as Record<string, number[] | 0>;
     // 以前没取到也会存成 0，分不出是哪一种：都当没取过。以前存的可能是别的尺寸的地址（#481），颜色一样，换成现在的写法接着用
-    for (const [k, v] of Object.entries(obj)) if (v) tones.set(coverAt(k, 'card'), [v[0]!, v[1]!, v[2]!]);
+    for (const [k, v] of Object.entries(obj)) {
+      const url = coverAt(k, 'card');
+      // YouTube 换图以前的颜色混进了黑边，要重算（#482）
+      if (v && (url === k || !k.includes('.ytimg.com/'))) tones.set(url, [v[0]!, v[1]!, v[2]!]);
+    }
   } catch {
     /* 缓存坏了就重新取 */
   }

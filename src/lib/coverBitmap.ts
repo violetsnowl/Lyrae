@@ -22,6 +22,14 @@ export async function squareBitmap(url: string, size: number): Promise<ImageBitm
   return square;
 }
 
+/** 居中裁成正方形画上去，和界面里 `object-fit: cover` 一致：横的封面（YouTube）直接画会被压扁。 */
+export function drawSquare(ctx: CanvasDrawImage, img: HTMLImageElement, x: number, y: number, size: number): void {
+  const w = img.naturalWidth;
+  const h = img.naturalHeight;
+  const s = Math.min(w, h);
+  ctx.drawImage(img, (w - s) / 2, (h - s) / 2, s, s, x, y, size, size);
+}
+
 type Picture = ImageBitmap | HTMLImageElement;
 
 let last: { url: string; picture: Promise<Picture> } | null = null;

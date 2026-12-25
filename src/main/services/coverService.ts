@@ -12,11 +12,6 @@ export function coverCandidates(track:Pick<Track,'platform'|'cover'>):string[] {
     // 汽水图床不认不带后缀的地址（400）；原图用 ~tplv-obj.image（#183 实测）。
     if(/\.(?:douyinpic|byteimg)\.com$/i.test(u.hostname))return [...new Set([`https://${u.host}${u.pathname.replace(/~[^/]*$/,'')}~tplv-obj.image`,raw])];
     const url=raw.replace(/^http:/i,'https:');
-    // YouTube：封面是视频缩略图，有视频 ID 时优先试最大的 maxres，再 hq，最后原地址（maxres 不是每个视频都有）。
-    if(track.platform==='ytmusic'){
-      const id=u.pathname.match(/^\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})\//)?.[1];
-      if(id && /(?:^|\.)ytimg\.com$/i.test(u.hostname))return [...new Set([`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,`https://i.ytimg.com/vi/${id}/hqdefault.jpg`,url])];
-    }
     return [...new Set([coverAt(url,'raw'),coverAt(url,'big'),url])];
   }catch{return [];}
 }

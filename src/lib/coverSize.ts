@@ -6,12 +6,13 @@
  * - big：听音空间够用、又比 raw 小得多的一档。
  * - card：歌曲的 `cover` 存的就是它。星云默认视角下最大的卡片约 360 个屏幕像素（1600×900、1.5 倍屏）。
  *   放到最大时约 880，这时比原图略软；为它让每张卡都下更大的不值，QQ、网易云的 500 也是这样。
+ * - large：放得大的地方比 `card` 再清楚一档，不是每张都有，要能退回来（coverLarge.ts）。只有 YouTube 分两张。
  * - mid：穿行的贴图（256 像素）、歌单栏的歌单封面。
  * - mini：取代表色、星云缩小后的小封面。
  *
  * 认不出的原样返回。
  */
-export type CoverUse = 'raw' | 'big' | 'card' | 'mid' | 'mini';
+export type CoverUse = 'raw' | 'big' | 'large' | 'card' | 'mid' | 'mini';
 
 const square = (n: string) => `${n}x${n}`;
 
@@ -33,6 +34,13 @@ const HOSTS: { at: RegExp; write?: (size: string) => string; size: Partial<Recor
   { at: /(?<=\/albumcover\/)\d+(?=\/)/, size: { mid: '300', mini: '120' } },
   // Apple：没有原图的地址，1000 够听音空间用
   { at: /(?<=\.mzstatic\.com\/.*\/)\d+x\d+(?=[a-z0-9-]*\.(?:jpe?g|png|webp)$)/i, write: square, size: { raw: '1000', big: '1000', card: '600', mid: '300', mini: '100' } },
+  // YouTube 是视频封面：4:3 的几档（hqdefault、sddefault）上下带黑边；320×180 的 mqdefault 每个视频都有、没有黑边，居中裁成方形正好是专辑图。
+  // 1280×720 的老视频没有
+  {
+    at: /(?<=\/\/i[1-4]?\.ytimg\.com\/)vi(?:_webp)?\/([\w-]+)\/(?:default|mqdefault|hqdefault|sddefault|hq720|maxresdefault)\.(?:jpg|webp)(?:\?.*)?$/,
+    write: (n) => `vi/$1/${n}.jpg`,
+    size: { raw: 'maxresdefault', big: 'maxresdefault', large: 'maxresdefault', card: 'mqdefault', mid: 'mqdefault', mini: 'mqdefault' },
+  },
 ];
 
 export function coverAt(url: string, use: CoverUse): string {

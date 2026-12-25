@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Track } from '../catalog';
 import { hasDesktopAPI, toBackendTrack, type DesktopCoverInfo, type PlaybackMetadata } from '../playlist/ipcClient';
+import { isBlank } from '../coverLarge';
 import { coverAt } from '../coverSize';
 
 /**
@@ -73,7 +74,7 @@ function decodes(url: string): Promise<boolean> {
     img.decoding = 'async';
     img.src = url;
     img.decode().then(
-      () => resolve(img.naturalWidth > 0),
+      () => resolve(img.naturalWidth > 0 && !isBlank(img)),
       () => resolve(false),
     );
   });

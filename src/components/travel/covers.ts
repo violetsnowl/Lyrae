@@ -1,3 +1,5 @@
+import { drawSquare } from '../../lib/coverBitmap';
+import { isBlank } from '../../lib/coverLarge';
 import { coverAt } from '../../lib/coverSize';
 
 /**
@@ -21,6 +23,11 @@ const cache = new Map<string, Entry>();
 const queue: string[] = [];
 let running = 0;
 
+/** 穿行里近处的封面用哪张。穿行第二版（coverTex.ts）也用它。 */
+export function nearUrl(url: string): string {
+  return coverAt(coverAt(url, 'mid'), 'large');
+}
+
 function prepare(img: HTMLImageElement): HTMLCanvasElement | null {
   const c = document.createElement('canvas');
   c.width = SIZE;
@@ -32,7 +39,7 @@ function prepare(img: HTMLImageElement): HTMLCanvasElement | null {
   ctx.roundRect(0, 0, SIZE, SIZE, Math.round((14 / 172) * SIZE));
   ctx.clip();
   ctx.filter = 'saturate(0.78) brightness(0.86)';
-  ctx.drawImage(img, 0, 0, SIZE, SIZE);
+  drawSquare(ctx, img, 0, 0, SIZE);
   return c;
 }
 
@@ -58,9 +65,16 @@ function pump(): void {
       evict();
       pump();
     };
-    img.onload = () => done(prepare(img));
+    const mid = coverAt(url, 'mid');
+    let src = nearUrl(url);
+    img.onload = () => {
+      if (!isBlank(img)) done(prepare(img));
+      // 没有高清版的退回小的；视频被删掉的，小的也是灰图，只退一次
+      else if (src === mid) done(null);
+      else img.src = src = mid;
+    };
     img.onerror = () => done(null);
-    img.src = coverAt(url, 'mid');
+    img.src = src;
   }
 }
 

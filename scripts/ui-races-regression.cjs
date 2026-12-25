@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；封面没取到会自己再试；歌单栏的小封面不取原图；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；封面没取到会自己再试；歌单栏的小封面不取原图；YouTube 封面先出小的再换高清版；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -321,6 +321,73 @@ const { openHarness } = require('./ui-harness.cjs');
       await play(0);
       await shown();
     }, { patch: coverPatch, before: coverNet }),
+    test('YouTube 封面：先出小的再换高清版；没有高清版的灰图不露出来；断网恢复时不空一个洞', async (page, net) => {
+      // 每一帧都看：灰图有没有进画面、占位撤掉以后空了多久
+      await page.addInitScript(() => {
+        window.__gray = window.__hole = 0;
+        const empty = new Map();
+        const look = () => {
+          for (const c of document.querySelectorAll('.music-card')) {
+            const img = c.querySelector('.cover-img');
+            if (img?.naturalWidth === 120) window.__gray++;
+            if (c.dataset.imgReady !== '1' || c.querySelector('.vinyl') || img?.naturalWidth) empty.delete(c);
+            else {
+              if (!empty.has(c)) empty.set(c, performance.now());
+              window.__hole = Math.max(window.__hole, performance.now() - empty.get(c));
+            }
+          }
+          requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+      });
+      const settle = async (when) => {
+        await page.waitForFunction(() => {
+          const l = [...document.querySelectorAll('.music-card')].map((c) => [c.dataset.songId, c.querySelector('.cover-img')?.naturalWidth]);
+          return l.length > 3 && l.every(([id, w]) => w === (id === '0' ? 1280 : 320));
+        }, null, { timeout: 15000 }).catch(() => assert.fail(`${when}：封面没有到位`));
+        await page.waitForTimeout(net.wait + 200); // 灰图比小图晚到，等它回来再下结论
+        const [gray, hole] = await page.evaluate(() => [window.__gray, window.__hole]);
+        assert.equal(gray, 0, `${when}：灰图露出来了`);
+        assert.ok(hole < net.wait / 2, `${when}：占位撤掉以后空了 ${Math.round(hole)} 毫秒`);
+      };
+      await page.reload();
+      await settle('网络正常');
+      assert.equal(await page.evaluate(() => document.querySelector('.bp-cover img').naturalWidth), 320, '播放条用小的就够');
+      // 换上高清版以后又取不到了：回来时还是先出小的
+      const back = await page.evaluate(() => new Promise((done) => {
+        const cover = document.querySelector('.music-card[data-song-id="0"] .cover');
+        new MutationObserver((l) => l.forEach((m) => m.addedNodes.forEach((n) => n.className === 'cover-img' && done(n.src)))).observe(cover, { childList: true });
+        cover.querySelector('.cover-img').dispatchEvent(new Event('error'));
+      }));
+      assert.match(back, /mqdefault/, '回来时先出小的');
+      await settle('取不到以后又回来');
+      net.down = true;
+      await page.reload();
+      await page.waitForFunction(() => document.querySelectorAll('.music-card .vinyl').length > 3);
+      net.down = false;
+      await settle('断网恢复');
+      assert.deepEqual([...net.asked].filter((n) => !/^(mq|maxres)default$/.test(n)), [], '不再要带黑边的');
+    }, { patch: () => {
+      const s = JSON.parse(localStorage.getItem('music-nebula.session'));
+      s.tracks.forEach((t, i) => Object.assign(t, { platform: 'ytmusic', cover: `https://i.ytimg.com/vi/${i ? `none${i}` : 'full'}/hqdefault.jpg?sqp=x` }));
+      localStorage.setItem('music-nebula.session', JSON.stringify(s));
+    }, before: async (page) => {
+      const pics = await page.evaluate(() => Object.fromEntries([[1280, 720], [320, 180], [120, 90]].map(([width, height]) => {
+        const c = Object.assign(document.createElement('canvas'), { width, height });
+        c.getContext('2d').fillRect(0, 0, width, height);
+        return [width, c.toDataURL().split(',')[1]];
+      })));
+      const net = { asked: new Set(), down: false, wait: 800 };
+      await page.route(/^https:\/\/i\.ytimg\.com\//, async (route) => {
+        const [, id, name] = /vi\/(\w+)\/(\w+)\.jpg/.exec(route.request().url());
+        net.asked.add(name);
+        if (net.down) return route.abort();
+        const w = name !== 'maxresdefault' ? 320 : id === 'full' ? 1280 : 120;
+        if (w !== 320) await new Promise((r) => setTimeout(r, net.wait));
+        return route.fulfill({ status: w === 120 ? 404 : 200, body: Buffer.from(pics[w], 'base64'), contentType: 'image/png', headers: { 'access-control-allow-origin': '*' } }).catch(() => {});
+      });
+      return net;
+    } }),
     test('有一张封面取回来了，别的也马上跟着试，不各等各的钟', async (page, net) => {
       await page.waitForSelector('.music-card[data-song-id="0"] .vinyl');
       await net.retried(); // 第 0 首的下一次要等二十秒

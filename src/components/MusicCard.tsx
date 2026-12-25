@@ -3,6 +3,7 @@ import type { CSSProperties } from 'react';
 import type { CardSpec } from '../lib/layout';
 import { registerGlass } from '../lib/glass';
 import { placeholderBg } from '../lib/coverPlaceholder';
+import { useLargeCover } from '../lib/coverLarge';
 import { coverCame, useCover } from '../lib/coverRetry';
 import { boundedCardStyle, isCoverLoaded, markCoverLoaded, scheduleCardCoverRefresh } from '../lib/space/active';
 
@@ -35,6 +36,7 @@ function MusicCardImpl({
   registerEl,
 }: MusicCardProps) {
   const { lost: coverError, onLost } = useCover(card.track.cover);
+  const { src, sharpen } = useLargeCover(card.track.cover, coverError);
   const articleRef = useRef<HTMLElement | null>(null);
   const imgRef = useRef<HTMLImageElement>(null);
   const chipRef = useRef<HTMLSpanElement>(null);
@@ -124,12 +126,13 @@ function MusicCardImpl({
           <img
             ref={imgRef}
             className="cover-img"
-            src={track.cover}
+            src={src}
             alt=""
             onLoad={() => {
               markCoverLoaded(track.cover);
               markDomReady();
               coverCame(track.cover!);
+              sharpen();
             }}
             onError={() => {
               onLost();

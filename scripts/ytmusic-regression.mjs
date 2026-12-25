@@ -495,7 +495,7 @@ await test('我的歌单：合并两处资料库去重，「赞过的视频」�
   assert.deepEqual(list.map((p) => p.id), ['LL', 'PLaaa', 'PLbbb', 'PLccc', 'PLddd']);
   assert.equal(list[0].name, '赞过的视频');
   assert.equal(list[0].trackCount, 188);
-  assert.deepEqual([list[1].name, list[1].trackCount, list[1].cover], ['歌单甲', 4, 'https://i.ytimg.com/vi/PLaaa-big/hqdefault.jpg']);
+  assert.deepEqual([list[1].name, list[1].trackCount, list[1].cover], ['歌单甲', 4, 'https://i.ytimg.com/vi/PLaaa-big/mqdefault.jpg']);
   assert.deepEqual([list[2].name, list[2].trackCount], ['歌单乙', 2]);
   assert.deepEqual([list[3].name, list[3].trackCount, list[3].cover], ['音乐库歌单', 1204, 'https://yt3.googleusercontent.com/PLccc=s576']);
   assert.deepEqual([list[4].name, list[4].trackCount], ['没数量的', 0]);
@@ -549,7 +549,7 @@ await test('歌单内容：标题、曲目、翻页（continuation）；没有�
   assert.equal((await adapter.fetchPlaylist('PLnoname')).name, 'YouTube 歌单 PLnoname');
   // 第一首封面
   srv.browse = (body) => (body.browseId === 'VLPLcover' ? { data: playlistPage('封面', [videoTile(7)]) } : null);
-  assert.equal(await adapter.fetchPlaylistFirstCover('PLcover'), `https://i.ytimg.com/vi/${vid(7)}/hqdefault.jpg`);
+  assert.equal(await adapter.fetchPlaylistFirstCover('PLcover'), `https://i.ytimg.com/vi/${vid(7)}/mqdefault.jpg`);
   assert.equal(await adapter.fetchPlaylistFirstCover('WL'), '');
 });
 
@@ -611,7 +611,7 @@ await test('曲目映射：Topic 去尾、「歌手 - 歌名」拆分、噪音�
   assert.equal(t.duration, 290);
   // 封面取最大、字段齐全
   t = map('歌', '歌手', { thumbs: [{ url: 'https://i.ytimg.com/vi/a/default.jpg', width: 120, height: 90 }, { url: 'https://i.ytimg.com/vi/a/hqdefault.jpg?sqp=x', width: 480, height: 360 }] });
-  assert.equal(t.cover, 'https://i.ytimg.com/vi/a/hqdefault.jpg?sqp=x');
+  assert.equal(t.cover, 'https://i.ytimg.com/vi/a/mqdefault.jpg', '换成没有黑边的那一档');
   assert.deepEqual([t.id, t.sourceId, t.platform, t.album, t.originalUrl], [`ytmusic:${vid(1)}`, vid(1), 'ytmusic', '', '']);
   // 不是视频 / 没有 ID / 没标题
   assert.equal(mapYtmusicTrack({ ...videoTile(1).tileRenderer, contentType: 'TILE_CONTENT_TYPE_PLAYLIST' }), null);
@@ -651,12 +651,10 @@ await test('链接识别：music / www / m.youtube.com 的歌单链接；无 lis
   }
 });
 
-await test('封面：缩略图优先试 maxres / hq 再原地址；头像等其他域名保持原样；ytimg / ggpht / googleusercontent 允许下载', async () => {
-  assert.deepEqual(coverCandidates({ platform: 'ytmusic', cover: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=abc' }), [
-    'https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg',
-    'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg',
-    'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=abc',
-  ]);
+await test('封面：先试 maxres，再用歌曲里存的那张；头像等其他域名保持原样；ytimg / ggpht / googleusercontent 允许下载', async () => {
+  for (const cover of ['https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg', 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg?sqp=abc']) {
+    assert.deepEqual(coverCandidates({ platform: 'ytmusic', cover }), ['https://i.ytimg.com/vi/dQw4w9WgXcQ/maxresdefault.jpg', cover]);
+  }
   assert.deepEqual(coverCandidates({ platform: 'ytmusic', cover: 'https://yt3.googleusercontent.com/abc=s576' }), ['https://yt3.googleusercontent.com/abc=s576']);
   assert.deepEqual(coverCandidates({ platform: 'ytmusic', cover: '' }), []);
   // 允许名单：CoverService 只会去取名单里的域名

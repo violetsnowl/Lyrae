@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
+import { useLargeCover } from '../../lib/coverLarge';
 import { coverCame, useCover } from '../../lib/coverRetry';
 import type { FlowRiverItem, FlowRiverTrack } from '../../hooks/recommendation/useRecommendationFlow';
 
@@ -51,11 +52,12 @@ function RiverTrack({ track, order, slot, art, setNode }: {
   const cover = art ? track.cover : '';
   const ready = !!cover && loadedCover === cover;
   const { lost, onLost } = useCover(cover);
+  const { src, sharpen } = useLargeCover(cover, lost);
   const hint = slot > 0 && !ready;
   return <div className="flow-orbit" ref={setNode} data-order={order} data-slot={slot} data-art={cover ? '' : undefined}
     data-ready={ready ? '' : undefined} data-past={slot < 0 ? '' : undefined}>
     {cover && <span className="river-focus" aria-hidden="true"><span className="river-art">
-      {!lost && <img src={cover} alt="" draggable={false} onLoad={() => { setLoadedCover(cover); coverCame(cover); }}
+      {!lost && <img src={src} alt="" draggable={false} onLoad={() => { setLoadedCover(cover); coverCame(cover); sharpen(); }}
         onError={() => { setLoadedCover(''); onLost(); }}
         ref={node => { if (node?.complete && node.naturalWidth) setLoadedCover(cover); }} />}
     </span></span>}

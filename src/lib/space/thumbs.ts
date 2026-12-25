@@ -1,3 +1,4 @@
+import { drawSquare } from '../coverBitmap';
 import { smallCovers } from './smallCovers';
 
 /**
@@ -29,7 +30,7 @@ function notify(): void {
   }, 120);
 }
 
-function roundedCanvas(src: CanvasImageSource, size: number): HTMLCanvasElement | null {
+function roundedCanvas(size: number, draw: (ctx: CanvasRenderingContext2D) => void): HTMLCanvasElement | null {
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -39,16 +40,16 @@ function roundedCanvas(src: CanvasImageSource, size: number): HTMLCanvasElement 
   ctx.beginPath();
   ctx.roundRect(0, 0, size, size, Math.max(1, Math.round((14 / 172) * size)));
   ctx.clip();
-  ctx.drawImage(src, 0, 0, size, size);
+  draw(ctx);
   return c;
 }
 
 const covers = smallCovers(CONCURRENCY, (url, img) => {
   if (!img) return;
-  const big = roundedCanvas(img, BIG);
+  const big = roundedCanvas(BIG, (ctx) => drawSquare(ctx, img, 0, 0, BIG));
   // 分两步缩到 18px（72 → 36 → 18），比一步缩清楚
-  const mid = big && roundedCanvas(big, BIG / 2);
-  const small = mid && roundedCanvas(mid, SMALL);
+  const mid = big && roundedCanvas(BIG / 2, (ctx) => ctx.drawImage(big, 0, 0, BIG / 2, BIG / 2));
+  const small = mid && roundedCanvas(SMALL, (ctx) => ctx.drawImage(mid, 0, 0, SMALL, SMALL));
   cache.set(url, big && small ? { big, small } : null);
   notify();
 });

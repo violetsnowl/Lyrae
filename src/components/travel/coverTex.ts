@@ -1,6 +1,7 @@
 import { squareBitmap } from '../../lib/coverBitmap';
 import { waitForCover } from '../../lib/coverRetry';
 import { coverAt } from '../../lib/coverSize';
+import { nearUrl } from './covers';
 
 /**
  * 穿行第二版的封面贴图：一张 256×256 × LAYERS 层的纹理数组，按最近使用分配层。
@@ -37,7 +38,7 @@ interface Upload extends Load {
   bmp: ImageBitmap;
 }
 
-const srcOf = (l: Load) => coverAt(l.url, l.q === 1 ? 'mini' : 'mid');
+const srcOf = (l: Load) => (l.q === 1 ? coverAt(l.url, 'mini') : nearUrl(l.url));
 
 export class CoverTextures {
   readonly tex: WebGLTexture;
@@ -81,9 +82,10 @@ export class CoverTextures {
     }
     e.used = frame;
     if (e.st[2] === 0) {
+      // 近处另有高清版的（YouTube）：小图到了再要。不是每张都有，没有就用小图；连不上时也只占一个位子，不拖累别家
+      if (e.q || nearUrl(url) === coverAt(url, 'mid')) this.request(e, { url, q: 2 });
       // 后进先出：小图后进队，先取。认不出的平台两种地址一样，只取一次
-      this.request(e, { url, q: 2 });
-      if (e.q === 0 && e.st[1] === 0 && coverAt(url, 'mini') !== coverAt(url, 'mid')) this.request(e, { url, q: 1 });
+      if (e.q === 0 && e.st[1] === 0 && coverAt(url, 'mini') !== nearUrl(url)) this.request(e, { url, q: 1 });
       this.pumpLoads();
     }
     return e.q ? e.layer : -1;
@@ -142,9 +144,8 @@ export class CoverTextures {
       if (oe) {
         oe.layer = -1;
         oe.q = 0;
-        // 被淘汰的下次用到时重新取（浏览器缓存里还有，很快）
-        if (oe.st[1] === 2) oe.st[1] = 0;
-        if (oe.st[2] === 2) oe.st[2] = 0;
+        // 被淘汰的下次用到时重新取（浏览器缓存里还有，很快）。大图没取到的也要放开，不然小图没了就再也不画
+        for (const q of [1, 2] as const) if (oe.st[q] !== 1) oe.st[q] = 0;
       }
     }
     return best;

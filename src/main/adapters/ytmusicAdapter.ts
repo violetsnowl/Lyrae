@@ -5,6 +5,7 @@ import type { Lyric, Playlist, PlaylistSummary, PlatformAdapter, SongUrl, Track 
 import { cleanMetadataText } from '../parsers/metadataText';
 import { identityText } from '../services/recordingMatch';
 import { requestScope, throwIfCancelled, withRequestScope } from '../requestScope';
+import { coverAt } from '../../lib/coverSize';
 
 /*
  * YouTube Music（ytmusic）。
@@ -127,7 +128,7 @@ function largestThumb(thumbs: unknown): string {
     .filter((t) => typeof t?.url === 'string' && t.url)
     .sort((a, b) => (b.width || 0) * (b.height || 0) - (a.width || 0) * (a.height || 0))[0];
   if (!best?.url) return '';
-  return best.url.startsWith('//') ? `https:${best.url}` : best.url;
+  return coverAt(best.url.startsWith('//') ? `https:${best.url}` : best.url, 'card');
 }
 
 /** 递归收集搜索结果里的 lockupViewModel（不钻进内部）。 */

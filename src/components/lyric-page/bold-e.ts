@@ -1,3 +1,4 @@
+import { drawSquare } from '../../lib/coverBitmap';
 import { hslToRgb, rgbToHsl } from '../../lib/coverColors';
 import { oklabToRgb, rgbToOklab } from '../../lib/space/tone';
 import { unitBox } from './bold-d';
@@ -820,7 +821,7 @@ export const cut: Tpl = {
           const ch = r.height / S;
           if (x > w || y > h || x + cw < 0 || y + ch < 0) return;
           n.globalAlpha = parseFloat(getComputedStyle(img.closest('.music-card')!).opacity) || 1;
-          n.drawImage(img, x, y, cw, ch);
+          drawSquare(n, img, x, y, cw);
         });
         n.restore();
         n.globalCompositeOperation = 'screen';

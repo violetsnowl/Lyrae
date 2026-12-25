@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { usePlayback } from '../hooks/playback/PlaybackContext';
 import { audioPlayer } from '../lib/audio/AudioPlayer';
+import { drawSquare } from '../lib/coverBitmap';
 import { startLoopbackSpectrum, type SpectrumSource } from '../lib/wallpaperAudio';
 
 /**
@@ -139,7 +140,7 @@ async function coverThumbnail(cover: string): Promise<Record<string, string>> {
     canvas.height = size;
     const ctx = canvas.getContext('2d');
     if (!ctx) return empty;
-    ctx.drawImage(img, 0, 0, size, size);
+    drawSquare(ctx, img, 0, 0, size);
     const data = ctx.getImageData(0, 0, size, size).data;
     let r = 0;
     let g = 0;
