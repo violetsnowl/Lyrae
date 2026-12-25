@@ -53,10 +53,12 @@ export function hostOf(url: string): Host {
 export function isOpen(host: Host): boolean {
   return host.open && Date.now() - Math.max(host.aliveAt, host.failedAt) < STALE;
 }
-/** 大图空出了位子：小图可能正等着。 */
+/** 有位子空出来了：排着的接着取。 */
 export function onRoadFree(f: () => void): void {
   freed.add(f);
 }
+/** 等这次的回音记完账再叫 */
+const roadFree = () => queueMicrotask(() => freed.forEach((f) => f()));
 /** 有回音了；from = 什么时候去的 */
 export function answered(host: Host, ok: boolean, from: number): void {
   const now = Date.now();
@@ -64,6 +66,47 @@ export function answered(host: Host, ok: boolean, from: number): void {
   host.open = ok || now - from < SLOW;
   if (ok) host.aliveAt = now;
   else host.failedAt = now;
+}
+
+/** 一条取图的队怎么分位子（#480，穿行 #483）：通的图床合起来最多 limit 张；不通的、还不知道的不占名额，每家最多 SCOUTS 张在路上，不挡着别家。 */
+export interface Lane {
+  /** 现在能去这家取吗 */
+  free: (host: Host) => boolean;
+  /** 去取一张；返回的函数在有回音时叫，ok = 这家答了话 */
+  go: (host: Host) => (ok: boolean) => void;
+}
+/** 位子空出来时叫 onRoadFree 登记过的，由它们接着取。 */
+export function lane(limit: number): Lane {
+  /** 这条队在每家有几张在路上 */
+  const mine = new Map<Host, number>();
+  /** 占着名额的有几张 */
+  let running = 0;
+  return {
+    free: (host) => (isOpen(host) ? running < limit && (mine.get(host) ?? 0) < limit : host.road < SCOUTS),
+    go: (host) => {
+      const from = Date.now();
+      let counted = isOpen(host); // 占不占名额；超过两秒没回音的不再占
+      const uncount = () => {
+        if (counted) running--;
+        counted = false;
+      };
+      host.road++;
+      mine.set(host, (mine.get(host) ?? 0) + 1);
+      if (counted) running++;
+      const slow = window.setTimeout(() => {
+        uncount();
+        roadFree();
+      }, SLOW);
+      return (ok) => {
+        window.clearTimeout(slow);
+        uncount();
+        host.road--;
+        mine.set(host, mine.get(host)! - 1);
+        answered(host, ok, from);
+        roadFree();
+      };
+    },
+  };
 }
 
 const waits = new Map<string, Wait>();
@@ -117,7 +160,7 @@ function begin(url: string): Wait {
     if (!img.complete) img.removeAttribute('src');
     img = null;
     host.road--;
-    queueMicrotask(() => freed.forEach((f) => f())); // 等这次的回音记完账
+    roadFree();
   };
   const online = () => {
     tries = 0;

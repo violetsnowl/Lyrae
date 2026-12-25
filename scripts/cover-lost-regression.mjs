@@ -1,4 +1,4 @@
-// 封面小图怎么取、没取到之后怎么办（space/smallCovers.ts、coverRetry.ts；取色 space/tone.ts、星云小封面 space/thumbs.ts）。离线，不开浏览器，图床和时钟都是假的。
+// 封面小图怎么取、没取到之后怎么办（space/smallCovers.ts、coverRetry.ts；取色 space/tone.ts、星云小封面 space/thumbs.ts、穿行 travel/coverTex.ts、covers.ts）。离线，不开浏览器，图床和时钟都是假的。
 // 盯五件事：没取到不当成「没有颜色」存下来、网好了自己补齐、断网时不拿上千个请求反复撞、连不上的图床和旧歌单不拖累别的、
 // 星云该重排的只重排一次（只差几首的不动，重排会把镜头挪走）。
 import assert from 'node:assert/strict';
@@ -50,6 +50,25 @@ globalThis.Image = class {
   }
   removeAttribute() { flying.delete(this); }
 };
+/** 穿行用 fetch 取，走同一个图床；status(地址) = 图床回的状态码 */
+let status;
+AbortSignal.timeout = (ms) => {
+  const c = new AbortController();
+  setTimeout(() => c.abort(new DOMException('signal timed out', 'TimeoutError')), ms);
+  return c.signal;
+};
+globalThis.fetch = (url, { signal }) => new Promise((done, fail) => {
+  const img = new Image();
+  img.onload = () => done({ ok: status(url) < 400, status: status(url), blob: async () => url });
+  img.onerror = () => fail(new TypeError('Failed to fetch'));
+  signal.addEventListener('abort', () => { img.removeAttribute(); fail(signal.reason); });
+  img.src = url;
+});
+globalThis.createImageBitmap = async (blob) => {
+  if (blob.includes('broken')) throw new DOMException('The source image could not be decoded.', 'InvalidStateError');
+  return { width: 256, height: 256, close() {} };
+};
+const gl = new Proxy({}, { get: (_, k) => (/^[A-Z_0-9]+$/.test(String(k)) ? 1 : () => ({})) });
 const flow = (ms) => {
   const share = (rate * ms) / 1000 / flying.size;
   for (const x of [...flying]) if ((x.left -= share) <= 0) x.end(true);
@@ -69,7 +88,7 @@ const dead = (u) => /\/\/(\w+\.)?dead/.test(u);
 try {
   const out = path.join(temp, 'covers.cjs');
   buildSync({
-    stdin: { contents: `export * from './coverRetry'; export * from './space/tone'; export * from './space/thumbs';`, resolveDir: path.resolve('src/lib'), loader: 'ts' },
+    stdin: { contents: `export * from './coverRetry'; export * from './space/tone'; export * from './space/thumbs'; export * from '../components/travel/coverTex'; export * from '../components/travel/covers';`, resolveDir: path.resolve('src/lib'), loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'error', define: { 'import.meta.env': '{}' }, nodePaths: ['node_modules'],
     footer: { js: 'module.exports.__progress = () => snapshot;' },
   });
@@ -102,6 +121,7 @@ try {
     size = 1;
     ok = () => true;
     delay = () => 50;
+    status = () => 200;
     if (cache) store.set(KEY, JSON.stringify(cache));
     else store.delete(KEY);
     delete require.cache[out];
@@ -766,7 +786,233 @@ try {
     assert.ok(asked.filter(dead).length - before <= 40, `四百张连不上的又要了 ${asked.filter(dead).length - before} 次`);
   }
 
-  console.log('封面小图回归通过：断网打开、网络恢复、抖一下、连不上的图床、换歌单、旧存档、星云小封面、互相叫');
+  // —— 穿行：一家连不上，别家的封面照样很快出图；连不上的最多两张挂着，通了自己补齐 ——
+  /** 打开穿行：list 从近到远，都在画面里（改它就是换画面），每 50 毫秒画三帧。shown = 其中几张有图了 */
+  const travel = (M, list) => {
+    const tex = new M.CoverTextures(gl);
+    let frame = 0;
+    const shown = (some = list) => some.filter((u) => tex.layerOf(u, frame) >= 0).length;
+    const draw = () => {
+      for (let i = 0; i < 3; i++) {
+        frame++;
+        shown();
+        tex.pump(frame);
+      }
+      timer = setTimeout(draw, 50);
+    };
+    let timer = setTimeout(draw, 50);
+    return { shown, tex, stop: () => { clearTimeout(timer); tex.stop(); } };
+  };
+  /** 混在一起排：每三张里一张连不上的 */
+  const mix = (bad, good) => good.flatMap((u, i) => (i % 2 ? [u] : [bad[i / 2], u]));
+  for (const wait of [21000, Infinity]) {
+    const [a, b] = [covers(40, 'dead'), covers(80)];
+    const M = open();
+    let down = true;
+    ok = (u) => !down || !dead(u);
+    delay = (u) => (down && dead(u) ? wait : 50);
+    const T = travel(M, mix(a, b));
+    assert.ok(await until(60000, () => T.shown(b) === 80) <= 2500, '别家的被拖慢了');
+    await pass(100000);
+    assert.ok(mostDead <= 2, `同时挂着 ${mostDead} 张`);
+    assert.ok(most <= 14, `同时取了 ${most} 张`);
+    down = false;
+    const back = await until(120000, () => T.shown(a) === 40);
+    assert.ok(back <= 65000, `通了以后 ${back} 毫秒才补齐`);
+    T.stop();
+  }
+
+  // —— 本来通的那家突然不回话：也只耽误别家几秒 ——
+  {
+    const [a, b] = [covers(60, 'dead'), covers(60)];
+    const M = open();
+    const T = travel(M, a.slice(0, 5));
+    await pass(1000);
+    assert.equal(T.shown(), 5);
+    T.stop();
+    ok = (u) => !dead(u);
+    delay = (u) => (dead(u) ? 21000 : 50);
+    const U = travel(M, [...a.slice(5), ...b]); // 连不上的最近、最先取
+    assert.ok(await until(60000, () => U.shown(b) === 60) <= 4500);
+    U.stop();
+  }
+
+  // —— 图床慢但是通的，一大片封面没有（404）或者图是坏的：都是答了话，不能当成连不上只放两张 ——
+  for (const list of [covers(60), covers(60, 'broken')]) {
+    const M = open();
+    delay = () => 3000;
+    status = (u) => (u.includes('broken') ? 200 : 404);
+    const T = travel(M, list);
+    await pass(3500);
+    most = 0;
+    await pass(3000);
+    assert.ok(most >= 10, `只同时取了 ${most} 张`);
+    T.stop();
+  }
+
+  // —— 穿行取到了一张：别处等着这家的也马上取 ——
+  {
+    const M = open();
+    let down = true;
+    ok = () => !down;
+    let came = false;
+    M.waitForCover('https://a.test/hero.jpg', () => { came = true; });
+    await pass(100000); // 下一次要等一分钟
+    const list = covers(3);
+    const T = travel(M, list);
+    await pass(1000);
+    down = false;
+    list.push('https://a.test/new.jpg');
+    assert.ok(await until(60000, () => came) <= 2500, '别处等着的没有跟着取');
+    T.stop();
+  }
+
+  // —— 离开穿行时还有两张在路上：它们取到了，别处等着的也马上取 ——
+  {
+    const M = open();
+    let down = true;
+    ok = () => !down;
+    let came = false;
+    M.waitForCover('https://a.test/hero.jpg', () => { came = true; });
+    await pass(100000);
+    delay = () => 3000;
+    const T = travel(M, covers(20));
+    await pass(4000);
+    T.stop();
+    assert.equal(flying.size, 2);
+    down = false;
+    assert.ok(await until(60000, () => came) <= 8000, '离开以后取到的没有叫别处');
+  }
+
+  // —— 有一张是死链接：穿行一直取到新封面，也不能拿它反复去试 ——
+  {
+    const M = open();
+    const gone = 'https://a.test/gone.jpg';
+    ok = (u) => u !== gone;
+    M.waitForCover(gone, () => {});
+    const all = covers(120);
+    const list = all.slice(0, 5);
+    const T = travel(M, list);
+    for (let i = 5; i < 120; i++) {
+      await pass(1000);
+      list.splice(0, 1, all[i]);
+    }
+    const n = asked.filter((u) => u === gone).length;
+    assert.ok(n <= 8, `死链接两分钟试了 ${n} 次`);
+    T.stop();
+  }
+
+  // —— 近处的先取；飞出画面的不再取；几家都通时合起来也不超过 12 张；离开后不占位子 ——
+  {
+    const M = open();
+    delay = () => 200;
+    const list = covers(100);
+    const T = travel(M, list);
+    await pass(2000);
+    const n = T.shown();
+    assert.ok(n >= 20 && n <= 80, `两秒出了 ${n} 张`);
+    assert.ok(T.shown(list.slice(0, n)) >= n - 12, '近处的没有先取');
+    const before = asked.length;
+    const next = ['b', 'c', 'd'].flatMap((h) => covers(20, h));
+    list.splice(0, 100, ...next);
+    most = 0;
+    assert.ok(await until(20000, () => T.shown() === 60) <= 2600, '还在取飞出画面的');
+    assert.ok(asked.length - before <= 62, `又要了 ${asked.length - before} 张`);
+    assert.ok(most <= 12, `同时取了 ${most} 张`);
+    list.splice(0, 60, ...covers(100));
+    assert.ok(await until(20000, () => T.shown() === 100) <= 4000, '飞回来的没有重新取');
+    list.splice(0, 100, ...covers(30, 'e'));
+    await pass(300);
+    T.stop();
+    await pass(1000);
+    assert.equal(M.hostOf('https://e.test/1.jpg').road, 0, '离开后还占着位子');
+  }
+
+  // —— 网一直跟不上：刚露头的先取，才来得及看；等最久的快飞出去了，取到也白取 ——
+  {
+    const M = open();
+    delay = () => 1500;
+    const all = covers(400);
+    const list = all.slice(0, 40);
+    const T = travel(M, list);
+    let sum = 0;
+    for (let i = 40; i < 400; i++) {
+      await pass(100);
+      list.shift();
+      list.push(all[i]);
+      if (i >= 200) sum += T.shown() / 40;
+    }
+    assert.ok(sum / 200 >= 0.2, `画面里只有 ${Math.round(sum / 2)}% 有图`);
+    T.stop();
+  }
+
+  // —— 先让每张都有图，再换清楚的；认不出的平台只有一张，那就是它的头一张，不能当成换清楚的排到最后 ——
+  {
+    const M = open();
+    delay = () => 500;
+    const qq = Array.from({ length: 60 }, (_, i) => `https://y.gtimg.cn/music/photo_new/T002R500x500M000${String(i).padStart(14, '0')}.jpg`);
+    const T = travel(M, qq);
+    const took = await until(20000, () => T.shown() === 60);
+    assert.ok(took <= 5000, `${took} 毫秒才都有图`);
+    T.stop();
+    const N = open();
+    delay = () => 500;
+    const one = covers(4);
+    const U = travel(N, [...one, ...qq]);
+    await pass(50);
+    const late = await until(20000, () => U.shown(one) === 4);
+    assert.ok(late <= 2500, `认不出的 ${late} 毫秒才出图`);
+    U.stop();
+  }
+
+  // —— 主角封面后来才出现：不用等前面排着的 ——
+  {
+    const M = open();
+    delay = () => 300;
+    const list = covers(200);
+    const T = travel(M, list);
+    await pass(1500);
+    const hero = 'https://a.test/hero.jpg';
+    list.unshift(hero);
+    assert.ok(await until(20000, () => T.shown([hero]) === 1) <= 1200, '主角封面排到后面去了');
+    assert.ok(T.shown() < 150);
+    T.stop();
+  }
+
+  // —— 穿行初版也一样；探路的两个位子让给别处用过以后，一空就轮到 ——
+  {
+    const [a, b] = [covers(30, 'dead'), covers(60)];
+    const M = open();
+    let down = true;
+    ok = (u) => !down || !dead(u);
+    delay = (u) => (down && dead(u) ? 21000 : 50);
+    const waits = covers(2, 'dead').map((u) => M.waitForCover(u.replace('.jpg', 'x.jpg'), () => {}));
+    await pass(2500);
+    const list = mix(a, b);
+    list.forEach((u) => M.bigCover(u, 1));
+    assert.ok(await until(60000, () => b.every((u) => M.bigCover(u, 1))) <= 2500);
+    down = false;
+    waits.forEach((stop) => stop());
+    await until(60000, () => a.every((u) => M.bigCover(u, 1)));
+    assert.equal(a.filter((u) => M.bigCover(u, 1)).length, 30, '位子空了没有接着取');
+
+    const N = open();
+    ok = () => false;
+    delay = () => 21000;
+    a.forEach((u) => N.bigCover(u, 1));
+    await pass(60000);
+    assert.ok(mostDead <= 2, `初版同时挂着 ${mostDead} 张`);
+
+    const K = open();
+    delay = () => Infinity;
+    a.forEach((u) => K.bigCover(u, 1));
+    await pass(50000);
+    ok = () => true;
+    delay = () => 50;
+    assert.ok(await until(100000, () => a.slice(2).every((u) => K.bigCover(u, 1))) <= 12000, '初版一直没回音不放弃');
+  }
+
+  console.log('封面小图回归通过：断网打开、网络恢复、抖一下、连不上的图床、换歌单、旧存档、星云小封面、互相叫、穿行');
 } finally {
   mock.timers.reset();
   fs.rmSync(temp, { recursive: true, force: true });

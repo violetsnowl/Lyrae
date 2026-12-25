@@ -1,5 +1,6 @@
 import { drawSquare } from '../../lib/coverBitmap';
 import { isBlank } from '../../lib/coverLarge';
+import { GIVE_UP, hostOf, lane, onRoadFree, type Host } from '../../lib/coverRetry';
 import { coverAt } from '../../lib/coverSize';
 
 /**
@@ -20,8 +21,9 @@ interface Entry {
 
 const cache = new Map<string, Entry>();
 /** 后进先出：每帧从远往近请求，最近的封面最后进队、最先取 */
-const queue: string[] = [];
-let running = 0;
+const queue: { url: string; host: Host }[] = [];
+const road = lane(CONCURRENCY);
+onRoadFree(pump);
 
 /** 穿行里近处的封面用哪张。穿行第二版（coverTex.ts）也用它。 */
 export function nearUrl(url: string): string {
@@ -49,33 +51,43 @@ function evict(): void {
   for (let i = 0; i < Math.min(done.length, cache.size - CAP + 40); i++) cache.delete(done[i]![0]);
 }
 
+/** 一家不通时它的留在队里慢慢探，别家照取。 */
 function pump(): void {
-  while (running < CONCURRENCY && queue.length) {
-    const url = queue.pop()!;
-    const e = cache.get(url);
-    if (!e || e.st !== 1) continue;
-    running++;
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.decoding = 'async';
-    const done = (c: HTMLCanvasElement | null) => {
-      e.c = c;
-      e.st = c ? 2 : 0;
-      running--;
-      evict();
-      pump();
-    };
-    const mid = coverAt(url, 'mid');
-    let src = nearUrl(url);
-    img.onload = () => {
-      if (!isBlank(img)) done(prepare(img));
-      // 没有高清版的退回小的；视频被删掉的，小的也是灰图，只退一次
-      else if (src === mid) done(null);
-      else img.src = src = mid;
-    };
-    img.onerror = () => done(null);
-    img.src = src;
+  for (let i = queue.length - 1; i >= 0; i--) {
+    const { url, host } = queue[i]!;
+    if (!road.free(host)) continue;
+    queue.splice(i, 1);
+    load(url, host, cache.get(url)!);
   }
+}
+
+function load(url: string, host: Host, e: Entry): void {
+  const arrive = road.go(host);
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.decoding = 'async';
+  const done = (c: HTMLCanvasElement | null, replied = true) => {
+    window.clearTimeout(giveUp);
+    img.onload = img.onerror = null;
+    e.c = c;
+    e.st = c ? 2 : 0;
+    arrive(replied);
+    evict();
+  };
+  const giveUp = window.setTimeout(() => {
+    done(null, false);
+    img.removeAttribute('src');
+  }, GIVE_UP);
+  const mid = coverAt(url, 'mid');
+  let src = nearUrl(url);
+  img.onload = () => {
+    if (!isBlank(img)) done(prepare(img));
+    // 没有高清版的退回小的；视频被删掉的，小的也是灰图，只退一次
+    else if (src === mid) done(null);
+    else img.src = src = mid;
+  };
+  img.onerror = () => done(null, false);
+  img.src = src;
 }
 
 /** 某张封面的大图；还没有就排队去取（返回 null，调用方先画缩略图）。frame 用来按最近使用淘汰。 */
@@ -84,7 +96,7 @@ export function bigCover(url: string, frame: number): HTMLCanvasElement | null {
   if (!e) {
     e = { c: null, st: 1, used: frame };
     cache.set(url, e);
-    queue.push(url);
+    queue.push({ url, host: hostOf(url) });
     pump();
     return null;
   }

@@ -200,7 +200,7 @@ try {
     ['取代表色', (u) => M.ensureTones([u]), mini],
     ['星云小封面', (u) => M.thumbOf(u, 20), mini],
     ['穿行（初版）', (u) => M.bigCover(u, 1), near],
-    ['穿行', (u) => tex.layerOf(u, 1), near.flatMap((u, i) => (i === 7 ? [mini[i]] : [mini[i], u]))], // YouTube 连不上时只问一张，不拖累别家
+    ['穿行', (u) => { tex.layerOf(u, 1); tex.pump(1); }, near.flatMap((u, i) => (i === 7 ? [mini[i]] : [mini[i], u]))], // YouTube 连不上时只问一张，不拖累别家
   ]) {
     net.length = 0;
     for (const u of look) {
@@ -235,7 +235,11 @@ try {
   net.length = 0;
   const full = yt('mqdefault').replace('dQw', 'hd1');
   assert.ok(await draw(full));
-  for (let i = 0; i < 3; i++) await draw(full);
+  for (let i = 0; i < 5; i++) {
+    world.layerOf(full, ++frame);
+    world.pump(frame);
+    await new Promise((r) => setImmediate(r));
+  }
   assert.deepEqual(net, [full, full.replace('mqdefault', 'maxresdefault')], '小的到了再要高清版');
   world.stop();
 

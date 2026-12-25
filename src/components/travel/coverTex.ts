@@ -1,5 +1,5 @@
 import { squareBitmap } from '../../lib/coverBitmap';
-import { waitForCover } from '../../lib/coverRetry';
+import { coversBack, hostOf, lane, waitForCover, type Host } from '../../lib/coverRetry';
 import { coverAt } from '../../lib/coverSize';
 import { nearUrl } from './covers';
 
@@ -34,6 +34,14 @@ interface Load {
   q: 1 | 2;
 }
 
+interface Queued extends Load {
+  host: Host;
+  /** 哪一帧排进来的 */
+  at: number;
+  /** 已经有小的顶着（或小的正在取），这张只是换清楚一点 */
+  extra: boolean;
+}
+
 interface Upload extends Load {
   bmp: ImageBitmap;
 }
@@ -46,8 +54,10 @@ export class CoverTextures {
   private free: number[] = [];
   private owner: (string | null)[] = new Array(LAYERS).fill(null);
   private uploads: Upload[] = [];
-  private loading: Load[] = [];
-  private running = 0;
+  private loading: Queued[] = [];
+  private road = lane(CONCURRENCY);
+  /** 上一次没答话的图床 */
+  private silent = new Set<Host>();
   private dead = false;
   private readFb: WebGLFramebuffer | null;
   private drawFb: WebGLFramebuffer | null;
@@ -82,42 +92,51 @@ export class CoverTextures {
     }
     e.used = frame;
     if (e.st[2] === 0) {
-      // 近处另有高清版的（YouTube）：小图到了再要。不是每张都有，没有就用小图；连不上时也只占一个位子，不拖累别家
-      if (e.q || nearUrl(url) === coverAt(url, 'mid')) this.request(e, { url, q: 2 });
-      // 后进先出：小图后进队，先取。认不出的平台两种地址一样，只取一次
-      if (e.q === 0 && e.st[1] === 0 && coverAt(url, 'mini') !== nearUrl(url)) this.request(e, { url, q: 1 });
-      this.pumpLoads();
+      const two = coverAt(url, 'mini') !== nearUrl(url); // 认不出的平台两种地址一样，只取一次
+      if (e.q === 0 && e.st[1] === 0 && two) this.request(e, { url, q: 1 }, frame, false);
+      // 近处另有高清版的（YouTube）：小图到了再要。不是每张都有，没有就用小图
+      if (e.q || nearUrl(url) === coverAt(url, 'mid')) this.request(e, { url, q: 2 }, frame, two);
     }
     return e.q ? e.layer : -1;
   }
 
-  private request(e: Entry, l: Load): void {
+  private request(e: Entry, l: Load, at: number, extra: boolean): void {
     e.st[l.q] = 1;
-    this.loading.push(l);
+    this.loading.push({ ...l, host: hostOf(l.url), at, extra });
   }
 
-  /** 取图（后进先出：每帧从远往近请求，最近的最后进队、最先取）。 */
-  private pumpLoads(): void {
-    while (this.running < CONCURRENCY && this.loading.length) {
-      const l = this.loading.pop()!;
+  /**
+   * 取图，每帧叫一次。一家不通时它的留在队里慢慢探，别家照取。
+   * 先让每张都有图，再换清楚的；刚进画面的先取（等得最久的快飞出去了，网慢时取到也来不及看）；同一帧进来的照叫的次序：主角封面，再从近到远。
+   */
+  private pumpLoads(frame: number): void {
+    this.loading.sort((a, b) => +a.extra - +b.extra || b.at - a.at);
+    this.loading = this.loading.filter((l) => {
       const e = this.map.get(l.url)!;
-      if (e.q >= l.q) {
-        e.st[l.q] = 2; // 大图已经上了，小图不用再取
-        continue;
-      }
-      this.running++;
-      void squareBitmap(srcOf(l), SIZE)
-        .catch(() => null)
-        .then((bmp) => {
-          this.running--;
-          if (this.dead) return bmp?.close();
-          e.st[l.q] = bmp ? 2 : 3;
-          if (bmp) this.uploads.push({ ...l, bmp });
-          // 没取到：等封面能取到了再要。每首歌只等一回，有的封面本来就没有大图，不能没完没了
-          else e.unwait ??= waitForCover(l.url, () => this.forgive(e));
-          this.pumpLoads();
-        });
-    }
+      if (e.q >= l.q) e.st[l.q] = 2; // 大图已经上了，小图不用再取
+      else if (e.used < frame) e.st[l.q] = 0; // 这一帧没画到：不取了，再画到时重新排
+      else if (this.road.free(l.host)) void this.load(l, e);
+      else return true;
+      return false;
+    });
+  }
+
+  private async load({ host, ...l }: Queued, e: Entry): Promise<void> {
+    const arrive = this.road.go(host);
+    let replied = true;
+    const bmp = await squareBitmap(srcOf(l), SIZE).catch((err: Error) => {
+      replied = err.name !== 'TypeError' && err.name !== 'TimeoutError'; // 别的错是没有这张图、图坏了，图床是通的
+      return null;
+    });
+    arrive(replied);
+    if (!replied) this.silent.add(host);
+    // 又通了：别处等着的都试试。不看 host.up，等着再试的死链接会把它改来改去
+    else if (this.silent.delete(host)) coversBack();
+    if (this.dead) return bmp?.close();
+    e.st[l.q] = bmp ? 2 : 3;
+    if (bmp) this.uploads.push({ ...l, bmp });
+    // 没取到：等封面能取到了再要。每首歌只等一回，有的封面本来就没有大图，不能没完没了
+    else e.unwait ??= waitForCover(l.url, () => this.forgive(e));
   }
 
   /** 失败的不记着，下次画到再取。 */
@@ -173,8 +192,9 @@ export class CoverTextures {
     }
   }
 
-  /** 每帧调用：上传至多 max 张（大图优先），并生成这些层的 mipmap。 */
+  /** 每帧画完调用：把这一帧要的图排去取；上传至多 max 张（大图优先），并生成这些层的 mipmap。 */
   pump(frame: number, max = 2): number {
+    this.pumpLoads(frame);
     if (!this.uploads.length) return 0;
     const gl = this.gl;
     let n = 0;

@@ -1,11 +1,11 @@
 import { coverAt } from '../coverSize';
-import { answered, coversBack, GIVE_UP, hostOf, isOpen, onCoversBack, onRoadFree, SCOUTS, SLOW, type Host } from '../coverRetry';
+import { coversBack, GIVE_UP, hostOf, lane, onCoversBack, onRoadFree, SCOUTS, SLOW, type Host } from '../coverRetry';
 
 /**
  * 小封面图怎么取（#480）：取代表色（tone.ts）和星云缩小后的小封面（thumbs.ts）各有一条队，一次就是上千张。
  *
  * 每家图床各走各的，通不通是整家的事：
- * - 有回音的放开取；迟迟没回音的、还不知道的，最多两张在路上（见 coverRetry.ts 的 SCOUTS），不挡着别家。
+ * - 有回音的放开取；迟迟没回音的、还不知道的，最多两张在路上，不挡着别家（coverRetry.ts 的 lane，穿行也用它）。
  * - 没取到的不丢，放着等。隔一阵每家派两张探路，有一张取到了，这家等着的就全部重取。
  */
 
@@ -94,10 +94,6 @@ export function smallCovers(limit: number, done: (url: string, img: HTMLImageEle
   const jobs = new Map<string, Job>();
   /** 每家排着的。里面可能有作废的，轮到时看 jobs 才算数 */
   const lines = new Map<Host, string[]>();
-  /** 这条队在每家有几张在路上 */
-  const mine = new Map<Host, number>();
-  /** 占着总名额的有几张 */
-  let running = 0;
   /** 等着的有几张 */
   let lost = 0;
 
@@ -109,11 +105,9 @@ export function smallCovers(limit: number, done: (url: string, img: HTMLImageEle
     else lines.set(job.host, [url]);
   };
 
-  const free = (host: Host) => (isOpen(host) ? running < limit && (mine.get(host) ?? 0) < limit : host.road < SCOUTS);
-
   const pump = () => {
     for (;;) {
-      const turn = [...lines].find(([host]) => free(host));
+      const turn = [...lines].find(([host]) => road.free(host));
       if (!turn) return;
       const [host, line] = turn;
       const url = line.shift()!;
@@ -124,37 +118,24 @@ export function smallCovers(limit: number, done: (url: string, img: HTMLImageEle
     }
   };
 
+  const road = lane(limit);
+
   const load = (url: string, job: Job) => {
     const { host } = job;
     const from = Date.now();
     const img = new Image();
-    let counted = isOpen(host); // 占不占总名额；超过两秒没回音的不再占
-    const uncount = () => {
-      if (counted) running--;
-      counted = false;
-    };
     job.at = 'road';
-    host.road++;
-    mine.set(host, (mine.get(host) ?? 0) + 1);
-    if (counted) running++;
-    const slow = window.setTimeout(() => {
-      uncount();
-      pump();
-    }, SLOW);
+    const arrive = road.go(host);
     const giveUp = window.setTimeout(() => {
       end(false);
       img.removeAttribute('src');
     }, GIVE_UP);
     const end = (ok: boolean) => {
-      window.clearTimeout(slow);
       window.clearTimeout(giveUp);
       img.onload = img.onerror = null;
-      uncount();
       const back = host.up !== true || job.fails > 0;
       const fresh = host.up !== false;
-      host.road--;
-      answered(host, ok, from);
-      mine.set(host, mine.get(host)! - 1);
+      arrive(ok);
       if (ok) {
         jobs.delete(url);
         queues.forEach((q) => q.revive(host));
@@ -165,7 +146,6 @@ export function smallCovers(limit: number, done: (url: string, img: HTMLImageEle
         lose(job, from, fresh);
       }
       done(url, ok ? img : null);
-      queues.forEach((q) => q.pump());
     };
     img.crossOrigin = 'anonymous';
     img.decoding = 'async';
