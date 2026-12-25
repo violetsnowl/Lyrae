@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AccountState } from '../../lib/accounts';
 import { audioPlayer, type PlayMode } from '../../lib/audio/AudioPlayer';
+import { coverAt } from '../../lib/coverSize';
 import { libraryService } from '../../lib/library';
 import { toFrontendTrack, type DesktopTrack } from '../../lib/playlist/ipcClient';
 import { normalizeFlowOptions, sameFlowOptions, type FlowOptions } from '../../lib/recommendation/flowModes';
@@ -130,6 +131,9 @@ function signatureFor(accounts: Record<string, AccountState>, source: FlowSource
   return JSON.stringify([!!acc?.loggedIn, acc?.nickname ?? '', acc?.avatarUrl ?? '', acc?.auth ?? '']);
 }
 
+/** 封面地址要和放起来以后（toFrontendTrack）的一样，不然同一张图取两份 */
+const riverTrack = (t: DesktopTrack): FlowRiverTrack => ({ id: t.id, title: t.title, artist: t.artist, cover: coverAt(t.cover, 'card') });
+
 function buildRemoteRiver(session: Session): {
   riverKey: string;
   riverItems: FlowRiverItem[];
@@ -146,7 +150,7 @@ function buildRemoteRiver(session: Session): {
     const t = session.entries[i]!.track;
     items.push({
       key: `${t.id}:${origin + i}`,
-      track: { id: t.id, title: t.title, artist: t.artist, cover: t.cover },
+      track: riverTrack(t),
       order: origin + i,
     });
   }
@@ -156,7 +160,7 @@ function buildRemoteRiver(session: Session): {
     const idx = session.entries.length + q;
     items.push({
       key: `${t.id}:q:${origin + idx}`,
-      track: { id: t.id, title: t.title, artist: t.artist, cover: t.cover },
+      track: riverTrack(t),
       order: origin + idx,
     });
   }
@@ -165,7 +169,7 @@ function buildRemoteRiver(session: Session): {
     riverKey: session.riverKey ?? `remote:${session.id ?? session.source}`,
     riverItems: items,
     riverTarget: target,
-    current: cur ? { id: cur.id, title: cur.title, artist: cur.artist, cover: cur.cover } : undefined,
+    current: cur ? riverTrack(cur) : undefined,
     canPrev: session.cursor > 0,
     canNext: session.entries.length > session.cursor + 1 || queue.length > 0,
   };

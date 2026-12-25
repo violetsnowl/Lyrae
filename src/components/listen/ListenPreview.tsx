@@ -2,7 +2,7 @@ import { memo, useMemo, type CSSProperties } from 'react';
 import { useAudioPlayer } from '../../lib/audio/useAudioPlayer';
 import type { LyricLineUI } from '../../lib/lyrics';
 import type { ListenSettings } from '../../lib/listen/settings';
-import { hiResCover } from '../../lib/listen/coverUrl';
+import { coverAt } from '../../lib/coverSize';
 import { LyricColumn } from './LyricColumn';
 
 /**
@@ -49,7 +49,7 @@ export const ListenPreview = memo(function ListenPreview({ lines, settings }: { 
   const demo = useMemo(demoLines, []);
   // 跟真实播放：正在播放、并且有歌词
   const live = state.playing && lines.length > 0;
-  const cover = state.song?.cover ? hiResCover(state.song.cover) : '';
+  const cover = state.song?.cover ? coverAt(state.song.cover, 'big') : '';
   const bg: CSSProperties = cover ? { backgroundImage: `url(${JSON.stringify(cover)})` } : {};
   return (
     <div className="lsp-prev">

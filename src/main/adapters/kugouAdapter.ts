@@ -5,7 +5,7 @@ import type { CookieStore } from '../cookieStore';
 import type { AlbumSummary, ArtistInfo, ArtistSearchHit, Lyric, Playlist, PlaylistSummary, PlatformAdapter, QualityOption, SongUrl, Track } from '../types';
 import { parseLrc } from '../parsers/lyricParser';
 import { decodeKrc, fromTimed } from '../parsers/timedLyrics';
-import { mapKugouMobileTrack, mapKugouTrack } from './mappers';
+import { kugouCoverUrl, mapKugouMobileTrack, mapKugouTrack } from './mappers';
 import { sourceTiming } from '../../lib/audio/sourceLifetime';
 
 // --- 文本处理 ---
@@ -342,7 +342,7 @@ export function mapKugouMyPlaylists(items: Array<Record<string, any>>): Playlist
   return items.map(item => ({
     id: String(item.global_collection_id || item.specialid || item.listid || item.list_id || item.id || ''),
     name: stripKugouHtml(String(item.name || item.listname || item.specialname || item.title || '酷狗歌单')),
-    cover: kugouCoverUrl(String(item.pic || item.img || item.imgurl || item.sizable_cover || item.create_user_pic || '')),
+    cover: kugouCoverUrl(item.pic || item.img || item.imgurl || item.sizable_cover || item.create_user_pic, 'mid'),
     trackCount: Number(item.count || item.m_count || item.song_count || item.total || item.list_count || item.songcount || 0) || 0,
   }));
 }
@@ -405,7 +405,7 @@ export function mapKugouPlaylistTrack(item: Record<string, any>): Track | null {
       artist: artistLabel || '未知歌手',
       artists: artists.map(a => a.name),
       album: stripKugouHtml(albumInfo.name || item.album_name || item.AlbumName || ''),
-      cover: kugouCoverUrl(String(item.cover || item.img || item.Image || albumInfo.img || albumInfo.cover || (item.trans_param && item.trans_param.union_cover) || '')),
+      cover: kugouCoverUrl(item.cover || item.img || item.Image || albumInfo.img || albumInfo.cover || item.trans_param?.union_cover),
       duration: Number(item.duration || (item.timelen ? Math.round(Number(item.timelen) / 1000) : 0) || item.Duration || 0) || 0,
       platform: 'kugou',
       sourceId: hash,
@@ -421,13 +421,6 @@ export function mapKugouPlaylistTrack(item: Record<string, any>): Track | null {
       },
     };
   } catch { return null; }
-}
-
-/** 酷狗封面 URL：替换 {size} 占位符 + 确保 HTTPS */
-function kugouCoverUrl(raw: string, size = 0): string {
-  const url = String(raw || '').trim();
-  if (!url) return '';
-  return url.replace(/\{size\}/g, String(size)).replace(/^http:\/\//, 'https://');
 }
 
 export class KugouAdapter implements PlatformAdapter {
@@ -505,7 +498,7 @@ export class KugouAdapter implements PlatformAdapter {
       const body = data?.data ?? {};
       if (page === 1) {
         name = stripKugouHtml(String(body.listname || body.list_info?.name || body.name || ''));
-        cover = kugouCoverUrl(String(body.pic || body.list_info?.pic || ''));
+        cover = kugouCoverUrl(body.pic || body.list_info?.pic, 'mid');
       }
       const raw: Array<Record<string, any>> = body.songs ?? body.info ?? body.list ?? [];
       if (!Array.isArray(raw) || !raw.length) break;
@@ -551,7 +544,7 @@ export class KugouAdapter implements PlatformAdapter {
 
       if (page === 1) {
         playlistName = stripKugouHtml(String(data?.data?.listname || '酷狗歌单'));
-        playlistCover = kugouCoverUrl(String(data?.data?.pic || ''));
+        playlistCover = kugouCoverUrl(data?.data?.pic, 'mid');
       }
 
       const rawList = data?.data?.info ?? [];
@@ -740,7 +733,7 @@ export class KugouAdapter implements PlatformAdapter {
             platform: 'kugou' as const,
             id,
             name: String(a.albumname ?? ''),
-            cover: kugouCoverUrl(String(a.imgurl || a.sizable_cover || ''), 400),
+            cover: kugouCoverUrl(a.imgurl || a.sizable_cover, 'mid'),
             artist: String(a.singername ?? ''),
             year: a.publishtime ? Number(String(a.publishtime).slice(0, 4)) || undefined : undefined,
             songCount: Number(a.songcount) || undefined,

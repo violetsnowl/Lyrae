@@ -65,7 +65,7 @@ try {
   assert.equal(kg.artist, '样本歌手');
   assert.equal(kg.album, '样本专辑');
   assert.equal(kg.duration, 284);
-  assert.equal(kg.cover, 'https://example.invalid/0/k.png');
+  assert.equal(kg.cover, 'https://example.invalid/600/k.png');
   assert.equal(kg.extra.albumId, 401);
   assert.equal(kg.extra.albumAudioId, 402);
   assert.equal(kg.extra.sqHash, 'c'.repeat(32));

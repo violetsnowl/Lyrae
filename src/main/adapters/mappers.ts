@@ -1,6 +1,7 @@
 import type { Track } from '../types';
 import { coverCandidates } from '../services/coverService';
 import { cleanMetadataText } from '../parsers/metadataText';
+import { coverAt, type CoverUse } from '../../lib/coverSize';
 
 /**
  * 纯函数字段映射：把各平台原始 JSON 中的不同字段统一转换为标准 Track。
@@ -70,6 +71,11 @@ export function mapQQTrack(raw: Record<string, any> | undefined | null): Track |
   }
 }
 
+/** 酷狗封面：地址里的 `{size}` 换成要用的尺寸，升 https。听音空间的原图另走 coverService。 */
+export function kugouCoverUrl(raw: unknown, use: CoverUse = 'card'): string {
+  return coverAt(String(raw || '').trim(), use).replace(/^http:/, 'https:');
+}
+
 export function mapKugouTrack(raw: Record<string, any> | undefined | null): Track | null {
   try {
     if (!raw || !raw.FileHash || !raw.SongName) return null;
@@ -79,7 +85,7 @@ export function mapKugouTrack(raw: Record<string, any> | undefined | null): Trac
       artist: cleanMetadataText(raw.SingerName) || '未知歌手',
       artists: cleanMetadataText(raw.SingerName).split(',').map(s => s.trim()).filter(Boolean),
       album: cleanMetadataText(raw.AlbumName),
-      cover: String(raw.Image || raw.AlbumImg || raw.trans_param?.union_cover || '').replace(/\{size\}/g,'0').replace(/^http:/,'https:'),
+      cover: kugouCoverUrl(raw.Image || raw.AlbumImg || raw.trans_param?.union_cover),
       duration: typeof raw.Duration === 'number' ? raw.Duration : 0,
       platform: 'kugou',
       sourceId: String(raw.FileHash),
@@ -112,7 +118,7 @@ export function mapKugouMobileTrack(raw: Record<string, any> | undefined | null)
         .map((s: string) => s.trim())
         .filter(Boolean),
       album: cleanMetadataText(raw.album_name),
-      cover: String(raw.imgurl || raw.album_img || '').replace(/\{size\}/g,'0').replace(/^http:/,'https:'),
+      cover: kugouCoverUrl(raw.imgurl || raw.album_img),
       duration: Number(raw.duration) || 0,
       platform: 'kugou',
       sourceId: String(raw.hash),

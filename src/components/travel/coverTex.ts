@@ -1,7 +1,6 @@
 import { squareBitmap } from '../../lib/coverBitmap';
 import { waitForCover } from '../../lib/coverRetry';
-import { thumbUrl } from '../../lib/space/smallCovers';
-import { bigUrl } from './covers';
+import { coverAt } from '../../lib/coverSize';
 
 /**
  * 穿行第二版的封面贴图：一张 256×256 × LAYERS 层的纹理数组，按最近使用分配层。
@@ -38,7 +37,7 @@ interface Upload extends Load {
   bmp: ImageBitmap;
 }
 
-const srcOf = (l: Load) => (l.q === 1 ? thumbUrl(l.url) : bigUrl(l.url));
+const srcOf = (l: Load) => coverAt(l.url, l.q === 1 ? 'mini' : 'mid');
 
 export class CoverTextures {
   readonly tex: WebGLTexture;
@@ -84,7 +83,7 @@ export class CoverTextures {
     if (e.st[2] === 0) {
       // 后进先出：小图后进队，先取。认不出的平台两种地址一样，只取一次
       this.request(e, { url, q: 2 });
-      if (e.q === 0 && e.st[1] === 0 && thumbUrl(url) !== bigUrl(url)) this.request(e, { url, q: 1 });
+      if (e.q === 0 && e.st[1] === 0 && coverAt(url, 'mini') !== coverAt(url, 'mid')) this.request(e, { url, q: 1 });
       this.pumpLoads();
     }
     return e.q ? e.layer : -1;

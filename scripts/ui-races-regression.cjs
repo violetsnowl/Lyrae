@@ -1,5 +1,5 @@
 // 真实界面里的「先后顺序」回归：在已构建的页面上（先 pnpm build）用替身桌面接口，故意让先点的那个慢回来。
-// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；封面没取到会自己再试；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
+// 覆盖：连点两张封面、连点两个歌单，结果都要停在最后点的那个；连点「显示二维码」只取一次码，退出去或码过期后不再查询；换歌只记「放到哪」，重开接得上；封面没取到会自己再试；歌单栏的小封面不取原图；玻璃折射不用位图；点下封面立刻有反应；悬停时缩放不冻住；前奏的大歌名不垫在封面后面；封面「错落」来回切。
 const assert = require('node:assert/strict');
 const { openHarness } = require('./ui-harness.cjs');
 
@@ -228,6 +228,26 @@ const { openHarness } = require('./ui-harness.cjs');
       await page.waitForFunction(() => window.__nebula?.total === 200 && window.__nebula.player.getState().song);
       assert.equal((await player(page)).title, '外来的歌');
     }),
+    test('歌单栏的小封面不取原图，四宫格也不取', async (page) => {
+      await page.mouse.move(700, 300);
+      await page.mouse.move(1, 450);
+      await page.waitForTimeout(400);
+      await page.getByRole('navigation', { name: '左侧工具' }).getByRole('button', { name: '歌单', exact: true }).click({ timeout: 2000 });
+      await page.locator('.sd-left .pl-row', { hasText: '慢歌单' }).first().waitFor({ timeout: 2000 });
+      const urls = await page.evaluate(() => ['慢歌单', '快歌单'].map((name) => {
+        const cv = [...document.querySelectorAll('.sd-left .pl-row')].find((r) => r.textContent.includes(name)).querySelector('.cv');
+        return [cv, ...cv.children].map((n) => /url\("(.*)"\)/.exec(getComputedStyle(n).backgroundImage)?.[1]).filter(Boolean);
+      }));
+      const kg = 'https://imge.kugou.com/stdmusic/400/20250101/a.jpg', ne = 'https://p1.music.126.net/x==/1.jpg?param=200y200';
+      assert.deepEqual(urls, [[ne], [kg, ne, kg, ne]]);
+    }, { patch: () => {
+      const api = window.nebulaAPI;
+      const kg = 'https://imge.kugou.com/stdmusic/0/20250101/a.jpg', ne = 'https://p1.music.126.net/x==/1.jpg';
+      window.nebulaAPI = new Proxy(api, { get: (o, k) => (k !== 'mergedList' ? o[k] : async () => {
+        const { data } = await o.mergedList();
+        return { ok: true, data: data.map((m) => ({ ...m, covers: m.name === '慢歌单' ? [ne] : [kg, ne] })) };
+      }) });
+    }, before: (page) => page.route(/kugou\.com|126\.net/, (route) => route.abort()) }),
     test('先点慢歌单再点快歌单：画面停在后点的歌单', async (page) => {
       await page.evaluate(() => { window.__delay.slow = 2200; });
       const row = (name) => page.locator('.sd-left .pl-row', { hasText: name }).first();

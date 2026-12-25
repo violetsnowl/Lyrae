@@ -135,7 +135,7 @@ await test('资料库歌单：先读名称封面再翻页读曲目（include=cat
   assert.equal(a.artist, '歌手甲');
   assert.equal(a.album, '专辑乙');
   assert.equal(a.duration, 201);
-  assert.equal(a.cover, 'https://is1-ssl.mzstatic.com/image/thumb/Fake/i.AAA/1000x1000bb.jpg');
+  assert.equal(a.cover, 'https://is1-ssl.mzstatic.com/image/thumb/Fake/i.AAA/600x600bb.jpg');
   assert.equal(a.originalUrl, '');
   assert.equal(a.fallbackUrl, '');
   assert.equal(a.platform, 'applemusic');
@@ -180,7 +180,7 @@ await test('歌单 404 给中文提示；歌单为空也能返回', async () => 
 
 await test('没封面的歌单用第一首补（tracks?limit=1）；目录歌单不补', async () => {
   const { adapter, bridge } = makeAdapter(() => ok([libSong('i.ZZZ', { catalogId: '9' })]));
-  assert.equal(await adapter.fetchPlaylistFirstCover('p.NOART'), 'https://is1-ssl.mzstatic.com/image/thumb/Fake/i.ZZZ/1000x1000bb.jpg');
+  assert.equal(await adapter.fetchPlaylistFirstCover('p.NOART'), 'https://is1-ssl.mzstatic.com/image/thumb/Fake/i.ZZZ/600x600bb.jpg');
   assert.deepEqual(bridge.calls[0], { path: '/v1/me/library/playlists/p.NOART/tracks', query: { limit: 1 } });
   assert.equal(await adapter.fetchPlaylistFirstCover('cn:pl.x'), '');
   assert.equal(bridge.calls.length, 1);
@@ -191,7 +191,7 @@ await test('封面模板：{w}x{h} / {f} 替换；非 http(s) 丢弃；mzstatic 
   assert.equal(appleArtworkUrl('https://a.mzstatic.com/x/{w}x{h}{c}.{f}', 600), 'https://a.mzstatic.com/x/600x600bb.jpg');
   assert.equal(appleArtworkUrl('javascript:alert(1)', 600), '');
   assert.equal(appleArtworkUrl(undefined, 600), '');
-  const c = coverCandidates({ platform: 'applemusic', cover: 'https://is1-ssl.mzstatic.com/image/thumb/Fake/k/1000x1000bb.jpg' });
+  const c = coverCandidates({ platform: 'applemusic', cover: 'https://is1-ssl.mzstatic.com/image/thumb/Fake/k/600x600bb.jpg' });
   assert.deepEqual(c, ['https://is1-ssl.mzstatic.com/image/thumb/Fake/k/1000x1000bb.jpg', 'https://is1-ssl.mzstatic.com/image/thumb/Fake/k/600x600bb.jpg']);
   assert.equal(mapAppleTrack({ id: '1', attributes: {} }), null, '没有标题的丢掉');
 });
@@ -479,7 +479,7 @@ await test('搜索（#232）：未登录时立即返回空，不调用页面引�
   assert.equal(hits[0].artist, '周杰伦');
   assert.equal(hits[0].platform, 'applemusic');
   assert.equal(hits[0].sourceId, '1440857781');
-  assert.ok(hits[0].cover.includes('1000x1000'), '封面走大图模板');
+  assert.ok(hits[0].cover.includes('600x600'), '封面按模板换成卡片尺寸');
   assert.ok(seen.some((r) => String(r.path).includes('/search')), '走的是目录搜索');
 });
 

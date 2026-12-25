@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { AccountState } from '../lib/accounts';
 import type { Track } from '../lib/catalog';
+import { coverAt } from '../lib/coverSize';
 import {
   hasDesktopAPI,
   type DesktopTrack,
@@ -124,9 +125,10 @@ function Cover({ src, className }: { src?: string; className: string }) {
   );
 }
 
-/** 整合歌单 2x2 拼贴封面（1 张或缺失时退回常规 Cover）。 */
-function CollageCover({ src, covers, className }: { src?: string; covers?: string[]; className: string }) {
-  const pics = (covers ?? []).filter(Boolean).slice(0, 4);
+/** 歌单封面：整合歌单是 2x2 拼贴，其余一张。平台给的常是原图（见过 4000 像素、20MB 的），这里最大只显示 96px，取小一档。 */
+function PlaylistCover({ src, covers, className }: { src?: string; covers?: string[]; className: string }) {
+  const four = (covers ?? []).filter(Boolean).slice(0, 4);
+  const pics = (four.length ? four : src ? [src] : []).map((u) => coverAt(u, 'mid'));
   if (pics.length >= 2) {
     return (
       <span className={`${className} cv-collage`} aria-hidden="true">
@@ -137,7 +139,7 @@ function CollageCover({ src, covers, className }: { src?: string; covers?: strin
       </span>
     );
   }
-  return <Cover src={pics[0] || src} className={className} />;
+  return <Cover src={pics[0]} className={className} />;
 }
 
 /** 歌单详情里的一行歌曲（1500 首也要顺滑：memo + content-visibility）。 */
@@ -594,7 +596,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                   onClick={open}
                   onKeyDown={(e) => activateOnKey(e, open)}
                 >
-                  <CollageCover covers={m.covers} className="cv" />
+                  <PlaylistCover covers={m.covers} className="cv" />
                   <span className="lbl">
                     <span className="nm">{m.name}</span>
                     <small>
@@ -635,7 +637,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                     onClick={open}
                     onKeyDown={(e) => activateOnKey(e, open)}
                   >
-                    <Cover src={pl.cover} className="cv" />
+                    <PlaylistCover src={pl.cover} className="cv" />
                     <span className="lbl">
                       <span className="nm">{pl.name}</span>
                       <small>
@@ -675,7 +677,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                   onClick={open}
                   onKeyDown={(e) => activateOnKey(e, open)}
                 >
-                  <Cover src={item.cover} className="cv" />
+                  <PlaylistCover src={item.cover} className="cv" />
                   <span className="lbl">
                     <span className="nm">{item.name}</span>
                     <small>
@@ -871,7 +873,7 @@ export const PlaylistDock = memo(function PlaylistDock({
         >
           <IconChevronLeft size={18} />
         </button>
-        <CollageCover src={detailCover} covers={detailCovers} className="cv" />
+        <PlaylistCover src={detailCover} covers={detailCovers} className="cv" />
         <span className="pl-bar-name">{liveMerged?.name ?? sel.name}</span>
         <button
           type="button"
@@ -939,7 +941,7 @@ export const PlaylistDock = memo(function PlaylistDock({
       {sel && selMeta && (
         <>
           <div className="pl-head">
-            <CollageCover src={detailCover} covers={detailCovers} className="cv" />
+            <PlaylistCover src={detailCover} covers={detailCovers} className="cv" />
             <div className="pl-info">
               <h3 title={liveMerged?.name ?? sel.name}>{liveMerged?.name ?? sel.name}</h3>
               <div className="meta">
@@ -1159,7 +1161,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                     onClick={toggle}
                     onKeyDown={(e) => activateOnKey(e, toggle)}
                   >
-                    <Cover src={pl.cover} className="cv" />
+                    <PlaylistCover src={pl.cover} className="cv" />
                     <span className="lbl">
                       <span className="nm">{pl.name}</span>
                       <small>

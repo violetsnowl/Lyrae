@@ -43,11 +43,6 @@ export function mapKugouRecommendation(raw: Row): Track | null {
     privilege: number(raw.privilege), ...isrcFrom(raw) } };
 }
 
-const kugouCover = (...values: unknown[]) => {
-  const raw = values.map(text).find(Boolean) ?? '';
-  return safeCover(raw.replace(/\{size\}/g, '400'));
-};
-
 /**
  * 酷狗「推荐卡」（youth/v1/song/single_card_recommend）的歌曲，以及听歌排行（user listen）的行。
  * 字段与日推不同：标题在 `ori_audio_name`（+ 后缀），歌手在 `authors[]`，歌曲本体在 `audio_info`
@@ -72,7 +67,7 @@ export function mapKugouCardRecommendation(raw: Row): Track | null {
   const seconds = milliseconds > 10000 ? Math.round(milliseconds / 1000) : milliseconds;
   const track = mapKugouMobileTrack({
     hash, songname: title, singername: artists.join(','), album_name: text(album.album_name || raw.album_name), album_id: album.album_id ?? raw.album_id,
-    imgurl: kugouCover(album.sizable_cover, info.trans_param?.union_cover, raw.sizable_cover, raw.image), duration: seconds,
+    imgurl: safeCover([album.sizable_cover, info.trans_param?.union_cover, raw.sizable_cover, raw.image].find(text)), duration: seconds,
   });
   if (!track) return null;
   return { ...track, extra: { ...track.extra, mixSongId: raw.mixsongid, albumAudioId: raw.album_audio_id,

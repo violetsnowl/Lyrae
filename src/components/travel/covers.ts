@@ -1,3 +1,5 @@
+import { coverAt } from '../../lib/coverSize';
+
 /**
  * 穿行用的封面大图（初版）：星层的缩略图只有 72px，穿行里近处的封面要画到 200–300px，所以另取一份较大的图，
  * 载入时一次性裁成圆角、轻微降饱和与亮度（「柔化压暗」，不在每帧上做滤镜），之后每帧只 drawImage。
@@ -18,15 +20,6 @@ const cache = new Map<string, Entry>();
 /** 后进先出：每帧从远往近请求，最近的封面最后进队、最先取 */
 const queue: string[] = [];
 let running = 0;
-
-/** 较大的封面图地址（约 300px）。穿行第二版（coverTex.ts）也用它。 */
-export function bigUrl(url: string): string {
-  if (/y\.gtimg\.cn\//.test(url) && /R\d+x\d+/.test(url)) return url.replace(/R\d+x\d+/, 'R300x300');
-  if (/\.music\.126\.net\//.test(url)) return `${url.split('?')[0]}?param=200y200`;
-  if (url.includes('{size}')) return url.replace('{size}', '300');
-  if (url.includes('{w}')) return url.replace('{w}', '300').replace('{h}', '300');
-  return url;
-}
 
 function prepare(img: HTMLImageElement): HTMLCanvasElement | null {
   const c = document.createElement('canvas');
@@ -67,7 +60,7 @@ function pump(): void {
     };
     img.onload = () => done(prepare(img));
     img.onerror = () => done(null);
-    img.src = bigUrl(url);
+    img.src = coverAt(url, 'mid');
   }
 }
 

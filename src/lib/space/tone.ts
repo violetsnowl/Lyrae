@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { coverAt } from '../coverSize';
 import { smallCovers } from './smallCovers';
 
 /**
@@ -121,8 +122,8 @@ function loadCache(): void {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return;
     const obj = JSON.parse(raw) as Record<string, number[] | 0>;
-    // 以前没取到也会存成 0，分不出是哪一种：都当没取过
-    for (const [k, v] of Object.entries(obj)) if (v) tones.set(k, [v[0]!, v[1]!, v[2]!]);
+    // 以前没取到也会存成 0，分不出是哪一种：都当没取过。以前存的可能是别的尺寸的地址（#481），颜色一样，换成现在的写法接着用
+    for (const [k, v] of Object.entries(obj)) if (v) tones.set(coverAt(k, 'card'), [v[0]!, v[1]!, v[2]!]);
   } catch {
     /* 缓存坏了就重新取 */
   }

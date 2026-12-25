@@ -154,7 +154,7 @@ await test('手机端票据下「我的歌单」请求用手机端参数、手�
  const adapter=new KugouAdapter(http,newStore(MOBILE_COOKIE));
  const lists=await adapter.fetchMyPlaylists();
  assert.deepEqual(lists.map(l=>[l.id,l.name,l.trackCount]),[['collection_3_42_7_0','我喜欢',12],['5','跑步',3]]);
- assert.equal(lists[0].cover,'https://x/0/a.jpg');
+ assert.equal(lists[0].cover,'https://x/400/a.jpg');
  assert.equal(adapter.lastPlaylistError,null);
  const {url,o}=calls[0];
  const u=new URL(url);

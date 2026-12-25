@@ -278,7 +278,7 @@ flowchart TD
 - **类型与注册**：`src/main/types.ts` 的 `Platform`；`adapters/index.ts` 的 `createAdapters`（`Record<Platform,…>`，漏了编译报错）和 `resolveAdapterByUrl`（歌单链接识别）；`http.ts` 的 `PLATFORM_HEADERS`；`src/main/index.ts` 导出。
 - **播放**：`services/songResolver.ts` 的 `PLAYABLE`（不在里面的平台不会用本平台取链，也不会被当兜底）和 `LEVELS`；`services/platformRouter.ts` 的兜底候选（只有想让它给别的平台兜底时才加）；`audioProxy.ts` 的 `HOSTS`（音频域名不在里面会 403）；`electron/main.cjs` 的请求头注入和跨域放行。
 - **登录**：`login/<平台>Login.ts` 的 `getAccount`；`cookieStore.ts` 的 `validatePlatformCookie`；`login/index.ts` 的 `create<平台>LoginAdapter`（`kind`：qr / window / oauth）；`main.cjs` 的 `loginAdapters` 和登录函数（官方网页登录用内嵌页面弹窗 `sheetHost`，独立 partition，退出登录时在 `onCookieClear` 里一并清空；需要 Google 账号的走默认浏览器）；`ipc.ts` 的登录通道、`preload.cjs`、`lib/playlist/ipcClient.ts` 的类型。注意 `qq-session-regression` 会按源码文本截取 `createQqLoginWindow(` 到 `createKugouLoginWindow(` 之间执行，新函数不要插在这两者中间。
-- **封面**：`services/coverService.ts` 的改写规则与允许的图片域名。
+- **封面**：`lib/coverSize.ts` 加一行（尺寸写在哪、各种用处取哪一档，先实际取过再写）；`services/coverService.ts` 的允许图片域名。
 - **前端**：新的登录方式（`kind`）不用改启动探活（`useAccounts` 只跳过 unavailable，#187）；`components/platforms.ts`（名称、logo、`DOCK_PLATFORM_ORDER`）；`AccountDock.tsx` 的 `<平台>Login` 组件、`PlatformLogin` 分支、`LOGIN_HOW`；`lib/quality.ts` 的 `PLATFORM_NAME`；`SearchBar.tsx` 的 `platformLabel`；`lib/shareLink.ts`；`PlaylistDock.tsx` 与 `EmptyNebula.tsx` 里列平台名的文字。
 - **测试**：`scripts/import-regression.mjs` 加该平台的样例；新增 `scripts/<平台>-regression.mjs` 接入 `qa:backend`；`router-regression` 要照常通过。
 - **文档**：`PLATFORM_MATRIX.md` 加一列。
@@ -333,6 +333,7 @@ flowchart TD
 - 扫描：`main/services/wallpaperLibrary.ts` 从注册表 + `libraryfolders.vdf` 找 Steam 库，读创意工坊 `431960`、`projects/myprojects` 与 WE 自带的 `projects/defaultprojects` 下的 `project.json`，30 秒快照缓存，并发调用共用一次扫描。类型：video / image 可直接用；scene（`scene.pkg` 或未打包的入口 json）、web（入口 html）、application；没写 type 的按入口扩展名推断。只有 `dependency` 没有 type 的是 `preset`：扫描后 `linkPresets` 按创意工坊 id 接到本机的原壁纸（画面取原壁纸目录 `baseRoot`，标题 / 预览用预设自己的，参数值存 `presetValues`），原壁纸不在本机的保持 preset。
 - 视频编码：扫描时读 MP4 / MOV 的 moov 盒子（只跳读盒子头，不解码），取首个视频轨的样本描述。mpeg4 Part 2、ProRes 等 Chromium 解不了的标为不可放；hevc 由渲染进程按 `MediaSource.isTypeSupported` 判断显卡硬解。结果按「路径 + 大小 + 修改时间」缓存。
 - 协议 `wallpaper://{media|preview|clip}/<id>?token=…`：id 是项目路径的哈希（跨启动稳定），token 每次启动随机。按扩展名回 MIME，支持 Range（含 `bytes=-N`），回 `Access-Control-Allow-Origin: *`（背景媒体以 CORS 加载，取色画布不被污染）。
+- 封面取多大：各家图床在地址里写尺寸的规则只在 `lib/coverSize.ts`（#481，前后端共用）。要哪一档用 `coverAt(地址, 用处)`，别在别处自己换地址，也别按歌曲的平台判断——合并歌单里的歌会借另一家的封面。歌曲的 `cover` 一律是 `card` 那一档（`toFrontendTrack` 兜底换旧地址），显示得更小、数量又多的地方再往下取。
 - 封面没取到：显示「正在放的这首」封面的地方都用 `lib/coverRetry.ts`（#479）。`<img>` 的 `onLoad` 调 `coverCame`、`onError` 调 `useCover().onLost`，`lost` 时显示占位；取色这类没有 `<img>` 的用 `waitForCover`。新加这类地方照接，不要用 CSS 背景图（失败没有通知）。一次上千张的小图（取色 `space/tone.ts`、星云小封面 `space/thumbs.ts`）走 `space/smallCovers.ts`（#480）：每家图床各走各的，没取到的合在一起等，隔一阵每家派两张探路。大图小图共用 `coverRetry.ts` 里图床的账，新加这类取图也要走它，不要自己 `new Image()` 一把放出去。
 - 背景持久化：`lib/backgrounds.ts` 存不带 token 的 `wallpaper://media/<id>`；`useBackground` 启动时先按跟随封面显示，再经 `wallpaperSet(id)` 换到本次的地址（用户这次已手动换过背景则不覆盖）。
 - 网格预览小片（`lib/wallpaperClip.ts`）：视频卡片不播 4K 原片。第一次看到某张时，隐藏 `<video>` 播原片、逐帧画到 640 宽画布、`MediaRecorder` 录成 webm（原片 ≤20 秒整段录，循环不跳；更长录前 12 秒），录制中卡片直接显示画布；录好经 `nebula:wallpaper:save-clip` 存到 `userData/wallpaper-previews/<id>-<版本>.webm`，版本随原片大小 / 修改时间变。同时最多录 2 张，只有视野内的卡片挂视频，滚出即卸载。

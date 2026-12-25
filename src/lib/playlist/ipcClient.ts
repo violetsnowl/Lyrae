@@ -1,4 +1,5 @@
 import type { Track, TrackAltSource } from '../catalog';
+import { coverAt } from '../coverSize';
 import type { ConstellationSource, ConstellationResult } from '../../main/services/recommendationSnapshots';
 import type { FlowSource, FlowState, FlowFeedback, FlowHistoryEntry, RecommendationFlow } from '../../main/services/recommendationFlow';
 import type { FlowOptions } from '../recommendation/flowModes';
@@ -481,7 +482,8 @@ export function toFrontendTrack(
     sourceId: t.sourceId,
     album: t.album,
     // 旧版把本地封面编码在曲目里（而且编错了，从来显示不出来），会话因此大到每次换歌都卡：恢复时丢掉
-    cover: t.cover?.startsWith('data:') ? '' : t.cover,
+    // 存档里的地址可能是以前的尺寸（酷狗原图、Apple 1000），一律换成卡片用的（#481）
+    cover: t.cover?.startsWith('data:') ? '' : t.cover && coverAt(t.cover, 'card'),
     coverInfo: t.coverInfo,
     duration: t.duration,
     trial: extra?.trial,

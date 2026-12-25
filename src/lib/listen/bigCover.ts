@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Track } from '../catalog';
 import { hasDesktopAPI, toBackendTrack, type DesktopCoverInfo, type PlaybackMetadata } from '../playlist/ipcClient';
-import { hiResCover } from './coverUrl';
+import { coverAt } from '../coverSize';
 
 /**
  * 听音空间的大封面用哪张图（#158，NEBULA_UI_SYSTEM §9.9「封面清晰度」）。
@@ -9,7 +9,7 @@ import { hiResCover } from './coverUrl';
  * 1. 小封面（卡片、播放条都在用，通常已在缓存里）地址里写明的边长已经够用 → 直接用小图。
  * 2. 否则问后端原图的实际像素：歌曲自带的 coverInfo 已实测（verified）就用它，没实测就让主进程读图片文件头（coverInfo IPC）。
  *    原图实测比小图大 → 用原图；原图比需要的大 1.5 倍以上时先用平台服务端缩好的尺寸（见 verifiedCandidates）。
- * 3. 读不出实际像素 → 退回按平台规则猜的大图（hiResCover）。
+ * 3. 读不出实际像素 → 退回按平台规则猜的大图（coverSize.ts 的 big，1000 不够用时先试原图）。
  * 4. 任何一张都要先在后台解码成功才用；都不行就一直是小图，不会出现空白或裂图。
  *
  * 结果按歌曲记在内存里（最多 200 首，连同当时按多大的尺寸取的），切回同一首立刻是大图；窗口放大后不够用会重新取。
@@ -31,10 +31,9 @@ function keyOf(s: Track): string {
   return `${s.source}:${s.sourceId ?? s.id}:${s.cover ?? ''}`;
 }
 
-/** 小封面地址里写明的边长（网易云 `param=500y500`、QQ `R300x300`）；认不出返回 0。 */
+/** 小封面地址里写明的边长（网易云 `param=500y500`、QQ `R300x300`、酷狗 `stdmusic/600`、Apple `600x600bb`）；认不出返回 0。 */
 export function statedPx(url: string): number {
-  const m = url.match(/[?&]param=(\d+)y(\d+)/) ?? url.match(/R(\d+)x(\d+)/);
-  return m ? Math.min(Number(m[1]), Number(m[2])) : 0;
+  return Number(/(?:[?&]param=|\/T\d{3}R|\/stdmusic\/(?=\d{1,4}\/)|\/(?=\d+x\d+bb\.))(\d+)/.exec(url)?.[1] ?? 0);
 }
 
 /** 大封面需要的边长（物理像素）= 封面 CSS 边长（`--ls-cv`，1600×900 下 380px）× 设备像素比。 */
@@ -51,18 +50,17 @@ export function neededPx(): number {
  * 原图比需要的大 1.5 倍以上时（QQ、酷狗常见 1500–3000 像素、几兆一张），先用平台服务端缩好的尺寸，省流量和解码内存；
  * 缩好的打不开再用原图。
  */
-export function verifiedCandidates(info: DesktopCoverInfo, small: string, source: string, need: number): string[] {
+export function verifiedCandidates(info: DesktopCoverInfo, small: string, need: number): string[] {
   const side = Math.min(info.width ?? 0, info.height ?? 0);
   const out: string[] = [];
   if (side > need * 1.5) {
-    if (source === 'netease' && /\.music\.126\.net\//.test(info.url)) {
+    if (/\.music\.126\.net\//.test(info.url)) {
       const n = Math.min(side, Math.ceil(need / 100) * 100);
       out.push(`${info.url.split('?')[0]}?param=${n}y${n}`);
-    } else if (source === 'qq' && /R\d+x\d+/.test(small) && need <= 864) {
-      // QQ 只有固定几档；800 比需要的最多小 8%，看不出来
-      out.push(small.replace(/R\d+x\d+/, 'R800x800'));
-    } else if (small.includes('{size}') && need <= 1000) {
-      out.push(small.replace('{size}', '1000'));
+    } else {
+      // QQ 是 800，比需要的最多小 8%，看不出来；酷狗、Apple 是 1000；别家没有这一档
+      const big = coverAt(small, 'big');
+      if (big !== small && need <= (/y\.gtimg\.cn\//.test(small) ? 864 : 1000)) out.push(big);
     }
   }
   out.push(info.url);
@@ -82,7 +80,7 @@ function decodes(url: string): Promise<boolean> {
 }
 
 /** 这首歌该用哪张图；'' = 现在什么都取不到，先用小图，但别记成结果，下次再问。 */
-async function resolveBig(song: Track, need: number): Promise<string> {
+export async function resolveBig(song: Track, need: number): Promise<string> {
   const small = song.cover ?? '';
   const stated = statedPx(small);
   if (stated >= need) return small;
@@ -103,12 +101,14 @@ async function resolveBig(song: Track, need: number): Promise<string> {
     const side = Math.min(info.width ?? 0, info.height ?? 0);
     // 原图并不比小图大：小图就是最清楚的
     if (stated && side <= stated) return small;
-    for (const url of verifiedCandidates(info, small, song.source, need)) {
+    for (const url of verifiedCandidates(info, small, need)) {
       if (url === small || (await decodes(url))) return url;
     }
   }
-  const guess = hiResCover(small);
-  if (guess !== small && (await decodes(guess))) return guess;
+  for (const use of need > 1000 ? (['raw', 'big'] as const) : (['big'] as const)) {
+    const guess = coverAt(small, use);
+    if (guess !== small && (await decodes(guess))) return guess;
+  }
   // 连小图也取不到：是这会儿网络不行，不是没有大图
   return (await decodes(small)) ? small : '';
 }

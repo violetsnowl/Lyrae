@@ -204,7 +204,7 @@ try {
     assert.equal(query.get('signature'), api.kugouMobileSign(params, JSON.stringify(body)), '签名覆盖整个请求体');
     assert.deepEqual(list.map(item => item.sourceId), ['A'.repeat(31) + '1', 'A'.repeat(31) + '2']);
     assert.equal(list[0].platform, 'kugou');
-    assert.equal(list[0].cover, 'https://imge.kugou.com/stdmusic/0/20250101/x.jpg');
+    assert.equal(list[0].cover, 'https://imge.kugou.com/stdmusic/600/20250101/x.jpg');
     assert.equal(list[0].extra.mixSongId, 4001);
     assert.equal(list[0].originalUrl + list[0].fallbackUrl, '');
     assert.equal(providers['kugou-fm'].ready(kugouCookie(true)), true);

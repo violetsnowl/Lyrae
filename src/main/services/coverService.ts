@@ -1,30 +1,23 @@
 import type {Track,CoverInfo} from '../types';
 import {withRequestScope,requestScope} from '../requestScope';
+import {coverAt} from '../../lib/coverSize';
 
-/** 原图优先，保留有效的小图作为候选；不下载后重采样。 */
+/** 听音空间的大图按顺序问哪几张：最大的、够用的、曲目里存的那张；不下载后重采样。按地址认图床，不看歌是哪家的（合并歌单会借别家的封面）。 */
 export function coverCandidates(track:Pick<Track,'platform'|'cover'>):string[] {
   const raw=track.cover;if(!/^https?:\/\//i.test(raw))return [];
   try{
     const u=new URL(raw);
     // 酷我多级 CDN 的 https 证书与域名不匹配：保持原协议，不升级。
-    if(track.platform==='kuwo' || track.platform==='bodian')return [u.href];
-    u.protocol='https:';
-    if(track.platform==='netease'){u.searchParams.delete('param');return [...new Set([u.href,raw])];}
-    if(track.platform==='qq')return [...new Set([u.href.replace(/T002R\d+x\d+M000/,'T002M000'),u.href.replace(/T002R\d+x\d+M000/,'T002R800x800M000'),raw])];
-    if(track.platform==='kugou')return [...new Set([u.href.replace(/\{size\}|%7Bsize%7D/gi,'0').replace(/\/stdmusic\/\d+\//,'/stdmusic/0/'),u.href.replace(/\{size\}|%7Bsize%7D/gi,'1000'),raw])];
+    if(/\.kuwo\.cn$/i.test(u.hostname))return [u.href];
     // 汽水图床不认不带后缀的地址（400）；原图用 ~tplv-obj.image（#183 实测）。
-    if(track.platform==='qishui'){u.pathname=u.pathname.replace(/~[^/]*$/,'')+'~tplv-obj.image';return [...new Set([u.href,raw])];}
+    if(/\.(?:douyinpic|byteimg)\.com$/i.test(u.hostname))return [...new Set([`https://${u.host}${u.pathname.replace(/~[^/]*$/,'')}~tplv-obj.image`,raw])];
+    const url=raw.replace(/^http:/i,'https:');
     // YouTube：封面是视频缩略图，有视频 ID 时优先试最大的 maxres，再 hq，最后原地址（maxres 不是每个视频都有）。
     if(track.platform==='ytmusic'){
       const id=u.pathname.match(/^\/vi(?:_webp)?\/([A-Za-z0-9_-]{11})\//)?.[1];
-      if(id && /(?:^|\.)ytimg\.com$/i.test(u.hostname))return [...new Set([`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,`https://i.ytimg.com/vi/${id}/hqdefault.jpg`,u.href])];
+      if(id && /(?:^|\.)ytimg\.com$/i.test(u.hostname))return [...new Set([`https://i.ytimg.com/vi/${id}/maxresdefault.jpg`,`https://i.ytimg.com/vi/${id}/hqdefault.jpg`,url])];
     }
-    // Apple Music：封面是 mzstatic 的尺寸模板，适配器已换成 1000x1000；大图不可用时退到 600x600，最后原地址。
-    if(track.platform==='applemusic' && /(?:^|\.)mzstatic\.com$/i.test(u.hostname)){
-      const small=u.href.replace(/\/\d+x\d+(?=[a-z0-9-]*\.(?:jpe?g|png|webp)$)/i,'/600x600');
-      return [...new Set([u.href,small])];
-    }
-    return [u.href];
+    return [...new Set([coverAt(url,'raw'),coverAt(url,'big'),url])];
   }catch{return [];}
 }
 export function imageDimensions(b:Buffer):{width:number;height:number}|null {

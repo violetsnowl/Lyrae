@@ -5,6 +5,7 @@ import type {
   Platform,
   Track,
 } from '../types';
+import { coverAt } from '../../lib/coverSize';
 import { coverCandidates } from './coverService';
 import { recordingMatch, titleKeys } from './recordingMatch';
 import { SOURCE_ORDER } from './searchGroup';
@@ -138,12 +139,14 @@ export function collectCollageCovers(
   const seen = new Set<string>();
   const addUrl = (raw?: string) => {
     const url = String(raw || '').trim();
-    if (!/^https?:\/\//i.test(url) || seen.has(url)) return;
-    seen.add(url);
+    // 同一张图可能带着不同的尺寸：歌曲封面和歌单封面取的不是同一档
+    const same = coverAt(url, 'mini');
+    if (!/^https?:\/\//i.test(url) || seen.has(same)) return;
+    seen.add(same);
     picked.push(url);
   };
   for (const t of tracks) {
-    addUrl(t.coverInfo?.url || t.cover);
+    addUrl(t.cover || t.coverInfo?.url);
     if (picked.length >= limit) return picked;
   }
   for (const s of sources) {

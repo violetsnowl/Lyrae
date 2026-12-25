@@ -180,7 +180,7 @@ export function mapAppleTrack(item: AppleMusicResource, storefront?: string): Tr
     title: a.name,
     artist: a.artistName ?? '',
     album: a.albumName ?? '',
-    cover: appleArtworkUrl(a.artwork?.url, 1000),
+    cover: appleArtworkUrl(a.artwork?.url, 600),
     duration: Math.round(Number(a.durationInMillis) / 1000) || 0,
     platform: 'applemusic',
     sourceId: key,

@@ -77,7 +77,7 @@ try {
     assert.deepEqual(track.artists, ['歌手甲', '歌手乙']);
     assert.equal(track.album, '样本专辑');
     assert.equal(track.duration, 300);
-    assert.equal(track.cover, 'https://imge.kugou.com/stdmusic/400/a.jpg');
+    assert.equal(track.cover, 'https://imge.kugou.com/stdmusic/600/a.jpg');
     assert.equal(track.extra.albumAudioId, '469639223');
     assert.equal(track.extra.hqHash, 'abd57a12');
     assert.equal(track.originalUrl + track.fallbackUrl, '');
@@ -87,7 +87,7 @@ try {
     assert.equal(row.title, '排行歌');
     assert.equal(row.artist, '歌手');
     assert.equal(row.duration, 285);
-    assert.equal(row.cover, 'https://imge.kugou.com/stdmusic/400/b.jpg');
+    assert.equal(row.cover, 'https://imge.kugou.com/stdmusic/600/b.jpg');
     assert.equal(api.mapKugouCardRecommendation({ audio_info: {}, ori_audio_name: '没有 hash' }), null);
     assert.equal(api.mapKugouCardRecommendation(null), null);
   });

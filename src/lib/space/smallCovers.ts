@@ -1,3 +1,4 @@
+import { coverAt } from '../coverSize';
 import { answered, coversBack, GIVE_UP, hostOf, isOpen, onCoversBack, onRoadFree, SCOUTS, SLOW, type Host } from '../coverRetry';
 
 /**
@@ -15,14 +16,6 @@ const OWN = 3;
 const OWN_WAIT = 20000;
 /** 这么久以内有图回来过，算正在取 */
 const ALIVE = 10000;
-
-/** 只要很小的图：QQ R90x90、网易云 48×48、酷狗 100；认不出的原样用。 */
-export function thumbUrl(url: string): string {
-  if (/y\.gtimg\.cn\//.test(url) && /R\d+x\d+/.test(url)) return url.replace(/R\d+x\d+/, 'R90x90');
-  if (/\.music\.126\.net\//.test(url)) return `${url.split('?')[0]}?param=48y48`;
-  if (url.includes('{size}')) return url.replace('{size}', '100');
-  return url;
-}
 
 interface Job {
   host: Host;
@@ -178,7 +171,7 @@ export function smallCovers(limit: number, done: (url: string, img: HTMLImageEle
     img.decoding = 'async';
     img.onload = () => end(true);
     img.onerror = () => end(false);
-    img.src = job.own && job.fails >= 3 ? url : thumbUrl(url); // 图床是通的、小图总取不到：可能没有这个尺寸，换原图
+    img.src = job.own && job.fails >= 3 ? url : coverAt(url, 'mini'); // 图床是通的、小图总取不到：可能没有这个尺寸，换原图
   };
 
   /** fresh = 这家刚刚才出事 */
