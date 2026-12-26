@@ -73,12 +73,22 @@ export function airAlpha(u: number): number {
 }
 
 /**
- * 错落：歌名相对卡片的缩放。封面有大有小，歌名在屏幕上一样大，像画廊里的展签：
- * 跟着普通大小的封面走，但不小于 12.5px（默认远近下照着缩会只剩十个像素）、不大于 15px。s = 卡片现在的缩放。
+ * 错落：当前镜头下全屏统一的展签字号（px）。
+ * 只随镜头缩放柔和呼吸（12.5–14.5px），与卡片自身大/中/小、是否悬停或正在长大无关，
+ * 从而保证缩小时悬停小卡与大卡字号一致、点击放大与切歌长大过程字号纹丝不动。
  */
-export function captionK(s: number, mag: number): number {
-  const px = 13 * s * (BASE / Math.max(BASE, mag));
-  return Math.min(15, Math.max(12.5, px)) / (13 * s);
+export function stageCapPx(zoom: number, delta: number): number {
+  const px = 13 * zoom * BASE * (1 + delta * 0.65);
+  return Math.min(14.5, Math.max(12.5, px));
+}
+
+/**
+ * 错落：歌名相对卡片的缩放。传入舞台统一的 capPx 时与 CSS 实时公式严格一致；
+ * 未传 capPx 时按旧公式回退（供独立单测与防压盖估算）。
+ */
+export function captionK(s: number, mag: number, capPx?: number): number {
+  const px = capPx ?? Math.min(14.5, Math.max(12.5, 13 * s * (BASE / Math.max(BASE, mag))));
+  return px / (13 * Math.max(0.05, s));
 }
 
 /**
@@ -111,7 +121,6 @@ export function boundedCardStyle(card: CardSpec, pan: { x: number; y: number }, 
     '--card-filter': 'none',
     '--meta-a': p.u < 0.3 && zoom > 0.55 ? 1 : 0,
     '--card-a': (Number.isNaN(frameAlpha[card.id] ?? NaN) ? airAlpha(p.u) : frameAlpha[card.id]!).toFixed(3),
-    ...(mag === undefined ? null : { '--cap-k': captionK(Math.min(3.4, p.s), mag).toFixed(3) }),
     zIndex: Math.round((1 - Math.min(1, p.u)) * 5000) + 1,
   } as CSSProperties;
 }

@@ -1,5 +1,5 @@
-// 封面怎么摆：错落（lib/space/stagger.ts，舞台实验室开关，默认均匀）。离线，不开浏览器。
-// 盯四件事：谁也不压谁、门面有规矩（不是随便放大）、每首歌还在原来那一带、正在放的那张长大和缩回都干净。
+// 封面怎么摆：错落 · 现版（lib/space/stagger.ts）与错落 · 新版（lib/space/rhythm.ts），舞台实验室开关，默认均匀。离线，不开浏览器。
+// 盯五件事：谁也不压谁、尺度与门面有规矩、每首歌还在原来那一带、正在放的那张长大和缩回都干净、重骰有效且零重叠。
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -42,7 +42,7 @@ store.set('music-nebula.cover-tones.v1', JSON.stringify(tones));
 try {
   const out = path.join(temp, 'stagger.cjs');
   buildSync({
-    stdin: { contents: `export * from './space/world'; export * from './space/stagger'; export * from './space/lab'; export { snapCard } from './space/crisp'; export { captionK } from './space/active'; export { lensDelta, project, sized } from './space/lens';`, resolveDir: 'src/lib', loader: 'ts' },
+    stdin: { contents: `export * from './space/world'; export * from './space/stagger'; export * from './space/rhythm'; export * from './space/lab'; export { snapCard } from './space/crisp'; export { captionK, stageCapPx } from './space/active'; export { lensDelta, project, sized } from './space/lens';`, resolveDir: 'src/lib', loader: 'ts' },
     bundle: true, platform: 'node', format: 'cjs', outfile: out, logLevel: 'error', define: { 'import.meta.env': '{}' }, nodePaths: ['node_modules'],
   });
   const fresh = () => {
@@ -61,7 +61,12 @@ try {
   const M = fresh();
   assert.equal(M.stageLens(), M.getSpaceLab().lens, '均匀时透镜强度原样');
   M.setSpaceLab({ spread: 'stagger' });
-  assert.equal(fresh().getSpaceLab().spread, 'stagger', '打开以后记得住');
+  assert.equal(fresh().getSpaceLab().spread, 'stagger', '打开现版错落记得住');
+  M.setSpaceLab({ spread: 'rhythm' });
+  assert.equal(fresh().getSpaceLab().spread, 'rhythm', '打开新版错落记得住');
+  assert.ok(M.stageLens() < M.getSpaceLab().lens * 0.56, '新版错落透镜更克制');
+  M.rerollSpread();
+  assert.equal(fresh().getSpaceLab().spreadSeed, 1, '重骰种子递增且记得住');
   store.delete(KEY);
 
   const build = (mode, songs) => (mode === 'cluster' ? M.buildCluster(songs) : mode === 'random' ? M.buildRandom(songs) : M.buildChroma(songs));
@@ -216,10 +221,79 @@ try {
     assert.ok(longest >= 3, `最难的那首也只用了 ${longest} 帧，说明又挤进一帧里算了`);
   }
 
+  // —— 新版错落（四阶黄金韵律 rhythm）：全规模 × 三排法零重叠、四阶完整、低饱和不冷落、大星团多主峰、主角长大复原 ——
+  let rhythmSlowest = 0;
+  for (const [n, songs] of lists) {
+    for (const mode of MODES) {
+      const name = `rhythm ${mode} ${n} 首`;
+      const even = build(mode, songs);
+      const px0 = even.px.slice();
+      const t0 = performance.now();
+      const w = M.rhythm(even, songs);
+      rhythmSlowest = Math.max(rhythmSlowest, performance.now() - t0);
+      assert.deepEqual(even.px, px0, `${name}：不改第一层的结果`);
+      assert.equal(w.px.length, n);
+      assert.ok([...w.px, ...w.py].every((v) => v >= 0 && v < w.period), `${name}：都落在画布里`);
+      if (!n) continue;
+      assert.ok(deepest(w) <= 0.5, `${name}：有封面相叠 ${deepest(w).toFixed(1)}`);
+
+      const l3 = [...w.mag.keys()].filter((i) => w.mag[i] >= 1.55);
+      const l2 = [...w.mag.keys()].filter((i) => w.mag[i] >= 1.1 && w.mag[i] < 1.55);
+      const l1 = [...w.mag.keys()].filter((i) => w.mag[i] >= 0.8 && w.mag[i] < 1.1);
+      const l0 = [...w.mag.keys()].filter((i) => w.mag[i] < 0.8);
+      assert.ok([...l3, ...l2].every((i) => songs[i].cover), `${name}：无封面不当大/中卡`);
+      if (n >= 64) {
+        assert.ok(l3.length >= 2 && l2.length >= n * 0.1 && l1.length >= n * 0.3 && l0.length >= n * 0.1, `${name}：四阶齐全 (${l3.length}/${l2.length}/${l1.length}/${l0.length})`);
+        const moved = songs.map((_, i) => Math.hypot(M.wrapDelta(w.px[i] / w.period - even.px[i] / even.period, 1), M.wrapDelta(w.py[i] / w.period - even.py[i] / even.period, 1))).sort((a, b) => a - b);
+        assert.ok(moved[n >> 1] < 0.12, `${name}：中位数挪了画布的 ${(moved[n >> 1] * 100).toFixed(1)}%`);
+      }
+      if (mode === 'cluster' && w.clusters.length) {
+        const bigCluster = w.clusters.find((c) => c.ids.length >= 20);
+        if (bigCluster) {
+          const bigHeroes = bigCluster.ids.filter((i) => w.mag[i] >= 1.55);
+          assert.ok(bigHeroes.length >= 2, `${name}：大星团 (${bigCluster.ids.length} 首) 应有多个主峰，实得 ${bigHeroes.length}`);
+        }
+      }
+
+      const base = { x: w.px.slice(), y: w.py.slice(), m: w.mag.slice() };
+      const spot = new M.Spotlight(w);
+      const picks = [...new Set([0, Math.floor(n / 3), Math.floor((2 * n) / 3)].filter((i) => i < n))];
+      for (const id of picks) {
+        assert.equal(spot.step(id, 0, true), false);
+        assert.ok(w.mag[id] >= M.FRONT - 0.05, `${name}：正在放的 ${id} 长到主峰大小`);
+        const o = deepest(w, (i) => i === id || w.px[i] !== base.x[i] || w.py[i] !== base.y[i]);
+        assert.ok(o <= 1, `${name}：给 ${id} 让位后相叠 ${o.toFixed(1)}`);
+      }
+      spot.step(-1, 0, true);
+      assert.deepEqual([w.px, w.py, w.mag], [base.x, base.y, base.m], `${name}：停播后回到原样`);
+    }
+  }
+  assert.ok(rhythmSlowest < 1500, `新版排一次最慢 ${rhythmSlowest.toFixed(0)}ms`);
+
+  // —— 一键重骰：现版与新版都支持按 seed 换一批大小格局，且确定性可复现、零重叠、无封面不放大 ——
+  {
+    const songs = lists.get(161);
+    for (const [label, fn] of [['stagger', M.stagger], ['rhythm', M.rhythm]]) {
+      for (const mode of ['chroma', 'cluster']) {
+        const even = build(mode, songs);
+        const w0 = fn(even, songs, 0);
+        const w0b = fn(even, songs, 0);
+        const w1 = fn(even, songs, 1);
+        const w2 = fn(even, songs, 2);
+        assert.deepEqual(w0.mag, w0b.mag, `${label} ${mode}：同种子确定性一致`);
+        assert.ok(deepest(w1) <= 0.5 && deepest(w2) <= 0.5, `${label} ${mode}：重骰后零重叠`);
+        assert.ok([...w1.mag.keys()].filter((i) => w1.mag[i] >= 1.2).every((i) => songs[i].cover), `${label} ${mode}：重骰后无封面仍不放大`);
+        const diff = [...w0.mag.keys()].filter((i) => Math.abs(w0.mag[i] - w1.mag[i]) > 0.15).length;
+        assert.ok(diff >= 10, `${label} ${mode}：重骰应换掉一批大小（实际变了 ${diff} 张）`);
+      }
+    }
+  }
+
   // —— 同一份歌单每次排出来都一样（按颜色 / 按歌手）——
   for (const mode of ['chroma', 'cluster']) {
     const songs = lists.get(161);
     assert.deepEqual(M.stagger(build(mode, songs), songs).px, M.stagger(build(mode, songs), songs).px, mode);
+    assert.deepEqual(M.rhythm(build(mode, songs), songs).px, M.rhythm(build(mode, songs), songs).px, `rhythm ${mode}`);
   }
 
   // —— 停稳后对齐整像素：最多挪半个像素；歌名在屏幕上不小于 12.5px、不大于 15px ——
@@ -232,12 +306,19 @@ try {
       assert.ok(Math.abs(width - 172 * s * dpr) <= 0.5 + 1e-6);
     }
   }
-  for (const mag of [M.BASE, M.FRONT]) for (const s of [0.4, 0.8, 1.5, 3]) {
+  for (const mag of [M.RHYTHM_TIERS.L0, M.BASE, M.RHYTHM_TIERS.L2, M.FRONT]) for (const s of [0.4, 0.8, 1.5, 3]) {
     const px = 13 * s * M.captionK(s, mag);
     assert.ok(px >= 12.499 && px <= 15.001, `歌名 ${px}`);
   }
+  for (const z of [0.35, 0.5, 0.7, 1.0, 1.5]) {
+    const capPx = M.stageCapPx(z, M.lensDelta(0.4, z));
+    assert.ok(capPx >= 12.499 && capPx <= 14.501, `舞台展签字号 ${capPx}`);
+    for (const s of [0.35, 0.9, 1.8]) {
+      assert.ok(Math.abs(13 * s * M.captionK(s, M.BASE, capPx) - capPx) < 1e-6, '展签字号精确锁死');
+    }
+  }
 
-  console.log(`错落排布回归通过：${SIZES.length} 种歌单大小 × ${MODES.length} 种排法，换了 ${switches} 次主角，排一次最慢 ${slowest.toFixed(0)}ms`);
+  console.log(`错落排布回归通过（现版 + 新版四阶 + 重骰）：${SIZES.length} 种歌单大小 × ${MODES.length} 种排法，换了 ${switches} 次主角，现版最慢 ${slowest.toFixed(0)}ms、新版最慢 ${rhythmSlowest.toFixed(0)}ms`);
 } finally {
   fs.rmSync(temp, { recursive: true, force: true });
 }

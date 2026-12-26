@@ -19,17 +19,38 @@ import { buildGrid, wrapDelta, zoomFloor, type SpaceWorld } from './world';
 /** 门面 / 其余的倍率（均匀时每张都是 1） */
 export const FRONT = 1.7;
 export const BASE = 0.88;
-/** 相邻两张之间留的空：固定一截 + 两张平均宽度的几成（给透镜外圈的径向压缩留的余量） */
-const GAP_X = 12;
-const GAP_Y = 14;
-const GAP_K = 0.06;
-/** 不同歌手的两团之间、不同的两小片之间另外多留的空 */
-const PAD_GROUP = 40;
-const PAD_PATCH = 36;
-/** 每一小片往门面那边靠拢几成（按颜色 / 随机） */
-const PULL = 0.1;
-/** 收紧到封面（连同留的空）占满画布的这个比例为止 */
-const FILL = 0.74;
+/** 排布的间距与密度参数（现版错落与新版韵律共用同一套物理求解器，各自传参） */
+export interface PackOptions {
+  gapX: number;
+  gapY: number;
+  gapK: number;
+  padGroup: number;
+  padPatch: number;
+  pull: number;
+  fill: number;
+  cloudMax: number;
+  cloudFill: number;
+  cloudWide: number;
+  /** 质量指数：free = 1 / mag^massPow，越大则大卡越稳、小卡越主动往空隙里嵌 */
+  massPow?: number;
+  /** 求解器随机种子 */
+  seed?: number;
+}
+
+/** 现版错落的默认参数 */
+const STAGGER_PACK: PackOptions = {
+  gapX: 12,
+  gapY: 14,
+  gapK: 0.06,
+  padGroup: 40,
+  padPatch: 36,
+  pull: 0.1,
+  fill: 0.74,
+  cloudMax: 64,
+  cloudFill: 0.62,
+  cloudWide: 1.72,
+  massPow: 2,
+};
 /** 平均几首歌一张门面（按颜色 / 随机） */
 const PER_FRONT = 8;
 /** 一位歌手收了几首才给门面（按歌手） */
@@ -38,12 +59,6 @@ const MIN_GROUP = 3;
 /** 卡片盒的半宽、半高（封面 172 + 标题区 46） */
 const HW = CARD_WIDTH / 2;
 const HH = 109;
-/** 歌少于这个数：聚成一小片悬在中间，不再均匀撒满（那样一屏只剩三四张） */
-const CLOUD_MAX = 64;
-/** 小片收到封面（连同留的空）占外框的这个比例为止，再紧就没有空气了 */
-const CLOUD_FILL = 0.62;
-/** 小片的宽高比 */
-const CLOUD_WIDE = 1.72;
 /** 收紧途中每次碰着时往侧面滑多少 */
 const SLIP = 3.5;
 /** 邻居表多收的一圈 */
@@ -56,8 +71,10 @@ function mod(v: number, T: number): number {
 }
 
 /** 倍率 m 的卡片占的半宽、半高，已含一半留的空；air = 空留几成。 */
-const halfW = (m: number, air = 1): number => HW * m + (HW * m * GAP_K + GAP_X / 2) * air;
-const halfH = (m: number, air = 1): number => HH * m + (HW * m * GAP_K + GAP_Y / 2) * air;
+const halfW = (m: number, air = 1, gapX = STAGGER_PACK.gapX, gapK = STAGGER_PACK.gapK): number =>
+  HW * m + (HW * m * gapK + gapX / 2) * air;
+const halfH = (m: number, air = 1, gapY = STAGGER_PACK.gapY, gapK = STAGGER_PACK.gapK): number =>
+  HH * m + (HW * m * gapK + gapY / 2) * air;
 
 /** 排布里的一块地：一张卡片，或一个歌手名。 */
 interface Bodies {
@@ -89,15 +106,17 @@ class Solver {
   private readonly ox: Float64Array;
   private readonly oy: Float64Array;
   private readonly next: Int32Array;
-  private readonly rng = mulberry32(20261223);
+  private readonly rng: () => number;
 
   constructor(
     private readonly b: Bodies,
     private readonly pad: number,
+    seed = 0,
   ) {
     this.ox = new Float64Array(b.n);
     this.oy = new Float64Array(b.n);
     this.next = new Int32Array(b.n);
+    this.rng = mulberry32(20261223 + seed * 9973);
   }
 
   private index(T: number): void {
@@ -229,11 +248,16 @@ function photogenic(track: Track): number {
   return 0.62 * vivid + 0.38 * mid;
 }
 
-/** 谁当门面。返回每首歌属于哪张门面（g）和门面本身。 */
-function pickFronts(w: SpaceWorld, songs: Track[]): { fronts: number[]; g: Int32Array } {
+/** 谁当门面。返回每首歌属于哪张门面（g）和门面本身。seed > 0 时重骰大小，但仍守住无封面不当门面与间距约束。 */
+function pickFronts(w: SpaceWorld, songs: Track[], seed = 0): { fronts: number[]; g: Int32Array } {
   const n = songs.length;
   const g = new Int32Array(n).fill(-1);
-  const score = songs.map(photogenic);
+  const raw = songs.map(photogenic);
+  let score = raw;
+  if (seed > 0) {
+    const r = mulberry32(0x51a9e3 ^ Math.imul(seed, 2654435761));
+    score = raw.map((v) => (v < 0 ? -1 : v * 0.35 + r() * 0.65));
+  }
   if (w.mode === 'cluster' && w.clusters.length) {
     // 按歌手：每位歌手一张；只收了一两首的歌手不挑
     const fronts: number[] = [];
@@ -274,25 +298,29 @@ function pickFronts(w: SpaceWorld, songs: Track[]): { fronts: number[]; g: Int32
   return { fronts, g };
 }
 
-/** 把第一层排好的星云改成错落的。 */
-export function stagger(w: SpaceWorld, songs: Track[]): SpaceWorld {
-  const n = songs.length;
-  const mag = new Float32Array(n).fill(BASE);
+/** 共享物理排布：拿到每张卡的倍率 mag、归属组 g 与锚点 fronts，推开并收紧至零重叠。 */
+export function packSpace(
+  w: SpaceWorld,
+  mag: Float32Array,
+  g: Int32Array,
+  fronts: readonly number[],
+  opt: PackOptions,
+): SpaceWorld {
+  const n = w.px.length;
   if (!n) return { ...w, mag };
-  const { fronts, g } = pickFronts(w, songs);
-  for (const f of fronts) mag[f] = FRONT;
 
   const grouped = w.mode === 'cluster' && w.clusters.length > 0;
   const labels = w.clusters.map((c, k) => ({ c, k })).filter((e) => e.c.label);
   const m = n + labels.length;
   const b = bodies(m);
+  const massPow = opt.massPow ?? 2;
   for (let i = 0; i < n; i++) {
     b.x[i] = w.px[i]!;
     b.y[i] = w.py[i]!;
-    b.hw[i] = halfW(mag[i]!);
-    b.hh[i] = halfH(mag[i]!);
+    b.hw[i] = halfW(mag[i]!, 1, opt.gapX, opt.gapK);
+    b.hh[i] = halfH(mag[i]!, 1, opt.gapY, opt.gapK);
     b.g[i] = g[i]!;
-    b.free[i] = 1 / (mag[i]! * mag[i]!);
+    b.free[i] = 1 / Math.pow(mag[i]!, massPow);
   }
   labels.forEach(({ c, k }, i) => {
     const L = c.label!;
@@ -306,22 +334,22 @@ export function stagger(w: SpaceWorld, songs: Track[]): SpaceWorld {
 
   let T = w.period;
   const G = grouped ? w.clusters.length : fronts.length;
-  if (!grouped) {
+  if (!grouped && opt.pull > 0) {
     for (let i = 0; i < n; i++) {
       const f = fronts[g[i]!];
       if (f === undefined) continue;
-      b.x[i]! -= wrapDelta(w.px[i]! - w.px[f]!, T) * PULL;
-      b.y[i]! -= wrapDelta(w.py[i]! - w.py[f]!, T) * PULL;
+      b.x[i]! -= wrapDelta(w.px[i]! - w.px[f]!, T) * opt.pull;
+      b.y[i]! -= wrapDelta(w.py[i]! - w.py[f]!, T) * opt.pull;
     }
   }
-  const pad = grouped ? PAD_GROUP : PAD_PATCH;
+  const pad = grouped ? opt.padGroup : opt.padPatch;
 
   let need = 0;
   for (let i = 0; i < m; i++) need += 4 * b.hw[i]! * b.hh[i]!;
-  const solver = new Solver(b, pad);
+  const solver = new Solver(b, pad, opt.seed ?? 0);
 
-  const cloud = n < CLOUD_MAX;
-  const goal = Math.sqrt(need / FILL);
+  const cloud = n < opt.cloudMax;
+  const goal = Math.sqrt(need / opt.fill);
   let home: SpaceWorld['home'];
   if (cloud) {
     // 歌少：以画布正中为心收成一小片，四周是空的
@@ -336,10 +364,10 @@ export function stagger(w: SpaceWorld, songs: Track[]): SpaceWorld {
     // 一次次往中间收，挤开，再收。目标是和屏幕差不多的横条：太高就压高、往两边让，太宽反过来。
     // 看的是装进一屏要多大（fit），记下最好的一次，连着几次没有更好就停
     let fit = Infinity;
-    let wide = CLOUD_WIDE;
+    let wide = opt.cloudWide;
     let best = { x: b.x.slice(), y: b.y.slice() };
     for (let k = 0, stuck = 0; k < 120 && stuck < 12; k++) {
-      const off = wide / CLOUD_WIDE;
+      const off = wide / opt.cloudWide;
       shrink(b, off > 1 ? 0.93 : off < 0.8 ? 1.02 : 0.985, off < 1 ? 0.93 : off > 1.25 ? 1.02 : 0.985, grouped);
       solver.run(0, 60, SLIP);
       if (solver.run(0, 60) > DONE) solver.run(0, 200);
@@ -347,14 +375,14 @@ export function stagger(w: SpaceWorld, songs: Track[]): SpaceWorld {
       const W = box.x1 - box.x0;
       const H = box.y1 - box.y0;
       wide = W / H;
-      const now = Math.max(W / CLOUD_WIDE, H);
+      const now = Math.max(W / opt.cloudWide, H);
       if (now > fit * 0.995) stuck++;
       else {
         stuck = 0;
         fit = now;
         best = { x: b.x.slice(), y: b.y.slice() };
       }
-      if (W * H < need / CLOUD_FILL && off > 0.85 && off < 1.18) break;
+      if (W * H < need / opt.cloudFill && off > 0.85 && off < 1.18) break;
     }
     b.x.set(best.x);
     b.y.set(best.y);
@@ -436,6 +464,16 @@ export function stagger(w: SpaceWorld, songs: Track[]): SpaceWorld {
   });
   const cards = w.cards.map((card, i) => ({ ...card, x: px[i]! - CARD_WIDTH / 2, y: py[i]! - 123 }));
   return { ...w, cards, px, py, period: T, clusters, grid: buildGrid(px, py, T), mag, home, group: g };
+}
+
+/** 把第一层排好的星云改成错落的（现版二阶：门面 FRONT / 其余 BASE）。 */
+export function stagger(w: SpaceWorld, songs: Track[], seed = 0): SpaceWorld {
+  const n = songs.length;
+  const mag = new Float32Array(n).fill(BASE);
+  if (!n) return { ...w, mag };
+  const { fronts, g } = pickFronts(w, songs, seed);
+  for (const f of fronts) mag[f] = FRONT;
+  return packSpace(w, mag, g, fronts, seed ? { ...STAGGER_PACK, seed } : STAGGER_PACK);
 }
 
 /** 以整片的中心为心收紧。成团的：团与团靠拢，团里也往团心收，收得慢一半，团的样子不散。 */
@@ -604,6 +642,11 @@ export class Spotlight {
     w.clusters.forEach((c, k) => {
       if (c.label) this.labels.push({ k, x: c.label.x, y: c.label.y });
     });
+  }
+
+  /** 该卡片是否正在经历主角长大或缩回过渡（用于过渡期间锁住展签字号）。 */
+  isMoving(id: number): boolean {
+    return this.spots.some((s) => s.id === id && s.k !== s.to);
   }
 
   /**

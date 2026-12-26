@@ -9,11 +9,13 @@ import { useSyncExternalStore } from 'react';
  */
 export type StageLayout = 'cluster' | 'chroma' | 'random';
 /**
- * 第二层：封面怎么摆（stagger.ts，2026-12-23 起试用，还没进设置；入口在舞台实验室，Ctrl+Shift+D 来回切）。
+ * 第二层：封面怎么摆（2026-12-23 起试用，入口在舞台实验室 Ctrl+Shift+M）。
  *   - even：均匀，每张一样大（默认）
- *   - stagger：错落，每一小片挑一张当门面放大
+ *   - stagger：错落 · 现版（stagger.ts），门面 / 其余二阶大小
+ *   - rhythm：错落 · 新版（rhythm.ts），四阶黄金韵律（主峰 / 肩峰 / 基准 / 伴星）
  */
-export type StageSpread = 'even' | 'stagger';
+export type StageSpread = 'even' | 'stagger' | 'rhythm';
+const SPREADS: StageSpread[] = ['even', 'stagger', 'rhythm'];
 export type StageMode = 'roam' | 'page' | 'travel';
 const STAGE_MODES: StageMode[] = ['roam', 'page', 'travel'];
 
@@ -22,8 +24,10 @@ export interface SpaceLab {
   layout: StageLayout;
   /** 实际生效的排法（始终等于 layout；setSpaceLab({ mode }) 就是改 layout） */
   mode: StageLayout;
-  /** 封面怎么摆：均匀 / 错落。和排法互不相干 */
+  /** 封面怎么摆：均匀 / 错落（现版）/ 错落（新版）。和排法互不相干 */
   spread: StageSpread;
+  /** 错落重骰种子：0 = 默认最优策展；> 0 = 重骰后的另一套大小格局 */
+  spreadSeed: number;
   /** 透镜强度：中心放大 1 + lens 倍（只在放大到一定程度后生效，缩小看全貌时是平面地图）。 */
   lens: number;
   /** 镜头倾角（度）：整片星云一起后仰。 */
@@ -44,7 +48,7 @@ export interface SpaceLab {
 // 都不带过来，新星云从默认的「按颜色」开始（#137）。v3 里若还存着旧卡片墙的 classic 标记，读取时直接忽略
 const KEY = 'music-nebula.stage-space.v3';
 const LAYOUTS: StageLayout[] = ['cluster', 'chroma', 'random'];
-const DEFAULTS: SpaceLab = { layout: 'chroma', mode: 'chroma', spread: 'even', lens: 0.8, tilt: 0, tint: true, lyricShape: true, stageMode: 'roam', noFoyer: false, open: false };
+const DEFAULTS: SpaceLab = { layout: 'chroma', mode: 'chroma', spread: 'even', spreadSeed: 0, lens: 0.8, tilt: 0, tint: true, lyricShape: true, stageMode: 'roam', noFoyer: false, open: false };
 
 function withMode(s: Omit<SpaceLab, 'mode'>): SpaceLab {
   return { ...s, mode: s.layout };
@@ -55,9 +59,11 @@ function load(): SpaceLab {
     const raw = localStorage.getItem(KEY);
     if (!raw) return DEFAULTS;
     const v = JSON.parse(raw) as Partial<SpaceLab>;
+    const seed = typeof v.spreadSeed === 'number' && Number.isFinite(v.spreadSeed) && v.spreadSeed >= 0 ? Math.floor(v.spreadSeed) : 0;
     return withMode({
       layout: LAYOUTS.includes(v.layout as StageLayout) ? (v.layout as StageLayout) : DEFAULTS.layout,
-      spread: v.spread === 'stagger' ? 'stagger' : 'even',
+      spread: SPREADS.includes(v.spread as StageSpread) ? (v.spread as StageSpread) : 'even',
+      spreadSeed: seed,
       lens: typeof v.lens === 'number' ? Math.min(1.5, Math.max(0, v.lens)) : DEFAULTS.lens,
       tilt: typeof v.tilt === 'number' ? Math.min(20, Math.max(0, v.tilt)) : DEFAULTS.tilt,
       tint: typeof v.tint === 'boolean' ? v.tint : DEFAULTS.tint,
@@ -78,12 +84,19 @@ export function getSpaceLab(): SpaceLab {
   return state;
 }
 
-/** 错落时透镜收到这么多：大小由谁是门面决定，不再主要由离中心多远决定 */
+/** 错落时透镜收到这么多：大小由策展尺度主导，不再主要由离中心多远决定（新版四阶自身层次更丰富，透镜更克制） */
 const STAGGER_LENS = 0.56;
+const RHYTHM_LENS = 0.48;
 
 /** 实际生效的透镜强度。 */
 export function stageLens(): number {
+  if (state.spread === 'rhythm') return state.lens * RHYTHM_LENS;
   return state.spread === 'stagger' ? state.lens * STAGGER_LENS : state.lens;
+}
+
+/** 一键重骰错落大小格局（seed 递增，保证每次点都换一批封面当主角）。 */
+export function rerollSpread(): void {
+  setSpaceLab({ spreadSeed: state.spreadSeed + 1 });
 }
 
 /** 改设置。传 mode 就是换排法（同时改 layout）。 */

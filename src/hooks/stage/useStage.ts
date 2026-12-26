@@ -27,9 +27,10 @@ import { getSpaceLab, registerSpaceCommand, setSpaceLab, stageLens, useSpaceLab,
 import { buildChroma, buildCluster, buildRandom, queryRect, zoomFloor, type SpaceWorld } from '../../lib/space/world';
 import { Crisper } from '../../lib/space/crisp';
 import { aim, BASE, frontness, Spotlight, stagger } from '../../lib/space/stagger';
+import { rhythm } from '../../lib/space/rhythm';
 import { applyXf, camCenter, lensDelta, project, sized, worldPerPixel, type Proj, type ScreenXf } from '../../lib/space/lens';
 import { ensureTones, oklabToRgb, toneOf, useToneProgress } from '../../lib/space/tone';
-import { airAlpha, captionK, frameAlphaBuffer, MIN_CARD_PX, onCardCoverReady, setActiveWorld } from '../../lib/space/active';
+import { airAlpha, captionK, frameAlphaBuffer, MIN_CARD_PX, onCardCoverReady, setActiveWorld, stageCapPx } from '../../lib/space/active';
 import { StarField, type StarFrame } from '../../lib/space/stars';
 import { keepThumbs, onThumbsReady } from '../../lib/space/thumbs';
 
@@ -101,12 +102,8 @@ function writeHover(el: HTMLElement, s: number, u: number, front: number): void 
   el.style.setProperty('--hover-z', `${Math.round(130 - 55 * edge)}px`);
 }
 
-/** 错落：歌名自己的缩放。改一次浏览器就要重新排一次字，所以只给露着歌名的卡片写，差得够多才写。 */
-function writeCaption(el: HTMLElement, scale: number, mag: number): void {
-  const k = captionK(scale, mag);
-  const old = Number(el.style.getPropertyValue('--cap-k')) || 0;
-  if (Math.abs(k - old) > old * 0.02) el.style.setProperty('--cap-k', k.toFixed(3));
-}
+/** 错落：卡片退出悬停或焦点淡出后，继续保留 data-cap 的保护时长（覆盖 0.45s 缩回与 0.3s 淡出）。 */
+const CAP_HOLD_MS = 540;
 
 const REDUCED_MOTION = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -174,9 +171,11 @@ export function useStage({
   hazeVersionRef.current = toneProgress.version;
   const world = useMemo<SpaceWorld>(() => {
     const w = lab.mode === 'cluster' ? buildCluster(songs) : lab.mode === 'random' ? buildRandom(songs) : buildChroma(songs);
-    return lab.spread === 'stagger' ? stagger(w, songs) : w;
+    if (lab.spread === 'rhythm') return rhythm(w, songs, lab.spreadSeed);
+    if (lab.spread === 'stagger') return stagger(w, songs, lab.spreadSeed);
+    return w;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lab.mode, lab.spread, songs, toneVersion]);
+  }, [lab.mode, lab.spread, lab.spreadSeed, songs, toneVersion]);
   worldRef.current = world;
   setActiveWorld(world);
   // 错落：正在放的那张长到门面那么大，周围让开；跟着星云重建
@@ -226,6 +225,11 @@ export function useStage({
   const currentSongIdRef = useRef(currentSongId);
   currentSongIdRef.current = currentSongId;
 
+  /** 错落：每张卡片保留 data-cap（启用 CSS 实时锁死字号）直到该时刻，避免 0.45s 悬停退场或 0.3s 淡出中途跳字号 */
+  const capHoldRef = useRef(new Map<number, number>());
+  const capCleanTimerRef = useRef<number | null>(null);
+  const lastCapPxRef = useRef(0);
+
   /** 错落：停稳后把门面和歌名画清楚 */
   const crispRef = useRef<Crisper | null>(null);
   useEffect(() => {
@@ -257,9 +261,9 @@ export function useStage({
     (id: number, hovered: boolean) => {
       // 右键菜单打开时保留卡片悬浮态，避免菜单抢占指针导致卡片“收回”
       if (!hovered && contextMenuRef.current) return;
+      const el = cardEls.current.get(id);
+      const w = worldNowRef.current;
       if (hovered) {
-        const el = cardEls.current.get(id);
-        const w = worldNowRef.current;
         if (el && id >= 0 && id < w.cards.length) {
           const f = frameBusRef.current;
           const delta = lensDelta(stageLens(), f.zoom);
@@ -269,8 +273,28 @@ export function useStage({
             sinkK > 0.0005 ? { f: 1 - 0.14 * sinkK, ox: f.vw / 2, oy: f.vh * 0.45, ty: f.vh * 0.04 * sinkK } : null;
           const p = applyXf(sized(project(w.px[id]!, w.py[id]!, f, delta, projRef.current, w.period), delta, w.mag?.[id]), xf);
           writeHover(el, p.s, p.u, frontness(w, id));
-          if (w.mag) writeCaption(el, Math.min(3.4, p.s), w.mag[id]!);
+          if (w.mag) {
+            capHoldRef.current.set(id, performance.now() + CAP_HOLD_MS);
+            el.dataset.cap = '';
+          }
         }
+      } else if (w.mag) {
+        // 离开悬停后的 0.45s 缩回期间保持 data-cap，全程锁死字号，结束后若画面静止自动收掉
+        capHoldRef.current.set(id, performance.now() + CAP_HOLD_MS);
+        if (el) el.dataset.cap = '';
+        if (capCleanTimerRef.current !== null) window.clearTimeout(capCleanTimerRef.current);
+        capCleanTimerRef.current = window.setTimeout(() => {
+          capCleanTimerRef.current = null;
+          const now = performance.now();
+          for (const [cid, until] of capHoldRef.current) {
+            if (until > now) continue;
+            capHoldRef.current.delete(cid);
+            const cel = cardEls.current.get(cid);
+            if (cel && cid !== hoveredIdRef.current && cel.style.getPropertyValue('--meta-a') !== '1') {
+              delete cel.dataset.cap;
+            }
+          }
+        }, CAP_HOLD_MS + 40);
       }
       crispRef.current?.hover(id);
       setHoveredId(hovered ? id : null);
@@ -413,6 +437,14 @@ export function useStage({
     if (!easeFilter) settleCardFilters();
     const metaPool = metaPoolRef.current;
     let metaN = 0;
+    const capPx = mag ? stageCapPx(z, delta) : 0;
+    if (mag && stageRef.current && Math.abs(capPx - lastCapPxRef.current) > 0.04) {
+      lastCapPxRef.current = capPx;
+      stageRef.current.style.setProperty('--cap-px', capPx.toFixed(2));
+    }
+    const nowFrame = performance.now();
+    const capHold = capHoldRef.current;
+    const spot = spotlightRef.current;
     const liveA = frameAlphaBuffer(n);
     for (const q of live) {
       const airA = airAlpha(q.u);
@@ -481,9 +513,11 @@ export function useStage({
       el.style.zIndex = String(zi);
       let base = q.u < 0.3 && z > 0.55 ? 1 : 0;
       if (mag) {
-        // 错落：门面远一点也报歌名（字幕那一带不报）；封面再大，歌名还是和旁边的一样大
-        if (!base && z > 0.5 && q.u < 0.46 && frontness(world, q.id) > 0.5 && sy + CARD_HEIGHT * 0.45 * scale < vh - 190) base = 1;
-        if (base || q.id === hoveredIdRef.current) writeCaption(el, scale, mag[q.id]!);
+        // 错落：主峰远一点也报歌名，中卡（新版肩峰）略放宽半径（字幕那一带不报）
+        const fn = frontness(world, q.id);
+        if (!base && z > 0.5 && sy + CARD_HEIGHT * 0.45 * scale < vh - 190) {
+          if ((fn > 0.5 && q.u < 0.46) || (fn > 0.32 && q.u < 0.36)) base = 1;
+        }
       }
       el.style.setProperty('--meta-a', String(base));
       if (cardBoxHRef.current === 0) cardBoxHRef.current = el.offsetHeight;
@@ -493,7 +527,7 @@ export function useStage({
       box.x = x;
       box.y = y;
       box.s = scale;
-      box.cap = mag ? captionK(scale, mag[q.id]!) : 1;
+      box.cap = mag ? captionK(scale, mag[q.id]!, capPx) : 1;
       box.rot = 0;
       box.z = zi;
       box.base = base;
@@ -505,6 +539,25 @@ export function useStage({
       for (let i = 0; i < metaN; i++) {
         const b = metaPool[i]!;
         if (b.alpha !== b.base) b.el!.style.setProperty('--meta-a', String(b.alpha));
+      }
+    }
+    if (mag) {
+      for (let i = 0; i < metaN; i++) {
+        const b = metaPool[i]!;
+        const el = b.el!;
+        const need = b.alpha === 1 || b.exempt || b.id === hoveredIdRef.current || !!spot?.isMoving(b.id);
+        if (need) {
+          capHold.set(b.id, nowFrame + CAP_HOLD_MS);
+          if (el.dataset.cap === undefined) el.dataset.cap = '';
+        } else {
+          const until = capHold.get(b.id);
+          if (until !== undefined && until > nowFrame) {
+            if (el.dataset.cap === undefined) el.dataset.cap = '';
+          } else {
+            if (until !== undefined) capHold.delete(b.id);
+            if (el.dataset.cap !== undefined) delete el.dataset.cap;
+          }
+        }
       }
     }
     for (let i = 0; i < metaN; i++) metaPool[i]!.el = null;
@@ -574,7 +627,18 @@ export function useStage({
   }, [world]);
 
   useEffect(() => {
-    if (stageRef.current) stageRef.current.dataset.spread = lab.spread;
+    const stage = stageRef.current;
+    if (!stage) return;
+    stage.dataset.spread = lab.spread;
+    if (lab.spread !== 'even') {
+      stage.dataset.spreadOn = '';
+    } else {
+      delete stage.dataset.spreadOn;
+      stage.style.removeProperty('--cap-px');
+      lastCapPxRef.current = 0;
+      for (const el of cardEls.current.values()) delete el.dataset.cap;
+      capHoldRef.current.clear();
+    }
   }, [lab.spread]);
 
   // 打开 / 换排法时整片淡入（#137）：只在这之后约 0.9s 内新挂上的卡片淡入，拖动时进来的卡片不淡入。
@@ -777,6 +841,7 @@ export function useStage({
   useEffect(
     () => () => {
       if (revealTimerRef.current !== null) window.clearInterval(revealTimerRef.current);
+      if (capCleanTimerRef.current !== null) window.clearTimeout(capCleanTimerRef.current);
     },
     [],
   );
