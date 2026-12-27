@@ -18,6 +18,16 @@
   line-height: 1.5;
 }
 
+/* 方案 A（收边净羽）：液态通透 G3 面板内文字加克制双层中性暗羽化，白封面划过仍清晰可读 */
+.sd-panel .win-head,
+.sd-panel .lbl,
+.sd-panel .val,
+.sd-panel .g-title {
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.42),
+    0 0 5px rgba(0, 0, 0, 0.18);
+}
+
 /* 标题行：大标题 + 右侧弱文字 */
 .sd-panel .win-head {
   display: flex;

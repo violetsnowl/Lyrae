@@ -1,5 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { motion } from 'motion/react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useGlass } from '../lib/glass';
 import { useOverlayScrollbar } from '../lib/overlayScrollbar';
 import { matchSongs, rankNetArtists, shouldPutArtistsFirst, type SearchMatch } from '../lib/search';
@@ -13,6 +12,11 @@ interface NetSongGroup {
   primary: Track;
   sources: Track[];
 }
+
+type NavEntry =
+  | { kind: 'local'; match: SearchMatch }
+  | { kind: 'net-artist'; artist: DesktopArtistHit }
+  | { kind: 'net-song'; group: NetSongGroup };
 
 interface SearchBarProps {
   songs: Track[];
@@ -28,57 +32,14 @@ interface SearchBarProps {
   onOpenArtist?: (platform: string, artistId: string, name: string) => void;
 }
 
-/** 果冻弹簧过渡（Aceternity gooey-input 原版参数）。 */
-const GOOEY_TRANSITION = {
-  duration: 0.4,
-  type: 'spring' as const,
-  bounce: 0.25,
-};
-
-/** 折叠态：纯图标圆形触发钮；展开态：拉宽成输入胶囊。 */
-const COLLAPSED_W = 44;
-const EXPANDED_W = 252;
-const BUBBLE_OFFSET = 48;
-const GOOEY_BLUR = 6;
 /** 下拉框各区块默认首屏条数，超出后提供「展开全部」按钮就地展开。 */
 const LOCAL_COLLAPSED_LIMIT = 6;
 const NET_ARTIST_LIMIT = 2;
 const NET_SONG_LIMIT = 6;
 
-/**
- * 去掉外层 opacity 过渡：Chromium 中祖先 opacity < 1 会建 Backdrop Root 阻断 .gooey-bubble-surface
- * 的玻璃采样，导致展开结束瞬间材质突然“雾一下”。改用纯 scale + visibility 收藏。
- */
-const bubbleVariants = {
-  collapsed: { scale: 0, pointerEvents: 'none' as const, transitionEnd: { visibility: 'hidden' as const } },
-  expanded: { scale: 1, visibility: 'visible' as const, pointerEvents: 'auto' as const },
-};
-
-/** gooey 滤镜：高斯模糊 + 色阶矩阵，把胶囊与泡泡“融化”粘连。 */
-function GooeyFilter({ filterId, blur }: { filterId: string; blur: number }) {
+function SearchIcon() {
   return (
-    <svg className="gooey-filter-svg" aria-hidden="true">
-      <defs>
-        <filter id={filterId} x="-50%" y="-50%" width="200%" height="200%">
-          <feGaussianBlur in="SourceGraphic" stdDeviation={blur} result="blur" />
-          <feColorMatrix
-            in="blur"
-            type="matrix"
-            values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 20 -10"
-            result="goo"
-          />
-          <feComposite in="SourceGraphic" in2="goo" operator="atop" />
-        </filter>
-      </defs>
-    </svg>
-  );
-}
-
-/** 共享 layoutId 的放大镜：折叠态在胶囊内，展开态“泡泡”浮到左侧。 */
-function SearchIcon({ layoutId }: { layoutId: string }) {
-  return (
-    <motion.svg
-      layoutId={layoutId}
+    <svg
       xmlns="http://www.w3.org/2000/svg"
       viewBox="0 0 24 24"
       fill="none"
@@ -87,14 +48,15 @@ function SearchIcon({ layoutId }: { layoutId: string }) {
       strokeLinejoin="round"
       strokeWidth={2}
       className="gooey-icon"
+      aria-hidden="true"
     >
       <circle cx="11" cy="11" r="8" />
       <path d="m21 21-4.3-4.3" />
-    </motion.svg>
+    </svg>
   );
 }
 
-/** 顶部搜索：Gooey 果冻展开形态；下拉点击定位；回车聚簇全览。 */
+/** 顶部搜索：原生 CSS 果冻展开形态；下拉点击或键盘上下键定位本歌单与全网结果；回车聚簇全览。 */
 export function SearchBar({
   songs,
   onPick,
@@ -103,16 +65,10 @@ export function SearchBar({
   onPlayNetworkSong,
   onOpenArtist,
 }: SearchBarProps) {
-  const reactId = useId();
-  const safeId = reactId.replace(/:/g, '');
-  const filterId = `gooey-filter-${safeId}`;
-  const iconLayoutId = `gooey-icon-${safeId}`;
-  const inputLayoutId = `gooey-input-${safeId}`;
-
   const [query, setQuery] = useState('');
   const [open, setOpen] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
-  // 用户是否用方向键主动移动过高亮：只有移动过，回车才选高亮项；否则回车仍是「聚簇全览」
+  // 用户是否用方向键主动移动过高亮：只有移动过，回车才选高亮项；否则本地有匹配时回车仍是「聚簇全览」
   const [navigated, setNavigated] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
   const [netSongs, setNetSongs] = useState<NetSongGroup[]>([]);
@@ -120,6 +76,7 @@ export function SearchBar({
   const [openSrc, setOpenSrc] = useState<string | null>(null);
   const [netArtists, setNetArtists] = useState<DesktopArtistHit[]>([]);
   const [netSearching, setNetSearching] = useState(false);
+  const [netError, setNetError] = useState(false);
   const [localExpanded, setLocalExpanded] = useState(false);
   const [netArtistsExpanded, setNetArtistsExpanded] = useState(false);
   const [netSongsExpanded, setNetSongsExpanded] = useState(false);
@@ -164,7 +121,7 @@ export function SearchBar({
     prevExpandedRef.current = isExpanded;
   }, [isExpanded]);
 
-  // 全网搜索（防抖）：歌曲 + 歌手，网络结果展示在本歌单之后、歌手在前
+  // 全网搜索（防抖）：歌曲 + 歌手，网络结果展示在本歌单之后
   useEffect(() => {
     const q = query.trim();
     const seq = ++netSeqRef.current;
@@ -172,12 +129,14 @@ export function SearchBar({
       setNetSongs([]);
       setNetArtists([]);
       setNetSearching(false);
+      setNetError(false);
       return;
     }
     setNetSearching(true);
+    setNetError(false);
     const timer = window.setTimeout(() => {
-      const songsP = window.nebulaAPI!.searchSongs(q, 12).catch(() => ({ ok: false as const, error: '' }));
-      const artistsP = window.nebulaAPI!.searchArtists(q, 6).catch(() => ({ ok: false as const, error: '' }));
+      const songsP = window.nebulaAPI!.searchSongs(q, 12).catch(() => ({ ok: false as const, error: 'network' }));
+      const artistsP = window.nebulaAPI!.searchArtists(q, 6).catch(() => ({ ok: false as const, error: 'network' }));
       void Promise.all([songsP, artistsP]).then(([sr, ar]) => {
         if (netSeqRef.current !== seq) return;
         setNetSongs(
@@ -190,6 +149,7 @@ export function SearchBar({
         );
         setOpenSrc(null);
         setNetArtists(ar.ok ? ar.data : []);
+        setNetError(!sr.ok && !ar.ok);
         setNetSearching(false);
       });
     }, 350);
@@ -205,16 +165,6 @@ export function SearchBar({
     },
     [onPick],
   );
-
-  const submit = useCallback(() => {
-    if (!matches.length) return;
-    setOpen(false);
-    // 方向键移动过高亮 -> 回车等同点击该项（下拉只展示前 10 条，高亮下标不会越界）
-    const picked = navigated ? matches[activeIndex] : undefined;
-    if (picked) onPick(picked);
-    else if (matches.length === 1) onPick(matches[0]!);
-    else onSearchAll(matches);
-  }, [matches, navigated, activeIndex, onPick, onSearchAll]);
 
   const rankedNetArtists = useMemo(() => rankNetArtists(query, netArtists), [query, netArtists]);
   const artistsFirst = useMemo(
@@ -234,12 +184,66 @@ export function SearchBar({
     [netSongsExpanded, netSongs],
   );
 
-  // 收起本地结果时同步夹紧高亮下标，防止方向键回车越界
-  useEffect(() => {
-    if (activeIndex >= visibleLocalMatches.length) {
-      setActiveIndex(Math.max(0, visibleLocalMatches.length - 1));
+  /** 与渲染顺序完全一致的可导航条目表：本地匹配 →（全网歌手 / 全网歌曲按 artistsFirst 排序）。 */
+  const navEntries = useMemo<NavEntry[]>(() => {
+    const localEntries: NavEntry[] = visibleLocalMatches.map((match) => ({ kind: 'local', match }));
+    const artistEntries: NavEntry[] = visibleNetArtists.map((artist) => ({ kind: 'net-artist', artist }));
+    const songEntries: NavEntry[] = visibleNetSongs.map((group) => ({ kind: 'net-song', group }));
+    return artistsFirst
+      ? [...localEntries, ...artistEntries, ...songEntries]
+      : [...localEntries, ...songEntries, ...artistEntries];
+  }, [visibleLocalMatches, visibleNetArtists, visibleNetSongs, artistsFirst]);
+
+  const artistBaseIdx = artistsFirst
+    ? visibleLocalMatches.length
+    : visibleLocalMatches.length + visibleNetSongs.length;
+  const songBaseIdx = artistsFirst
+    ? visibleLocalMatches.length + visibleNetArtists.length
+    : visibleLocalMatches.length;
+
+  const activateEntry = useCallback(
+    (entry: NavEntry) => {
+      setOpen(false);
+      if (entry.kind === 'local') {
+        onPick(entry.match);
+      } else if (entry.kind === 'net-artist') {
+        onOpenArtist?.(entry.artist.platform, entry.artist.id, entry.artist.name);
+      } else {
+        onPlayNetworkSong?.(entry.group.primary);
+      }
+    },
+    [onPick, onOpenArtist, onPlayNetworkSong],
+  );
+
+  const submit = useCallback(() => {
+    if (navigated) {
+      const picked = navEntries[activeIndex];
+      if (picked) {
+        activateEntry(picked);
+        return;
+      }
     }
-  }, [activeIndex, visibleLocalMatches.length]);
+    if (matches.length === 1) {
+      setOpen(false);
+      onPick(matches[0]!);
+      return;
+    }
+    if (matches.length > 1) {
+      setOpen(false);
+      onSearchAll(matches);
+      return;
+    }
+    // 本歌单无命中时，回车直接触发第一条全网结果
+    const first = navEntries[0];
+    if (first) activateEntry(first);
+  }, [navigated, navEntries, activeIndex, activateEntry, matches, onPick, onSearchAll]);
+
+  // 列表收缩时同步夹紧高亮下标，防止方向键回车越界
+  useEffect(() => {
+    if (activeIndex >= navEntries.length) {
+      setActiveIndex(Math.max(0, navEntries.length - 1));
+    }
+  }, [activeIndex, navEntries.length]);
 
   const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     setQuery(e.target.value);
@@ -260,14 +264,18 @@ export function SearchBar({
     (e: React.KeyboardEvent<HTMLInputElement>) => {
       if (e.key === 'Enter') {
         e.preventDefault();
-        // 回车语义：方向键选过高亮项 -> 定位该项；否则单条命中 -> 定位该卡片；多条命中 -> 镜头定位到命中星团/首曲
+        // 回车语义：方向键选过高亮项 -> 激活该项（含全网歌手/歌曲）；否则本地单条命中 -> 定位该卡片；本地多条命中 -> 聚簇全览
         submit();
       } else if (e.key === 'ArrowDown') {
         e.preventDefault();
+        if (!navEntries.length) return;
+        setOpen(true);
         setNavigated(true);
-        setActiveIndex((i) => Math.min(Math.max(0, visibleLocalMatches.length - 1), i + 1));
+        setActiveIndex((i) => Math.min(navEntries.length - 1, i + 1));
       } else if (e.key === 'ArrowUp') {
         e.preventDefault();
+        if (!navEntries.length) return;
+        setOpen(true);
         setNavigated(true);
         setActiveIndex((i) => Math.max(0, i - 1));
       } else if (e.key === 'Escape') {
@@ -276,7 +284,7 @@ export function SearchBar({
         setIsExpanded(false);
       }
     },
-    [visibleLocalMatches.length, submit],
+    [navEntries.length, submit],
   );
 
   const hasNet = rankedNetArtists.length > 0 || netSongs.length > 0;
@@ -286,29 +294,39 @@ export function SearchBar({
       <li className="search-divider" data-section="net-artists">
         <span>全网歌手</span>
       </li>
-      {visibleNetArtists.map((a) => (
-        <li key={`artist-${a.platform}-${a.id}`}>
-          <button
-            type="button"
-            className="search-item search-net-item"
-            onClick={() => onOpenArtist?.(a.platform, a.id, a.name)}
-          >
-            <span className="search-thumb">
-              {a.avatar ? <img src={a.avatar} alt="" loading="lazy" /> : <span className="search-initial">{a.name.slice(0, 1)}</span>}
-            </span>
-            <span className="search-info">
-              <span className="search-title">{a.name}</span>
-              <span className="search-artist">
-                {platformLabel(a.platform)}
-                <em className="search-kind is-artist">歌手</em>
+      {visibleNetArtists.map((a, idx) => {
+        const navIdx = artistBaseIdx + idx;
+        return (
+          <li key={`artist-${a.platform}-${a.id}`}>
+            <button
+              type="button"
+              className={`search-item search-net-item${navigated && activeIndex === navIdx ? ' is-active' : ''}`}
+              onMouseEnter={() => {
+                setActiveIndex(navIdx);
+                setNavigated(true);
+              }}
+              onClick={() => {
+                setOpen(false);
+                onOpenArtist?.(a.platform, a.id, a.name);
+              }}
+            >
+              <span className="search-thumb">
+                {a.avatar ? <img src={a.avatar} alt="" loading="lazy" /> : <span className="search-initial">{a.name.slice(0, 1)}</span>}
               </span>
-            </span>
-            <span className="search-go" aria-hidden="true">
-              <IconChevronRight size={14} />
-            </span>
-          </button>
-        </li>
-      ))}
+              <span className="search-info">
+                <span className="search-title">{a.name}</span>
+                <span className="search-artist">
+                  {platformLabel(a.platform)}
+                  <em className="search-kind is-artist">歌手</em>
+                </span>
+              </span>
+              <span className="search-go" aria-hidden="true">
+                <IconChevronRight size={14} />
+              </span>
+            </button>
+          </li>
+        );
+      })}
       {rankedNetArtists.length > NET_ARTIST_LIMIT && (
         <li className="search-more-item">
           <button
@@ -333,17 +351,25 @@ export function SearchBar({
       <li className="search-divider" data-section="net-songs">
         <span>全网歌曲</span>
       </li>
-      {visibleNetSongs.map((g) => {
+      {visibleNetSongs.map((g, idx) => {
         const key = `${g.primary.source}-${g.primary.sourceId}`;
         const srcOpen = openSrc === key;
         const multi = g.sources.length > 1;
+        const navIdx = songBaseIdx + idx;
         return (
           <li key={`net-${key}`} className="search-net-group">
             <div className="search-net-row">
               <button
                 type="button"
-                className="search-item search-net-item"
-                onClick={() => onPlayNetworkSong?.(g.primary)}
+                className={`search-item search-net-item${navigated && activeIndex === navIdx ? ' is-active' : ''}`}
+                onMouseEnter={() => {
+                  setActiveIndex(navIdx);
+                  setNavigated(true);
+                }}
+                onClick={() => {
+                  setOpen(false);
+                  onPlayNetworkSong?.(g.primary);
+                }}
               >
                 <span className="search-thumb" style={{ background: placeholderFill(g.primary.hue1) }}>
                   {g.primary.cover ? <img src={g.primary.cover} alt="" loading="lazy" /> : null}
@@ -381,7 +407,10 @@ export function SearchBar({
                       key={`${s.source}-${s.sourceId}`}
                       type="button"
                       className="search-src"
-                      onClick={() => onPlayNetworkSong?.(s)}
+                      onClick={() => {
+                        setOpen(false);
+                        onPlayNetworkSong?.(s);
+                      }}
                     >
                       <span className="search-src-name">{platformLabel(s.source)}</span>
                       {s.source === g.primary.source && <span className="search-src-tag">默认</span>}
@@ -417,21 +446,8 @@ export function SearchBar({
 
   return (
     <div ref={wrapRef} className="gooey-search">
-      <GooeyFilter filterId={filterId} blur={GOOEY_BLUR} />
-
-      <motion.div
-        className="gooey-stage"
-        animate={{ width: isExpanded ? EXPANDED_W + BUBBLE_OFFSET : COLLAPSED_W }}
-        transition={GOOEY_TRANSITION}
-      >
-        <motion.div
-          className="gooey-pill-row"
-          animate={{
-            width: isExpanded ? EXPANDED_W : COLLAPSED_W,
-            marginLeft: isExpanded ? BUBBLE_OFFSET : 0,
-          }}
-          transition={GOOEY_TRANSITION}
-        >
+      <div className={`gooey-stage${isExpanded ? ' is-expanded' : ''}`}>
+        <div className="gooey-pill-row">
           <div
             ref={pillRef}
             role={isExpanded ? undefined : 'button'}
@@ -450,9 +466,8 @@ export function SearchBar({
             data-tip={isExpanded ? undefined : '搜索歌曲 / 歌手'}
             aria-label={isExpanded ? undefined : '搜索歌曲 / 歌手'}
           >
-            {!isExpanded && <SearchIcon layoutId={iconLayoutId} />}
-            <motion.input
-              layoutId={inputLayoutId}
+            {!isExpanded && <SearchIcon />}
+            <input
               ref={inputRef}
               type="search"
               enterKeyHint="search"
@@ -486,25 +501,21 @@ export function SearchBar({
               </button>
             )}
           </div>
-        </motion.div>
+        </div>
 
-        <motion.div
-          className="gooey-bubble"
-          variants={bubbleVariants}
-          initial="collapsed"
-          animate={isExpanded ? 'expanded' : 'collapsed'}
-          transition={GOOEY_TRANSITION}
-        >
+        <div className="gooey-bubble" aria-hidden={!isExpanded}>
           <div ref={bubbleRef} className="gooey-bubble-surface glass-g2">
-            <SearchIcon layoutId={iconLayoutId} />
+            <SearchIcon />
           </div>
-        </motion.div>
-      </motion.div>
+        </div>
+      </div>
 
       {open && query.trim() && (
         <div className="search-drop" ref={dropRef}>
           {matches.length === 0 && !hasNet && !netSearching ? (
-            <div className="search-empty">未找到匹配的歌曲或歌手</div>
+            <div className="search-empty">
+              {netError ? '全网搜索暂不可用，请检查网络连接' : '未找到匹配的歌曲或歌手'}
+            </div>
           ) : (
             <>
               <div className="search-drop-count">
@@ -517,6 +528,7 @@ export function SearchBar({
                   '当前歌单无匹配'
                 )}
                 {netSearching && <em className="search-net-searching"> · 全网搜索中…</em>}
+                {!netSearching && netError && <em className="search-net-searching"> · 全网暂不可用</em>}
                 {hasNet && (
                   <em className="search-net-count">
                     {' '}
@@ -530,7 +542,10 @@ export function SearchBar({
                     <button
                       type="button"
                       className={`search-item search-local-item${i === activeIndex ? ' is-active' : ''}`}
-                      onMouseEnter={() => setActiveIndex(i)}
+                      onMouseEnter={() => {
+                        setActiveIndex(i);
+                        setNavigated(true);
+                      }}
                       onClick={() => commit(m)}
                     >
                       <span className="search-thumb" style={{ background: m.hue1 != null ? placeholderFill(m.hue1) : undefined }}>

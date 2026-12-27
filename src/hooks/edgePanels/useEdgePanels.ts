@@ -153,9 +153,11 @@ export function useEdgePanels({ contextMenuRef, nativeShell = false }: UseEdgePa
       if (x <= EDGE_HOTSPOT && (!nativeShell || y >= 36)) showPanel('left');
       else scheduleHidePanel('left');
     };
-    // 指针离开窗口：之后不会再有 pointermove，位置作废并按原规则收起（否则从 x=0 甩出窗口会一直停着）
+    // 指针离开窗口：之后不会再有 pointermove，位置作废并清空靠近光痕与悬停态，按原规则收起
     const onLeaveWindow = () => {
       pointerRef.current = null;
+      edgeHoverRef.current = { top: false, right: false, left: false };
+      setNear((prev) => (prev.left || prev.right ? { left: false, right: false } : prev));
       (['top', 'right', 'left'] as const).forEach((k) => scheduleHidePanel(k));
     };
     // 焦点离开顶栏或点击顶栏外部后，等一帧让下拉关闭与 blur 完成再评估收起，避免点外面不动鼠标时顶栏一直僵在顶部

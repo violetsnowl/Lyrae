@@ -27,11 +27,16 @@ export interface TierParams {
   spec?: number;
 }
 
-const LIQUID_G1: TierParams = { refraction: 26, dispersion: 0.05, blur: 2.25, rim: 0.52, tint: 0.1, sat: 1.65 };
+/**
+ * 方案 A（收边净羽，2026-12-27 1.0 视觉抛光定稿）：
+ * 保持液态折射与通透感，G1 散射 4.5px（替代旧双层 .bp-haze 消除接缝），
+ * G1 / G3 收敛边缘硬白边（rim 0.24 / 0.22），配合玻璃内文字/图标中性暗羽化保障白封面可读性。
+ */
+const LIQUID_G1: TierParams = { refraction: 24, dispersion: 0.04, blur: 4.5, rim: 0.24, tint: 0.12, sat: 1.5 };
 const FROST_G1: TierParams = { refraction: 6, dispersion: 0, blur: 16, rim: 0.4, tint: 0.08, sat: 1.4 };
 const DENSE_G3: TierParams = { refraction: 0, dispersion: 0, blur: 18, rim: 0.4, tint: 0.28, sat: 1.4, spec: 0 };
-/** 液态 G3：散射不低于 14px 保证可读（§3.2 可读性底线）；只在边缘 24px 一圈折射；底色更淡、透色更鲜艳；边缘受光高光。 */
-const LIQUID_G3: TierParams = { refraction: 16, dispersion: 0.03, blur: 14, rim: 0.55, tint: 0.22, sat: 1.6, spec: 1 };
+/** 液态 G3：散射 15px 保证可读（§3.2 可读性底线）；只在边缘 24px 一圈折射；收敛亮边，保留柔和受光边。 */
+const LIQUID_G3: TierParams = { refraction: 16, dispersion: 0.03, blur: 15, rim: 0.22, tint: 0.24, sat: 1.45, spec: 1 };
 
 /** 各档的折射带宽度（px）。不写 = 按高度 min(h × 0.46, 30)；G3 是大面，固定 24px，不随面板高度变宽。 */
 const TIER_BEZEL: Partial<Record<GlassTier, number>> = { g3: 24 };

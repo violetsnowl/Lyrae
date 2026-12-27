@@ -21,8 +21,12 @@ import { decodeQqLyric, fromTimed } from '../parsers/timedLyrics';
 import { expiresAfterSeconds, sourceTiming } from '../../lib/audio/sourceLifetime';
 import { QQ_AUTH_EXPIRED, qqComm, qqCredential, qqLoginProbe, qqSession } from '../services/qqSession';
 
-export function cleanQqComment(text:string):string {
-  return String(text || '').replace(/\[em\]([\s\S]*?)\[\/em\]/gi,(_,code)=>/^[\p{Extended_Pictographic}\uFE0F\u200D]+$/u.test(code)?code:'［表情］').replace(/&nbsp;/g,' ').replace(/&amp;/g,'&');
+export function cleanQqComment(text: string): string {
+  return String(text || '')
+    .replace(/\\r\\n|\\n/g, '\n')
+    .replace(/\[em\]([\s\S]*?)\[\/em\]/gi, (_, code) => (/^[\p{Extended_Pictographic}\uFE0F\u200D]+$/u.test(code) ? code : '［表情］'))
+    .replace(/&nbsp;/g, ' ')
+    .replace(/&amp;/g, '&');
 }
 
 function decodeMaybeBase64(s: string): string {

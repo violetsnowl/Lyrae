@@ -176,7 +176,16 @@
 .flow-exit { position: absolute; top: 56px; left: max(28px, 3vw); padding: 5px 0; font-size: 14px; z-index: 4; transition: color 0.16s ease, transform 0.18s var(--ease-std); }
 .flow-exit:hover { transform: translateX(-2px); }
 .flow-current { position: absolute; top: calc(var(--flow-center) + var(--flow-size) / 2 + 14px); left: 12%; right: 12%; text-align: center; pointer-events: none; }
-.flow-current h2 { font-size: clamp(20px, 2.6vw, 43px); margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.flow-current h2 {
+  font-family: 'Newsreader', Georgia, 'Noto Serif SC', 'Noto Serif JP', 'Noto Serif KR', 'Songti SC', serif;
+  font-size: clamp(20px, 2.6vw, 43px);
+  font-weight: 600;
+  letter-spacing: 0.015em;
+  margin: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
 .flow-current p { margin: 6px 0 0; color: var(--fg-row); font-size: 17px; font-weight: 500; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .flow-footer { position: absolute; inset: auto 20px 96px; text-align: center; font-size: 14px; color: var(--fg-row); z-index: 4; }
 .flow-status { color: var(--fg-3s); font-size: 12px; min-height: 1.4em; margin: 0 0 4px; }
@@ -198,8 +207,15 @@
   max-width: min(220px, 34vw); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .flow-source-logo {
-  width: 14px; height: 14px; border-radius: 50%; background: #fff;
-  object-fit: cover; flex: none; opacity: 0.9;
+  width: 14px; height: 14px; flex: none;
+  color: rgba(236, 238, 241, 0.72);
+  transition: color 0.18s var(--ease-std);
+}
+.flow-source-btn:hover .flow-source-logo,
+.flow-source-btn.is-open .flow-source-logo,
+.flow-source-item:hover .flow-source-logo,
+.flow-source-item.is-current .flow-source-logo {
+  color: var(--pf-soft, var(--fg));
 }
 .flow-source-ic { color: var(--fg-2); flex: none; }
 .flow-source-caret {
@@ -211,7 +227,7 @@
 .flow-source-pop {
   position: absolute; bottom: calc(100% + 10px); left: 50%; transform: translateX(-50%);
   min-width: 224px; max-width: min(300px, 84vw); display: flex; flex-direction: column; gap: 2px; padding: 8px;
-  max-height: calc(100vh - 190px);
+  max-height: min(460px, calc(100vh - 180px)); overflow-y: auto; overscroll-behavior: contain;
   border-radius: 18px; z-index: 60; animation: popFade 0.16s var(--ease-std);
 }
 .flow-source-divider {

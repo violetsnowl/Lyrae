@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type CSSProperties } from 're
 import type { DesktopSheetOpen } from '../lib/playlist/ipcClient';
 import { IconClose } from './icons';
 import { LOGIN_HOW, platformMeta } from './platforms';
+import { PlatformIcon } from './PlatformIcon';
 import './modals.css';
 
 const SHELL_STYLE = { '--mdl-w': '1100px' } as CSSProperties;
@@ -145,11 +146,9 @@ export function LoginSheet({ onOpenChange }: { onOpenChange: (open: boolean) => 
           <IconClose size={18} />
         </button>
         <div className="sht-head">
-          {meta.logo ? (
-            <img className="lgs-logo" src={meta.logo} alt="" draggable={false} />
-          ) : (
-            <span className="lgs-logo">{meta.name.slice(0, 1)}</span>
-          )}
+          <span className="lgs-logo" style={{ '--pf-soft': meta.soft } as CSSProperties}>
+            {meta.hasIcon ? <PlatformIcon id={sheet.platform} size={20} /> : meta.name.slice(0, 1)}
+          </span>
           <div className="sht-text">
             <h2 className="sht-title">{sheet.title}</h2>
             {hint && <div className="sht-sub">{hint}</div>}

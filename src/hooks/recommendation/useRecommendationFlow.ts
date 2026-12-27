@@ -76,9 +76,9 @@ export const flowSourcePlatform: Record<FlowSource, 'netease' | 'qq' | 'bodian' 
   'ytmusic-radio': 'ytmusic',
 };
 
-/** 登录不够用时的提示：这几家的星流不吃普通登录（汽水要车机授权，酷狗要手机扫码票据）。 */
+/** 登录不够用时的提示：这几家的星流不吃普通登录（汽水要抖音扫码「整曲播放」授权，酷狗要手机扫码票据）。 */
 export const flowLoginHints: Partial<Record<FlowSource, string>> = {
-  'qishui-fm': '汽水星流需要先在账号面板里完成「车机授权」。',
+  'qishui-fm': '汽水星流需要先在账号面板的汽水音乐里完成「抖音扫码授权」（整曲播放）。',
   'kugou-fm': '酷狗星流需要用手机扫码登录。',
 };
 

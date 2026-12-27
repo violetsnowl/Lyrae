@@ -23,7 +23,7 @@ await test('汽水封面：图床不认不带后缀的地址，统一补尺寸�
  assert.equal(b.coverCandidates({platform:'qishui',cover:base})[0],base+'~tplv-obj.image');
 });
 await test('封面探测拒绝任意内网目标，不伪造像素',async()=>{const r=await new b.CoverService().inspect({platform:'qq',cover:'http://127.0.0.1:1/test'});assert.equal(r.verified,false);assert.equal(r.width,undefined)});
-await test('QQ 表情保留实际 emoji，未知编码明确占位',()=>{assert.equal(b.cleanQqComment('你好[em]e400123[/em]'),'你好［表情］');assert.equal(b.cleanQqComment('[em]😀[/em]'),'😀')});
+await test('QQ 表情保留实际 emoji，未知编码明确占位，并还原转义换行',()=>{assert.equal(b.cleanQqComment('你好[em]e400123[/em]'),'你好［表情］');assert.equal(b.cleanQqComment('[em]😀[/em]'),'😀');assert.equal(b.cleanQqComment('第一行\\n第二行\\r\\n第三行'),'第一行\n第二行\n第三行')});
 await test('保存凭据不输出任何原文或前缀',async()=>{
  const handlers=new Map();b.registerIpcHandlers({handle:(k,f)=>handlers.set(k,f)},{cookies:{set:()=>{}},adapters:{},audioProxy:{},resolver:{},lyricService:{},login:{}});
  const captured=[],old=console.log;console.log=(...args)=>captured.push(args.join(' '));

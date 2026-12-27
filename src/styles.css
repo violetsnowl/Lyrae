@@ -102,19 +102,19 @@ body {
   /* 动效（§5.4） */
   --ease-std: cubic-bezier(0.2, 0, 0, 1);
   --ease-jelly: cubic-bezier(0.3, 1.5, 0.5, 1);
-  /* 材质档位默认值 = 液态主题；applyGlassTheme 会按主题覆盖 */
-  --g1-blur: 2.25px;
-  --g1-tint: 0.1;
-  --g1-rim: 0.52;
-  --g1-sat: 1.65;
+  /* 材质档位默认值 = 液态主题（方案 A 收边净羽，2026-12-27）；applyGlassTheme 会按主题覆盖 */
+  --g1-blur: 4.5px;
+  --g1-tint: 0.12;
+  --g1-rim: 0.24;
+  --g1-sat: 1.5;
   --g2-blur: 1px;
-  --g2-tint: 0.1;
-  --g2-rim: 0.52;
-  --g2-sat: 1.65;
-  --g3-blur: 14px;
-  --g3-tint: 0.22;
-  --g3-rim: 0.55;
-  --g3-sat: 1.6;
+  --g2-tint: 0.12;
+  --g2-rim: 0.24;
+  --g2-sat: 1.5;
+  --g3-blur: 15px;
+  --g3-tint: 0.24;
+  --g3-rim: 0.22;
+  --g3-sat: 1.45;
   --g3-spec: 1;
   /* 换歌换色 1.4s、亮背景自适应加深 0.8s 都挂在用到它们的元素上（见上面的本地别名），根节点只瞬间换值 */
 }
@@ -143,14 +143,13 @@ html[data-tray-menu] #root {
   border-radius: inherit;
   pointer-events: none;
   background: rgba(0, 0, 0, calc(var(--g1-tint) + var(--tint-l)));
-  -webkit-backdrop-filter: blur(var(--g1-blur)) saturate(var(--g1-sat)) brightness(1.05);
-  backdrop-filter: blur(var(--g1-blur)) var(--glass-filter, blur(0px)) saturate(var(--g1-sat)) brightness(1.05);
+  -webkit-backdrop-filter: blur(var(--g1-blur)) saturate(var(--g1-sat)) brightness(1);
+  backdrop-filter: blur(var(--g1-blur)) var(--glass-filter, blur(0px)) saturate(var(--g1-sat)) brightness(1);
   box-shadow:
-    inset 0 0 1.5px 1px rgba(255, 255, 255, calc(var(--g1-rim) * 0.62)),
-    inset 0 0 14px 3px rgba(255, 255, 255, calc(var(--g1-rim) * 0.16)),
-    inset 0 1px 0 rgba(255, 255, 255, calc(var(--g1-rim) * 0.35)),
-    0 2px 6px rgba(0, 0, 0, 0.22),
-    0 22px 56px rgba(0, 0, 0, 0.34);
+    inset 0 0 0 0.75px rgba(255, 255, 255, calc(var(--g1-rim) * 0.58)),
+    inset 0 0 12px 1px rgba(255, 255, 255, calc(var(--g1-rim) * 0.15)),
+    0 2px 8px rgba(0, 0, 0, 0.22),
+    0 20px 52px rgba(0, 0, 0, 0.34);
   --tint-l: var(--tint-adapt);
   transition: --tint-l 0.8s ease;
 }
@@ -158,36 +157,35 @@ html[data-tray-menu] #root {
 /* G2 透镜球（≤48px 圆形按钮）：材质直接画在元素上（它内部没有需要采样背景的弹层） */
 .glass-g2 {
   background: rgba(0, 0, 0, calc(var(--g2-tint) + 0.08 + var(--tint-l)));
-  -webkit-backdrop-filter: blur(var(--g2-blur)) saturate(var(--g2-sat)) brightness(1.05);
-  backdrop-filter: blur(var(--g2-blur)) var(--glass-filter, blur(0px)) saturate(var(--g2-sat)) brightness(1.05);
+  -webkit-backdrop-filter: blur(var(--g2-blur)) saturate(var(--g2-sat)) brightness(1);
+  backdrop-filter: blur(var(--g2-blur)) var(--glass-filter, blur(0px)) saturate(var(--g2-sat)) brightness(1);
   box-shadow:
-    inset 0 0 1px 1px rgba(255, 255, 255, calc(var(--g2-rim) * 0.7)),
-    inset 0 0 8px 2px rgba(255, 255, 255, calc(var(--g2-rim) * 0.18)),
-    0 6px 16px rgba(0, 0, 0, 0.35);
+    inset 0 0 0 0.75px rgba(255, 255, 255, calc(var(--g2-rim) * 0.62)),
+    inset 0 0 8px 1px rgba(255, 255, 255, calc(var(--g2-rim) * 0.15)),
+    0 6px 16px rgba(0, 0, 0, 0.34);
   --tint-l: var(--tint-adapt);
   transition: --tint-l 0.8s ease;
 }
 
-/* G3 浓玻璃：两侧面板 / 弹窗 / 弹层 / 菜单（样张 G，2026-11-13）。
-   - 磨砂：散射 18px、不折射、哑光边（即原来的样子）；
-   - 液态：散射 14px（可读性底线），两侧面板（SideDock 用 useGlass 注册）只在边缘 24px 一圈折射（--glass-filter），弹窗不折射（#103），
-     底色更淡、透色更鲜艳，边缘一圈受光高光（::after，强度 --g3-spec）；小弹层不注册折射，只跟随底色和受光边。
-   - 浅色背景自适应加深按全额（原来是一半）：浅色壁纸下面板小字也要清楚。
+/* G3 浓玻璃：两侧面板 / 弹窗 / 弹层 / 菜单（方案 A 收边净羽，2026-12-27）。
+   - 磨砂：散射 18px、不折射、哑光边；
+   - 液态：散射 15px，两侧面板（SideDock 用 useGlass 注册）只在边缘 24px 一圈折射（--glass-filter），弹窗不折射（#103），
+     收敛三层白边为薄边 + 柔和受光高光（::after，强度 --g3-spec）；小弹层不注册折射，只跟随底色和受光边。
+   - 浅色背景自适应加深按全额：浅色壁纸下面板小字也要清楚。
    材质直接画在元素上（不像 G1 画在 ::before）：播放队列弹层本身是滚动容器，画在伪元素上会跟着内容滚走。 */
 .glass-g3 {
   background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-l)));
-  -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1.05);
-  backdrop-filter: blur(var(--g3-blur)) var(--glass-filter, blur(0px)) saturate(var(--g3-sat)) brightness(1.05);
+  -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1);
+  backdrop-filter: blur(var(--g3-blur)) var(--glass-filter, blur(0px)) saturate(var(--g3-sat)) brightness(1);
   box-shadow:
-    inset 0 0 1.5px 1px rgba(255, 255, 255, calc(var(--g3-rim) * (0.62 - 0.12 * var(--g3-spec)))),
-    inset 0 1px 0 rgba(255, 255, 255, calc(var(--g3-rim) * 0.4 * var(--g3-spec))),
-    inset 0 0 calc(14px + 8px * var(--g3-spec)) calc(3px + 1px * var(--g3-spec)) rgba(255, 255, 255, calc(var(--g3-rim) * (0.16 - 0.04 * var(--g3-spec)))),
-    0 12px 32px rgba(0, 0, 0, 0.4);
+    inset 0 0 0 0.75px rgba(255, 255, 255, calc(var(--g3-rim) * 0.5)),
+    inset 0 0 14px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.11)),
+    0 14px 36px rgba(0, 0, 0, 0.38);
   --tint-l: var(--tint-adapt);
   transition: --tint-l 0.8s ease;
 }
 
-/* 液态受光边：1px 渐变描边，左上亮、右下弱（光从左上来）；磨砂 / 降级时 --g3-spec = 0 */
+/* 液态受光边：1px 柔和渐变描边，左上微亮、右下收敛；磨砂 / 降级时 --g3-spec = 0 */
 .glass-g3::after,
 .tooltip-bubble::after,
 .mode-toast::after {
@@ -200,11 +198,11 @@ html[data-tray-menu] #root {
   pointer-events: none;
   background: linear-gradient(
     155deg,
-    rgba(255, 255, 255, 0.5),
-    rgba(255, 255, 255, 0.1) 22%,
-    rgba(255, 255, 255, 0) 48%,
-    rgba(255, 255, 255, 0.05) 78%,
-    rgba(255, 255, 255, 0.24)
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0.05) 20%,
+    rgba(255, 255, 255, 0) 46%,
+    rgba(255, 255, 255, 0.02) 78%,
+    rgba(255, 255, 255, 0.1)
   );
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
@@ -1084,8 +1082,8 @@ html[data-tray-menu] #root {
   width: calc(100% / var(--cap-k));
   transform: scale(var(--cap-k));
 }
-/* 镜头停稳后按实际大小重画（lib/space/crisp.ts），一动就回到小贴图 */
-.stage-3d[data-spread='stagger'] .music-card[data-crisp] {
+/* 镜头停稳后按实际大小重画（lib/space/crisp.ts），均匀与错落两种摆法均生效，一动就回到小贴图 */
+.music-card[data-crisp] {
   will-change: auto;
 }
 
@@ -1144,49 +1142,6 @@ html[data-tray-menu] #root {
   pointer-events: auto;
 }
 
-.search-box {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 9px 14px;
-  border-radius: 999px;
-  background: rgba(18, 20, 34, 0.58);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
-  transition:
-    border-color 0.25s ease,
-    background 0.25s ease;
-}
-
-.search-box:focus-within {
-  border-color: rgba(255, 255, 255, 0.42);
-  background: rgba(18, 20, 34, 0.78);
-}
-
-.search-icon {
-  font-size: 16px;
-  color: rgba(255, 255, 255, 0.55);
-  line-height: 1;
-  transform: scaleX(-1);
-}
-
-.search-box input {
-  flex: 1;
-  min-width: 0;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: #fff;
-  font-size: 13px;
-  letter-spacing: 0.2px;
-}
-
-.search-box input::placeholder {
-  color: rgba(255, 255, 255, 0.4);
-}
-
 /* 清空：图形按钮，hover 只提亮自身（§6）；× 是 IconClose（审查第 1 条），悬停位移走 ease-std（审查第 23 条） */
 .search-clear {
   width: 20px;
@@ -1194,7 +1149,7 @@ html[data-tray-menu] #root {
   border-radius: 50%;
   border: none;
   background: none;
-  color: var(--fg-3);
+  color: var(--fg-3s);
   line-height: 1;
   cursor: pointer;
   flex: none;
@@ -1218,16 +1173,16 @@ html[data-tray-menu] #root {
   max-height: min(520px, calc(100vh - 200px));
   overflow: hidden auto;
   padding: 8px;
-  /* §9.3：结果下拉 = G3，圆角 r-lg */
+  /* §9.3：结果下拉 = G3，圆角 r-lg（方案 A 收边薄影） */
   background: rgba(0, 0, 0, calc(var(--g3-tint) + var(--tint-l)));
-  -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1.05);
-  backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1.05);
+  -webkit-backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1);
+  backdrop-filter: blur(var(--g3-blur)) saturate(var(--g3-sat)) brightness(1);
   border: none;
   border-radius: 20px;
   box-shadow:
-    inset 0 0 1.5px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.62)),
-    inset 0 0 14px 3px rgba(255, 255, 255, calc(var(--g3-rim) * 0.16)),
-    0 24px 60px rgba(0, 0, 0, 0.45);
+    inset 0 0 0 0.75px rgba(255, 255, 255, calc(var(--g3-rim) * 0.5)),
+    inset 0 0 14px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.11)),
+    0 20px 52px rgba(0, 0, 0, 0.44);
   --tint-l: var(--tint-adapt);
   transition: --tint-l 0.8s ease;
 }
@@ -1235,6 +1190,7 @@ html[data-tray-menu] #root {
 .search-drop-count {
   padding: 4px 10px 8px;
   font-size: 12px;
+  line-height: 1.5;
   color: var(--fg-3s);
 }
 
@@ -1416,6 +1372,8 @@ html[data-tray-menu] #root {
 .search-net-count {
   font-style: normal;
   color: var(--fg-3s);
+  white-space: nowrap;
+  display: inline-block;
 }
 
 /* 全网歌曲：同一首歌的多个平台来源合成一条（#227）。
@@ -1581,408 +1539,6 @@ html[data-tray-menu] #root {
   pointer-events: auto;
 }
 
-/* 次级按钮（P4 合并原来三份定义，§6）：中性浅底 + 1px 内描边；hover 文字提亮、底色略亮；按下缩放；不发光。
-   顶栏 / 回到中心 / 搜索这些圆形或胶囊控件不用它，改用 .glass-g1 / .glass-g2 */
-.glass-btn {
-  position: relative;
-  padding: 8px 14px;
-  border-radius: 10px;
-  border: none;
-  background: rgba(255, 255, 255, 0.08);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07);
-  color: var(--fg-2);
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  white-space: nowrap;
-  transition:
-    color 0.12s ease,
-    background 0.12s ease,
-    transform 0.12s ease;
-}
-
-.glass-btn:hover:not(:disabled),
-.glass-btn.active {
-  color: var(--fg);
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.glass-btn:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.glass-btn:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* 次要动作（返回、改用另一种方式）：纯文字按钮 */
-.glass-btn.is-ghost {
-  background: none;
-  box-shadow: none;
-}
-
-/* ---------- 背景选择器 ---------- */
-
-.bg-picker {
-  position: absolute;
-  top: 78px;
-  right: 24px;
-  z-index: 60;
-  width: 290px;
-  padding: 14px;
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-  background: rgba(18, 20, 34, 0.8);
-  backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-  pointer-events: auto;
-}
-
-.bg-thumb {
-  position: relative;
-  aspect-ratio: 4 / 3;
-  border-radius: 10px;
-  border: 1.5px solid rgba(255, 255, 255, 0.18);
-  cursor: pointer;
-  overflow: hidden;
-  padding: 0;
-  appearance: none;
-  transition:
-    transform 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.bg-thumb:hover {
-  transform: translateY(-2px);
-  border-color: rgba(255, 255, 255, 0.45);
-}
-
-.bg-thumb.active {
-  border-color: #fff;
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.35);
-}
-
-.bg-thumb-label {
-  position: absolute;
-  left: 6px;
-  bottom: 4px;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.92);
-  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.7);
-}
-
-.bg-thumb-dyn {
-  position: absolute;
-  right: 5px;
-  top: 5px;
-  padding: 1px 5px;
-  border-radius: 999px;
-  font-size: 9px;
-  color: #fff;
-  background: rgba(255, 80, 160, 0.75);
-}
-
-.bg-upload {
-  grid-column: span 3;
-  padding: 9px 0;
-  border-radius: 10px;
-  border: 1px dashed rgba(255, 255, 255, 0.28);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.85);
-  font-size: 12px;
-  cursor: pointer;
-  transition: background 0.2s ease;
-}
-
-.bg-upload:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.bg-hint {
-  grid-column: span 3;
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.45);
-  text-align: center;
-}
-
-/* ---------- 登录面板 ---------- */
-
-.login-panel {
-  position: absolute;
-  top: 78px;
-  right: 24px;
-  z-index: 60;
-  width: 300px;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  background: rgba(18, 20, 34, 0.82);
-  backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-  pointer-events: auto;
-}
-
-.login-head {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.login-close {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(255, 255, 255, 0.1);
-  color: rgba(255, 255, 255, 0.75);
-  font-size: 14px;
-  cursor: pointer;
-  line-height: 1;
-}
-
-.login-close:hover {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-}
-
-.login-qr {
-  width: 200px;
-  height: 200px;
-  border-radius: 12px;
-  background: #fff;
-  object-fit: contain;
-}
-
-.login-qr.is-loading {
-  background: rgba(255, 255, 255, 0.08);
-  animation: login-pulse 1s ease-in-out infinite alternate;
-}
-
-@keyframes login-pulse {
-  from {
-    opacity: 0.4;
-  }
-  to {
-    opacity: 0.9;
-  }
-}
-
-.login-status {
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.7);
-  text-align: center;
-  min-height: 16px;
-}
-
-.login-status.is-ok {
-  color: #6ee7a0;
-}
-
-.login-actions .glass-btn {
-  padding: 7px 16px;
-  font-size: 11.5px;
-}
-
-.login-hint {
-  font-size: 10px;
-  color: rgba(255, 255, 255, 0.4);
-  text-align: center;
-  line-height: 1.5;
-}
-
-/* ---------- 导入下拉面板 ---------- */
-
-.import-panel {
-  position: absolute;
-  top: 78px;
-  right: 24px;
-  z-index: 60;
-  width: min(540px, calc(100vw - 48px));
-  padding: 12px 14px;
-  background: rgba(18, 20, 34, 0.82);
-  backdrop-filter: blur(22px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 18px;
-  box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
-  pointer-events: auto;
-}
-
-.import-panel .import-bar {
-  max-width: none;
-  box-shadow: none;
-  background: rgba(255, 255, 255, 0.05);
-}
-
-.import-panel .import-bar input {
-  flex: 1;
-  width: auto;
-}
-
-/* ---------- 登录 tabs 与我的歌单 ---------- */
-
-.login-tabs {
-  width: 100%;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 6px;
-}
-
-.login-tab {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
-  color: rgba(255, 255, 255, 0.7);
-  font-size: 11px;
-  cursor: pointer;
-  transition:
-    background 0.2s ease,
-    color 0.2s ease,
-    border-color 0.2s ease;
-}
-
-.login-tab:hover {
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
-}
-
-.login-tab.active {
-  background: rgba(255, 255, 255, 0.2);
-  border-color: rgba(255, 255, 255, 0.45);
-  color: #fff;
-}
-
-.login-unavailable {
-  font-size: 11.5px;
-  color: #ffd166;
-  text-align: center;
-  line-height: 1.6;
-  padding: 8px 4px;
-}
-
-.login-playlists {
-  width: 100%;
-  max-height: 240px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.login-playlists-title {
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.login-playlist {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  background: rgba(255, 255, 255, 0.05);
-  color: #fff;
-  cursor: pointer;
-  text-align: left;
-  transition: background 0.2s ease;
-}
-
-.login-playlist:hover {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.login-playlist-cover {
-  flex: none;
-  width: 34px;
-  height: 34px;
-  border-radius: 8px;
-  object-fit: cover;
-}
-
-.login-playlist-cover.is-ph {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.login-playlist-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 12px;
-}
-
-.login-playlist-count {
-  flex: none;
-  font-size: 10.5px;
-  color: rgba(255, 255, 255, 0.45);
-}
-
-.login-import-msg {
-  font-size: 11px;
-  color: #6ee7a0;
-  text-align: center;
-}
-
-/* ---------- 顶部歌单导入栏 ---------- */
-
-.import-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 560px;
-  padding: 6px 8px 6px 16px;
-  background: rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 999px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
-  pointer-events: auto;
-}
-
-.import-bar input {
-  width: 300px;
-  background: transparent;
-  border: none;
-  outline: none;
-  color: #fff;
-  font-size: 12.5px;
-}
-
-.import-bar input::placeholder {
-  color: rgba(255, 255, 255, 0.4);
-}
-
-.import-btn {
-  padding: 7px 16px;
-  border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.25);
-  background: rgba(255, 255, 255, 0.16);
-  color: #fff;
-  font-size: 12px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.2s ease;
-}
-
-.import-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.28);
-}
-
 .import-btn:disabled {
   opacity: 0.6;
   cursor: default;
@@ -2022,24 +1578,16 @@ html[data-tray-menu] #root {
   transition: width 0.44s var(--ease-std);
 }
 
-/* 中间雾层：内缩 7px、9px 模糊、四边羽化，挡住背后卡片上的字（审查第 4 条）。
-   与 G1 材质（::before，z-index:-1）是兄弟层，在内容（.bp-shell）之下；不得给 .player-surface 本身加 filter 之类 */
-.bp-haze {
-  position: absolute;
-  inset: 7px;
-  border-radius: 16px;
-  pointer-events: none;
-  background: rgba(0, 0, 0, 0.1);
-  -webkit-backdrop-filter: blur(9px) saturate(1.25);
-  backdrop-filter: blur(9px) saturate(1.25);
-  -webkit-mask-image:
-    linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent),
-    linear-gradient(transparent, #000 10px, #000 calc(100% - 10px), transparent);
-  -webkit-mask-composite: source-in;
-  mask-image:
-    linear-gradient(90deg, transparent, #000 36px, #000 calc(100% - 36px), transparent),
-    linear-gradient(transparent, #000 10px, #000 calc(100% - 10px), transparent);
-  mask-composite: intersect;
+/* 方案 A（收边净羽）：单层 G1 散射（4.5px）不再叠内雾层；文字与图标加克制双层中性暗羽化托住白封面可读性 */
+.player-surface .bp-title,
+.player-surface .bp-artist,
+.player-surface .bp-status,
+.player-surface .bp-time,
+.player-surface .bp-left-time,
+.player-surface .bp-quality .quality-badge {
+  text-shadow:
+    0 1px 2px rgba(0, 0, 0, 0.52),
+    0 0 6px rgba(0, 0, 0, 0.24);
 }
 
 .bp-shell {
@@ -2158,7 +1706,7 @@ html[data-tray-menu] #root {
   max-width: 100%;
   font-size: 12px;
   line-height: 1.4;
-  color: var(--fg-3);
+  color: var(--fg-3s);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2232,7 +1780,8 @@ html[data-tray-menu] #root {
 
 .bp-ctrl svg,
 .bp-play svg {
-  /* 悬停缩放用标准曲线，回弹只留给状态切换（审查第 23 条） */
+  /* 悬停缩放用标准曲线，回弹只留给状态切换（审查第 23 条）；克制暗羽化托住白封面上的图形 */
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.5)) drop-shadow(0 0 5px rgba(0, 0, 0, 0.22));
   transition: transform 0.18s var(--ease-std);
 }
 
@@ -2409,10 +1958,12 @@ html[data-tray-menu] #root {
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
-  background: rgba(12, 13, 17, 0.78);
-  -webkit-backdrop-filter: blur(12px);
-  backdrop-filter: blur(12px);
-  box-shadow: inset 0 0 1px 1px rgba(255, 255, 255, 0.12), 0 6px 18px rgba(0, 0, 0, 0.35);
+  background: rgba(0, 0, 0, calc(var(--g3-tint) + 0.34 + var(--tint-l, 0)));
+  -webkit-backdrop-filter: blur(14px) saturate(1.3);
+  backdrop-filter: blur(14px) saturate(1.3);
+  box-shadow:
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.14),
+    0 6px 18px rgba(0, 0, 0, 0.36);
 }
 
 /* 「当前 / 总长」：悬停播放条时出现在进度线右端下方（听音空间里改由左侧的 .bp-left-time 显示） */
@@ -2709,6 +2260,8 @@ html[data-tray-menu] #root {
   left: 50%;
   transform: translateX(-50%);
   min-width: 168px;
+  max-height: min(46vh, 380px);
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3047,11 +2600,11 @@ html[data-tray-menu] #root {
   text-align: center;
 }
 
-/* Toast（§9.6）：G3 胶囊，位于播放条上方 24px（播放条距底 22px、高 80px），停留 2.4s（useOverlays 统一计时） */
+/* Toast（§9.6）：G3 胶囊，位于播放条上方 20px（播放条距底 20px、高 72px），停留 2.4s（useOverlays 统一计时） */
 .mode-toast {
   position: fixed;
   left: 50%;
-  bottom: calc(22px + 80px + 24px);
+  bottom: calc(20px + 72px + 20px);
   transform: translateX(-50%);
   z-index: 400;
   padding: 8px 16px;
@@ -3066,7 +2619,8 @@ html[data-tray-menu] #root {
   max-width: min(82vw, 520px);
   text-align: center;
   box-shadow:
-    inset 0 0 1.5px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.62)),
+    inset 0 0 0 0.75px rgba(255, 255, 255, calc(var(--g3-rim) * 0.5)),
+    inset 0 0 12px 1px rgba(255, 255, 255, calc(var(--g3-rim) * 0.11)),
     0 12px 32px rgba(0, 0, 0, 0.4);
   animation: mode-toast-in 0.16s var(--ease-std);
   --tint-l: var(--tint-adapt);
@@ -3110,18 +2664,40 @@ html[data-tray-menu] #root {
 }
 
 
-@media (max-width: 1180px) {
-  .import-bar input {
-    width: 200px;
+@media (max-width: 900px) {
+  .player-surface.is-compact {
+    width: calc(100vw - 28px);
+  }
+  /* 窄窗右侧工具弹层靠右收齐，避免水平居中伸出窗口右缘 */
+  .queue-pop,
+  .quality-pop,
+  .vol-pop {
+    left: auto;
+    right: 0;
+    transform: none;
+    transform-origin: 100% 100%;
+    animation-name: popFadeRight;
+  }
+  .vol-pop.is-closing {
+    animation-name: popFadeRightOut;
   }
 }
 
-@media (max-width: 900px) {
-  .import-bar input {
-    width: 150px;
+@keyframes popFadeRight {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
   }
-  .player-surface.is-compact {
-    width: calc(100vw - 28px);
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes popFadeRightOut {
+  to {
+    opacity: 0;
+    transform: translateY(3px);
   }
 }
 
@@ -3139,48 +2715,6 @@ html[data-tray-menu] #root {
   .synth-grid {
     animation: none;
   }
-}
-
-/* ============================================================
-   液态玻璃 UI 体系（V2）：渐变细边框 + 双层内外阴影 + 顶层高光遮罩
-   ============================================================ */
-
-/* 玻璃表面统一基底：暗调通透，杜绝廉价塑料感（播放器走独立 Balanced Frost，不在此组） */
-.search-box,
-.import-panel,
-.login-panel,
-.bg-picker {
-  border: 1px solid transparent;
-  background:
-    linear-gradient(165deg, rgba(36, 40, 60, 0.74), rgba(15, 17, 30, 0.52)) padding-box,
-    linear-gradient(
-        160deg,
-        rgba(255, 255, 255, 0.5),
-        rgba(255, 255, 255, 0.09) 38%,
-        rgba(255, 255, 255, 0.04) 62%,
-        rgba(255, 255, 255, 0.3)
-      )
-      border-box;
-  box-shadow:
-    0 24px 60px rgba(0, 0, 0, 0.52),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    inset 0 -12px 28px rgba(255, 255, 255, 0.035);
-}
-
-/* （P4 删除：第二份 .glass-btn 渐变描边定义，以及跟随光标的柔光遮罩——属于 §6 禁止的通用发光） */
-
-/* 功能面板 / 弹窗的厚度感 */
-.import-panel::before,
-.login-panel::before,
-.bg-picker::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: linear-gradient(165deg, rgba(255, 255, 255, 0.05), rgba(8, 10, 18, 0.26));
-  transform: translate3d(0, 3px, -14px);
-  pointer-events: none;
-  z-index: -1;
 }
 
 /* ============================================================
@@ -3431,12 +2965,14 @@ html[data-tray-menu] #root {
   -webkit-line-clamp: 2;
   overflow: hidden;
   overflow-wrap: anywhere;
-  font-family: var(--lyric-font);
+  font-family: var(--lc-font, 'Newsreader', Georgia, 'Noto Serif SC', 'Songti SC', serif);
   font-size: calc(var(--lyric-size, 24px) * 1.2);
   font-weight: 600;
   letter-spacing: 0.05em;
-  color: var(--ly-sung);
-  text-shadow: var(--ly-feather-shadow);
+  color: var(--lc-a, var(--ly-a, rgb(238 240 244)));
+  text-shadow:
+    0 1px 2.4px rgba(4, 6, 12, 0.58),
+    0 0 8px rgba(4, 6, 12, 0.3);
 }
 
 .lyrics-intro .li-artist {
@@ -3447,7 +2983,9 @@ html[data-tray-menu] #root {
   font-size: calc(var(--lyric-size, 24px) * 0.42);
   color: rgba(255, 255, 255, 0.64);
   letter-spacing: 0.1em;
-  text-shadow: var(--ly-feather-shadow);
+  text-shadow:
+    0 1px 2px rgba(4, 6, 12, 0.55),
+    0 0 6px rgba(4, 6, 12, 0.28);
 }
 
 /* ============================================================
@@ -3812,20 +3350,6 @@ html[data-tray-menu] #root {
 .acct-actions {
   display: flex;
   gap: 8px;
-}
-
-/* 抽屉内的背景选择器改为流式布局 */
-.drawer .bg-picker {
-  position: static;
-  top: auto;
-  right: auto;
-  width: 100%;
-  padding: 0;
-  background: transparent;
-  backdrop-filter: none;
-  -webkit-backdrop-filter: none;
-  border: 0;
-  box-shadow: none;
 }
 
 /* ---------- 左侧歌单侧栏 ---------- */
@@ -4446,19 +3970,6 @@ html[data-tray-menu] #root {
   color: rgba(255, 255, 255, 0.5);
 }
 
-/* 侧栏内的手动链接导入面板改为流式布局 */
-.sidebar .import-panel {
-  position: static;
-  top: auto;
-  right: auto;
-  width: 100%;
-  padding: 0;
-  background: transparent;
-  backdrop-filter: none;
-  border: 0;
-  box-shadow: none;
-}
-
 /* ---------- 开发者工具：歌词来源面板（默认隐藏，Ctrl+Shift+L；不属于正式界面） ---------- */
 .lyric-probe {
   position: fixed;
@@ -4553,7 +4064,7 @@ html[data-tray-menu] #root {
 /* 二级窗口歌词分区排版 */
 
 /* ============================================================
-   Gooey 果冻搜索（Aceternity gooey-input 移植，液态玻璃体系）
+   Gooey 果冻搜索（原生 CSS 弹簧过渡，液态玻璃体系）
    ============================================================ */
 
 .gooey-search {
@@ -4564,23 +4075,32 @@ html[data-tray-menu] #root {
   pointer-events: auto;
 }
 
-.gooey-filter-svg {
-  position: absolute;
-  width: 0;
-  height: 0;
-  overflow: hidden;
-}
-
 .gooey-stage {
   position: relative;
+  width: 44px;
   height: 40px;
+  transition: width 0.38s cubic-bezier(0.3, 1.35, 0.5, 1);
+}
+
+.gooey-stage.is-expanded {
+  width: 300px;
 }
 
 .gooey-pill-row {
+  width: 44px;
   height: 40px;
+  margin-left: 0;
+  transition:
+    width 0.38s cubic-bezier(0.3, 1.35, 0.5, 1),
+    margin-left 0.38s cubic-bezier(0.3, 1.35, 0.5, 1);
 }
 
-/* 胶囊本体：V2 液态玻璃表面由 .glass-btn 提供，这里只做布局覆写 */
+.gooey-stage.is-expanded .gooey-pill-row {
+  width: 252px;
+  margin-left: 48px;
+}
+
+/* 胶囊本体：§9.3 搜索胶囊 = G1 */
 .gooey-pill {
   display: flex;
   align-items: center;
@@ -4620,13 +4140,13 @@ html[data-tray-menu] #root {
   letter-spacing: 0.2px;
 }
 
-  .gooey-pill.is-collapsed input {
-    position: absolute;
-    inset: 0;
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-  }
+.gooey-pill.is-collapsed input {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
 
 .gooey-pill input::placeholder {
   color: rgba(255, 255, 255, 0.45);
@@ -4642,7 +4162,7 @@ html[data-tray-menu] #root {
   flex: none;
 }
 
-/* 展开态浮在左侧的放大镜“泡泡” */
+/* 展开态浮在左侧的放大镜“泡泡”：保持 opacity: 1 避免建 Backdrop Root 阻断 G2 玻璃采样 */
 .gooey-bubble {
   position: absolute;
   top: 0;
@@ -4652,6 +4172,29 @@ html[data-tray-menu] #root {
   display: flex;
   align-items: center;
   justify-content: center;
+  transform: scale(0);
+  visibility: hidden;
+  pointer-events: none;
+  transition:
+    transform 0.38s cubic-bezier(0.3, 1.35, 0.5, 1),
+    visibility 0s linear 0.38s;
+}
+
+.gooey-stage.is-expanded .gooey-bubble {
+  transform: scale(1);
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    transform 0.38s cubic-bezier(0.3, 1.35, 0.5, 1),
+    visibility 0s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gooey-stage,
+  .gooey-pill-row,
+  .gooey-bubble {
+    transition-duration: 0.01s !important;
+  }
 }
 
 .gooey-bubble-surface {
@@ -5089,14 +4632,14 @@ html[data-tray-menu] #root {
   transform: scale(1) rotate(0deg);
 }
 
-/* 当前页签：小球"点亮"——更实的玻璃 + 更亮的内缘，不加外发光 */
+/* 当前页签：小球"点亮"——保留亮背景加深，收敛内缘，不加外发光 */
 .sd-orb.is-active {
   color: var(--fg);
-  background: rgba(255, 255, 255, 0.16);
+  background: color-mix(in srgb, rgba(255, 255, 255, 0.16) 100%, rgba(0, 0, 0, calc(var(--tint-l) * 1.4)));
   box-shadow:
-    inset 0 0 1px 1px rgba(255, 255, 255, 0.6),
-    inset 0 0 10px 2px rgba(255, 255, 255, 0.14),
-    0 6px 16px rgba(0, 0, 0, 0.35);
+    inset 0 0 0 1px rgba(255, 255, 255, 0.36),
+    inset 0 0 10px 1px rgba(255, 255, 255, 0.1),
+    0 6px 16px rgba(0, 0, 0, 0.34);
 }
 
 .sd-orb:focus-visible {
@@ -5104,14 +4647,14 @@ html[data-tray-menu] #root {
   outline-offset: 2px;
 }
 
-/* 侧面板：位置固定——上边距 16px，下边到播放条上方（播放条距底 22px、高 80px，再留 14px）；
+/* 侧面板：位置固定——上边距 16px，下边到播放条上方（播放条距底 20px、高 72px，再留 14px）；
    左侧 380px（歌单要放封面和长列表），右侧 340px；从小球所在一侧滑出（280ms） */
 .sd-panel {
   position: fixed;
   top: 16px;
   /* 高度随内容（样张 H，2026-11-14 用户确认）：--sd-h 由 SideDock 量出这一页内容的自然高度；
-     上限仍是原来的「顶边 16px 到播放条上方 14px」。切页时高度 0.32s 过渡，短页面不再留下大半块空玻璃 */
-  height: min(var(--sd-h, 100vh), calc(100vh - 16px - 22px - 80px - 14px));
+     上限仍是「顶边 16px 到播放条上方 14px」。切页时高度 0.32s 过渡，短页面不再留下大半块空玻璃 */
+  height: min(var(--sd-h, 100vh), calc(100vh - 16px - 20px - 72px - 14px));
   z-index: 81;
   display: flex;
   flex-direction: column;
@@ -5162,7 +4705,7 @@ html[data-native-shell] .listen-exit {
 
 html[data-native-shell] .sd-panel {
   top: 48px;
-  height: min(var(--sd-h, 100vh), calc(100vh - 48px - 22px - 80px - 14px));
+  height: min(var(--sd-h, 100vh), calc(100vh - 48px - 20px - 72px - 14px));
 }
 
 .sd-panel.sd-left {
@@ -5193,6 +4736,7 @@ html[data-native-shell] .sd-panel {
   transition:
     transform 0.28s var(--ease-std),
     opacity 0.28s var(--ease-std),
+    height 0.32s var(--ease-std),
     visibility 0s,
     --tint-l 0.8s ease;
 }

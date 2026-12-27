@@ -56,8 +56,8 @@ const KEEP_OPEN =
   // 新手引导的文案按钮与跳过（引导讲解时面板是开着的，点「以后再说」不能先把面板关掉）
   '.ob-copy, .ob-skip, .ob-skipc';
 
-/** 比侧面板更靠上的浮层：它们存在时 Esc 先归它们（评论 / 信息弹窗、右键菜单、二级播放页、队列 / 音质 / 音量 / 星流来源弹层）。 */
-const ABOVE_PANEL = '.info-overlay, .ctx-menu, .queue-pop, .quality-pop, .vol-pop, .flow-source-pop, .ob-skipc.is-open';
+/** 比侧面板更靠上的浮层：它们存在时 Esc 先归它们（评论 / 信息弹窗、右键菜单、二级播放页、队列 / 音质 / 音量 / 星流来源 / 日语读音 / 更新说明弹层）。 */
+const ABOVE_PANEL = '.info-overlay, .ctx-menu, .queue-pop, .quality-pop, .vol-pop, .flow-source-pop, .ls-rdpop, .wn-card, .ob-skipc.is-open';
 const EDITABLE = 'input, textarea, select, [contenteditable=""], [contenteditable="true"]';
 
 function Orb({

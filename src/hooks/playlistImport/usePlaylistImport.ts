@@ -129,7 +129,9 @@ export function usePlaylistImport({ onSessionStart, onImported }: UsePlaylistImp
     try {
       const res = await window.nebulaAPI!.openLocalDirectory();
       if (started !== seqRef.current) return;
-      if (res.ok && res.data?.tracks?.length) {
+      if (res.ok && res.data?.canceled) {
+        return;
+      } else if (res.ok && res.data?.tracks?.length) {
         ++seqRef.current;
         setImportStatus('parsing');
         setImportMessage('');

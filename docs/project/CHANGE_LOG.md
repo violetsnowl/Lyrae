@@ -6,6 +6,27 @@
 
 ---
 
+## #491 — 2026-12-27 — 1.0 收口批次 3：视觉抛光（方案 A 液态玻璃 + 素墨微染 9 平台图标）与 UX 闭环
+
+- 目标：完成 1.0 正式版四批次收口中的第 3 批「视觉抛光与 UX 闭环」，按拍板落地「方案 A（收边净羽）」液态玻璃与「单色 B（素墨微染）」9 平台自绘单色矢量图标，移除 `motion` 运行时与商业商标位图依赖，补齐键盘/Esc 逃生通道、多分辨率防重叠、死样式清理与架构守卫升级。
+- 改动点：
+  - **液态玻璃方案 A（收边净羽）**：
+    - `src/lib/glass/materials.ts`、`src/styles.css`、`src/components/player/PlayerSurface.tsx`、`src/components/dock/panel-kit.css`、`src/components/dock/right-panel.css`：液态 G1 调整为 `refraction: 24, dispersion: 0.04, blur: 4.5, rim: 0.24, tint: 0.12, sat: 1.5`，液态 G3 调整为 `refraction: 16, dispersion: 0.03, blur: 15, rim: 0.22, tint: 0.24, sat: 1.45`；删除 `.bp-haze` 双层模糊接缝改为单层 `4.5px` 散射；全档位 `brightness(1.0)` 并收敛三层硬白边与 `::after` 受光边；为播放条与侧面板文字/图标加克制双层中性暗羽化保证白封面可读；同步外观设置液态预览块。
+    - 顺带样式修复：补回 `.sd-panel.is-open` `height 0.32s` 过渡；`.sd-orb.is-active` 保留 `--tint-l` 亮背景加深；`.bp-status` / `.search-clear` / `.wn-eyebrow` 提档至 `--fg-3s`；`.mode-toast` 与 `.sd-panel` 底部基准对齐实际 72px 播放条；修复 `.lyrics-intro` 三个悬空 CSS 变量；`.flow-current h2` 改用衬线 Display；默认「均匀」模式接入 `Crisper` 停稳锐化（`useStage.ts` + `styles.css`）。
+  - **9 平台单色 B（素墨微染）**：
+    - 新增 `src/components/PlatformIcon.tsx`，重写 `src/components/platforms.ts`：9 枚统一 24×24、1.65 线宽自绘单色矢量 SVG 取代全部 9 张 `docs/logo/*` 商业商标位图；静置纯素单色，悬停或选中泛低饱和品牌微色（`--pf-soft`），保留筛选栏现有 30px / 6px 间距不缩水。
+    - 全量替换消费端：`PlaylistDock.tsx` + `left-panel.css`、`AccountDock.tsx` + `right-panel.css`、`LoginSheet.tsx` + `modals.css`、`RecommendationStage.tsx` + `recommendation.css`。
+  - **SearchBar 移除 `motion` 与交互完善**：
+    - `src/components/SearchBar.tsx`、`src/styles.css`：改用纯 CSS 弹簧过渡复刻果冻搜索展开（保持 `.gooey-bubble` `opacity: 1` 不建 Backdrop Root），彻底消除 `motion/react` 运行时；`dist/index.html` 单文件体积从 ~1,420 kB 降至 1,120 kB；修复「全网搜索中…」硬折断；键盘方向键与回车贯穿本歌单 + 全网歌手 + 全网歌曲；区分断网/请求失败与无结果提示。
+  - **UX 闭环、多分辨率与细节修复**：
+    - `VolumeControl.tsx`：展开时响应 `Escape` 收起并补键盘焦点展开/收起；`usePlaybackShortcuts.ts` & `WindowControls.tsx`：空格切歌与搜索热键排除门厅/新手引导/更新卡/信息弹窗；`RecommendationStage.tsx`：修 `.sd-panel.is-open` 浮层检测、放宽 `Escape` 退回星云、文案改「‹ 回星云」；`SideDock.tsx`：`ABOVE_PANEL` 补 `.ls-rdpop, .wn-card`；`App.tsx`：`WhatsNew` 避让 `infoModal` 与 `loginSheetOpen`；`useEdgePanels.ts`：`onLeaveWindow` 同步清理 `near` 光痕与悬停态。
+    - `PlaylistDock.tsx`：`ManualImport` 透传并展示真实 `importMessage`；`usePlaylistImport.ts`：识别本地文件夹取消选择 `canceled: true` 静默返回；`qqAdapter.ts` + `modals.css`：QQ 评论还原 `\n` / `\r\n` 换行并启用 `pre-line`；术语统一：`useRecommendationFlow.ts` 汽水授权提示对齐账号面板「抖音扫码授权（整曲播放）」，`AccountDock.tsx` 反馈页统一「反馈给我」。
+    - 多分辨率防溢出：`listen/layout.ts` + `listen-space.css` 保护 540p 极矮窗口封面与元信息不撞底条（≥720p 原值不变）；`.quality-pop` / `.flow-source-pop` / `.wn-card` 补 `max-height` 与滚动；`≤900px` 窄窗播放条弹层靠右对齐防右缘裁切。
+  - **清理死代码与守卫升级**：删除零引用的 `src/components/ImportBar.tsx` 及 `styles.css` 约 450 行废弃 V1/V2 死样式；清理 `glassGlow.ts` 残留选择器；升级 `scripts/check-arch.mjs` 补齐全部现役顶层区块、支持动态 `import()` 并新增规则 4（禁止渲染层运行时导入 `src/main/`）。
+  - **回归测试**：在 `scripts/metadata-regression.mjs` 补 QQ 评论换行断言；在 `scripts/ui-playback-regression.cjs` 补方案 A 无 `.bp-haze`、音量弹层 Esc、540p 听音空间防撞与 9 平台矢量 SVG 断言（10/10）。
+- 验证：`node scripts/check-arch.mjs`、`pnpm build`、`pnpm build:desktop`、`pnpm qa:backend`（全 40+ 项）、`pnpm qa`（0 控制台错误）全绿。
+- 遗留：下一批（`#492`）推进最终批次 4：打包瘦身、依赖锁版、合规门面、反馈 Worker 加固与规范同步。
+
 ## #490 — 2026-12-27 — 1.0 收口批次 2：安全加固与跨平台底座
 
 - 目标：完成 1.0 正式版四批次收口中的第 2 批「安全加固与跨平台底座」，实现凭据加密落盘、主窗与托盘全面沙箱化、IPC 最小权限、软链接与 SSRF 防护、`latest.json` Ed25519 验签全覆盖、诊断日志深度脱敏以及 macOS / Linux 跨平台体验补齐。

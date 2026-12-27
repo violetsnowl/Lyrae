@@ -12,6 +12,7 @@ import { SideDock } from './dock/SideDock';
 import { hslToRgb, rgbToHsl, sampleCover } from '../lib/coverColors';
 import weLogo from '../../docs/logo/wallpaper-engine.webp';
 import { DOCK_PLATFORM_ORDER, LOGIN_HOW, platformMeta } from './platforms';
+import { PlatformIcon } from './PlatformIcon';
 import { IconCheck, IconChevronLeft, IconChevronRight, IconExternal, IconImage, IconRefresh } from './icons';
 import { checkForUpdate, installUpdate, openUpdateDownload, updateNote, useUpdateState } from '../lib/updater';
 import { setListenSettings as setListenSpaceSettings, useListenSettings as useListenSpaceSettings } from '../lib/listen/settings';
@@ -464,7 +465,7 @@ function FeedbackView({
       <div className="win-head">
         <h2>反馈问题</h2>
       </div>
-      <p className="rp-fb-intro">遇到播放异常、界面错位或其他 bug，或者有新的想法和建议，都可以直接反馈给我们；附上版本与日志会更容易定位。</p>
+      <p className="rp-fb-intro">遇到播放异常、界面错位或其他 bug，或者有新的想法和建议，都可以直接反馈给我；附上版本与日志会更容易定位。</p>
 
       <div className="rp-fb-form">
         <textarea
@@ -1379,8 +1380,8 @@ function AccountDetail({
   }
   return (
     <div className="rp-detail">
-      <span className="rp-big-logo">
-        {meta.logo ? <img src={meta.logo} alt="" draggable={false} /> : meta.name.slice(0, 1)}
+      <span className="rp-big-logo" style={{ '--pf-soft': meta.soft } as React.CSSProperties}>
+        {meta.hasIcon ? <PlatformIcon id={platform} size={28} /> : meta.name.slice(0, 1)}
       </span>
       <h3>{meta.name}</h3>
       {account?.auth && (
@@ -2105,8 +2106,8 @@ export const AccountDock = memo(function AccountDock({
                   openDetail(p);
                 }}
               >
-                <span className="rp-logo">
-                  {meta.logo ? <img src={meta.logo} alt="" draggable={false} /> : meta.name.slice(0, 1)}
+                <span className="rp-logo" style={{ '--pf-soft': meta.soft } as React.CSSProperties}>
+                  {meta.hasIcon ? <PlatformIcon id={p} size={17} /> : meta.name.slice(0, 1)}
                 </span>
                 <span className="lbl">
                   {meta.name}

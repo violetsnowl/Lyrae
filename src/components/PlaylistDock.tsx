@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { AccountState } from '../lib/accounts';
 import type { Track } from '../lib/catalog';
 import { coverAt } from '../lib/coverSize';
@@ -7,10 +7,10 @@ import {
   type DesktopTrack,
   type DesktopMergedPlaylistResponse,
 } from '../lib/playlist/ipcClient';
-import type { MergeSourceRef, MergedPlaylistSummary, PlaylistMeta } from '../lib/playlistTypes';
+import type { ImportStatus, MergeSourceRef, MergedPlaylistSummary, PlaylistMeta } from '../lib/playlistTypes';
 import { usePlayback } from '../hooks/playback/PlaybackContext';
-import type { ImportStatus } from './ImportBar';
 import { DOCK_PLATFORM_ORDER, platformMeta } from './platforms';
+import { PlatformIcon } from './PlatformIcon';
 import { SideDock } from './dock/SideDock';
 import { IconChevronLeft, IconChevronRight, IconFolder } from './icons';
 import {
@@ -185,10 +185,12 @@ const SongRow = memo(function SongRow({
 /** 手动导入：输入框 + 按钮（回车 / 点按钮导入；留空 = 演示歌单，与既有行为一致）。 */
 function ManualImport({
   status,
+  message,
   onImport,
   inputRef,
 }: {
   status: ImportStatus;
+  message: string;
   onImport: (url: string) => void;
   inputRef?: React.Ref<HTMLInputElement>;
 }) {
@@ -213,7 +215,7 @@ function ManualImport({
           导入
         </button>
       </div>
-      {status === 'error' && <div className="ok-line">歌单链接无效</div>}
+      {status === 'error' && <div className="ok-line">{message || '歌单链接无效'}</div>}
       {status === 'parsing' && <div className="ok-line">正在导入…</div>}
     </div>
   );
@@ -541,12 +543,13 @@ export const PlaylistDock = memo(function PlaylistDock({
               <button
                 key={p}
                 type="button"
-                className="chip-f"
+                className="chip-f is-pf"
+                style={{ '--pf-soft': meta.soft } as CSSProperties}
                 aria-pressed={curFilter === p}
                 aria-label={meta.name}
                 onClick={() => setFilter(p)}
               >
-                {meta.logo ? <img alt="" src={meta.logo} /> : curFilter === p ? null : meta.name.slice(0, 1)}
+                {meta.hasIcon ? <PlatformIcon id={p} size={16} /> : curFilter === p ? null : meta.name.slice(0, 1)}
                 {curFilter === p ? meta.name : ''}
               </button>
             );
@@ -641,7 +644,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                     <span className="lbl">
                       <span className="nm">{pl.name}</span>
                       <small>
-                        {meta.logo ? <img alt="" src={meta.logo} /> : null}
+                        {meta.hasIcon ? <PlatformIcon id={p} size={13} /> : null}
                         {/* Apple Music 的资料库歌单列表不带曲目数（给的是 0）：不显示数量，免得误导成「0 首」 */}
                         {p === 'applemusic' && pl.trackCount === 0 ? '' : `${pl.trackCount.toLocaleString('en-US')} 首`}
                       </small>
@@ -681,7 +684,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                   <span className="lbl">
                     <span className="nm">{item.name}</span>
                     <small>
-                      {meta.logo ? <img alt="" src={meta.logo} /> : null}
+                      {meta.hasIcon ? <PlatformIcon id={item.platform} size={13} /> : null}
                       {item.subtitle}
                     </small>
                   </span>
@@ -945,7 +948,7 @@ export const PlaylistDock = memo(function PlaylistDock({
             <div className="pl-info">
               <h3 title={liveMerged?.name ?? sel.name}>{liveMerged?.name ?? sel.name}</h3>
               <div className="meta">
-                {selMeta.logo ? <img alt="" src={selMeta.logo} /> : null}
+                {selMeta.hasIcon ? <PlatformIcon id={sel.platform} size={14} /> : null}
                 {selMeta.name}
                 {(sel.platform === 'applemusic' || sel.recommendation) && !ready && sel.trackCount === 0
                   ? ''
@@ -1002,7 +1005,11 @@ export const PlaylistDock = memo(function PlaylistDock({
                   <span className="merge-src-logos" aria-hidden="true">
                     {uniquePlatforms.slice(0, 5).map((p) => {
                       const pm = platformMeta(p);
-                      return pm.logo ? <img key={p} alt="" src={pm.logo} /> : null;
+                      return pm.hasIcon ? (
+                        <span key={p} className="merge-src-badge" style={{ '--pf-soft': pm.soft } as CSSProperties}>
+                          <PlatformIcon id={p} size={11} />
+                        </span>
+                      ) : null;
                     })}
                   </span>
                   <span className="lbl">
@@ -1020,7 +1027,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                       const pm = platformMeta(s.platform);
                       return (
                         <div key={`${s.platform}:${s.id}:${idx}`} className="merge-source-item">
-                          {pm.logo ? <img alt="" src={pm.logo} /> : <span className="merge-source-dot" />}
+                          {pm.hasIcon ? <PlatformIcon id={s.platform} size={14} /> : <span className="merge-source-dot" />}
                           <span className="merge-source-nm" title={s.name}>{s.name}</span>
                           <span className="merge-source-pf">{pm.name}</span>
                         </div>
@@ -1165,7 +1172,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                     <span className="lbl">
                       <span className="nm">{pl.name}</span>
                       <small>
-                        {meta.logo ? <img alt="" src={meta.logo} /> : null}
+                        {meta.hasIcon ? <PlatformIcon id={p} size={13} /> : null}
                         {p === 'applemusic' && pl.trackCount === 0 ? '' : `${pl.trackCount.toLocaleString('en-US')} 首`}
                       </small>
                     </span>
@@ -1212,7 +1219,7 @@ export const PlaylistDock = memo(function PlaylistDock({
       </div>
       <div className="g-title">粘贴歌单链接</div>
       <div className="group">
-        <ManualImport status={importStatus} onImport={onImportUrl} inputRef={importInputRef} />
+        <ManualImport status={importStatus} message={importMessage} onImport={onImportUrl} inputRef={importInputRef} />
       </div>
       <div className="g-title">其他方式</div>
       <div className="group">

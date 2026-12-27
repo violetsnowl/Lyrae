@@ -22,16 +22,20 @@ const HOOK_WHITELIST = {
   // 例：'playlist': ['library']
 };
 
-/** 顶层视图区块（同层互不依赖）。 */
+/** 顶层视图区块（同层互不依赖；ListenSpace / WallpaperPicker / InfoModals 归属 OverlayStack 内部）。 */
 const BLOCKS = [
   'components/BackgroundLayer.tsx',
   'components/LyricsLayer.tsx',
   'components/StageCanvas.tsx',
-  'components/BottomBar.tsx',
+  'components/player/BottomPlayer.tsx',
   'components/TopBar.tsx',
   'components/AccountDock.tsx',
   'components/PlaylistDock.tsx',
   'components/OverlayStack.tsx',
+  'components/recommendation/RecommendationStage.tsx',
+  'components/foyer/Foyer.tsx',
+  'components/TravelStage.tsx',
+  'components/LyricPage.tsx',
 ];
 
 function listFiles(dir) {
@@ -47,9 +51,11 @@ function listFiles(dir) {
 function importsOf(file) {
   const src = readFileSync(file, 'utf8');
   const out = [];
-  const re = /import\s+(?:type\s+)?[^'"]*?from\s+['"]([^'"]+)['"]/g;
+  const staticRe = /import\s+(type\s+)?[^'"]*?from\s+['"]([^'"]+)['"]/g;
+  const dynamicRe = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g;
   let m;
-  while ((m = re.exec(src))) out.push(m[1]);
+  while ((m = staticRe.exec(src))) out.push({ spec: m[2], typeOnly: Boolean(m[1]) });
+  while ((m = dynamicRe.exec(src))) out.push({ spec: m[1], typeOnly: false });
   return out;
 }
 
@@ -74,11 +80,19 @@ for (const file of listFiles(SRC)) {
   const hookDomain = inHooks ? rel.split('/')[1] : null;
   const isBlock = BLOCKS.includes(rel);
 
-  for (const spec of importsOf(file)) {
+  const inMain = rel.startsWith('main/');
+
+  for (const { spec, typeOnly } of importsOf(file)) {
     const target = resolveTarget(file, spec);
     if (!target) continue;
     const tInHooks = target.startsWith('hooks/');
     const tInComponents = target.startsWith('components/');
+    const tInMain = target.startsWith('main/');
+
+    // 规则 4：渲染层代码不得运行时导入 src/main（只允许 import type 复用纯类型）
+    if (!inMain && tInMain && !typeOnly) {
+      errors.push(`${rel} → ${target}：渲染层不得运行时导入 main/ 模块（只允许 import type）`);
+    }
 
     // 规则 1：lib 不得 import hooks / components
     if (inLib && (tInHooks || tInComponents)) {

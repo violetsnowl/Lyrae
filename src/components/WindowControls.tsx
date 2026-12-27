@@ -62,12 +62,13 @@ export const WindowControls = memo(function WindowControls({
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = isMac ? e.metaKey : e.ctrlKey;
       const key = e.key.toLowerCase();
-      if (mod && !e.altKey && (key === 'k' || key === 'f')) {
+      const modalBlocking = !!document.querySelector('.app[data-foyer], [data-ob], .wn-card, .info-overlay');
+      if (!modalBlocking && mod && !e.altKey && (key === 'k' || key === 'f')) {
         e.preventDefault();
         onOpenSearch(true);
         return;
       }
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/' && !isEditableTarget(e.target)) {
+      if (!modalBlocking && !e.ctrlKey && !e.metaKey && !e.altKey && e.key === '/' && !isEditableTarget(e.target)) {
         e.preventDefault();
         onOpenSearch(true);
         return;

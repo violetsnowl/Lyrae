@@ -226,10 +226,9 @@ export function useStage({
   const capCleanTimerRef = useRef<number | null>(null);
   const lastCapPxRef = useRef(0);
 
-  /** 错落：停稳后把门面和歌名画清楚 */
+  /** 镜头停稳后把封面和歌名画清楚（均匀与错落两种摆法均启用，1.0 抛光） */
   const crispRef = useRef<Crisper | null>(null);
   useEffect(() => {
-    if (!world.mag) return;
     const crisp = new Crisper({
       el: (id) => cardEls.current.get(id),
       boxes: () => ({ pool: metaPoolRef.current, n: metaCountRef.current }),

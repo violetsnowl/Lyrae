@@ -25,14 +25,15 @@ export function usePlaybackShortcuts(): void {
     const onDown = (e: KeyboardEvent) => {
       // 已被别处用掉的空格（带 role="button" 的行、星流等自己处理的键）不再切播放
       if (e.defaultPrevented || !claim(e)) return;
-      // 门厅里由「继续播放」按钮负责开播（它还要收起门厅）
-      if (document.querySelector('.app[data-foyer]')) return;
+      // 门厅、新手引导、更新说明卡、模态信息弹窗打开时，不接管全局空格播放/暂停
+      if (document.querySelector('.app[data-foyer], [data-ob], .wn-card, .info-overlay')) return;
       e.preventDefault();
       if (e.repeat) return;
       audioPlayer.toggle();
     };
-    // 按钮的空格激活发生在 keyup：一并拦掉
+    // 按钮的空格激活发生在 keyup：一并拦掉（同样放行门厅 / 引导 / 弹窗）
     const onUp = (e: KeyboardEvent) => {
+      if (document.querySelector('.app[data-foyer], [data-ob], .wn-card, .info-overlay')) return;
       if (claim(e)) e.preventDefault();
     };
     window.addEventListener('keydown', onDown);

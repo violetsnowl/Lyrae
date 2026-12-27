@@ -48,6 +48,27 @@ export const VolumeControl = memo(function VolumeControl({ state }: { state: Aud
       }, 140);
     }, 160);
   };
+  const closeNow = () => {
+    clearTimers();
+    setDragging(false);
+    setPhase((p) => (p === 'closed' ? p : 'closing'));
+    unmountTimer.current = window.setTimeout(() => {
+      unmountTimer.current = null;
+      setPhase('closed');
+    }, 140);
+  };
+  useEffect(() => {
+    if (phase !== 'open') return;
+    const onEsc = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      closeNow();
+    };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase]);
   useEffect(
     () => () => {
       clearTimers();
@@ -115,7 +136,19 @@ export const VolumeControl = memo(function VolumeControl({ state }: { state: Aud
   const level = state.muted || volume <= 0 ? 0 : volume <= 0.5 ? 1 : 2;
 
   return (
-    <div className="vol-ctl" onWheel={onWheel} onMouseEnter={keepOpen} onMouseLeave={scheduleClose}>
+    <div
+      className="vol-ctl"
+      onWheel={onWheel}
+      onMouseEnter={keepOpen}
+      onMouseLeave={scheduleClose}
+      onFocus={(e) => {
+        if ((e.target as HTMLElement).matches(':focus-visible')) keepOpen();
+      }}
+      onBlur={(e) => {
+        if (e.currentTarget.contains(e.relatedTarget as Node | null)) return;
+        scheduleClose();
+      }}
+    >
       <button
         className="bp-ctrl bp-vol"
         aria-label={state.muted ? '取消静音' : '静音'}

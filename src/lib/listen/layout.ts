@@ -39,7 +39,14 @@ const LEFT_SHARE = 0.54;
 const COVER_CY = 0.377;
 
 export function listenLayout(W: number, H: number): ListenLayout {
-  const cv = Math.min(0.42 * H, 0.3 * W);
+  const cv0 = Math.min(0.42 * H, 0.3 * W);
+  // 极矮窗口（如 960×540）保护左侧封面 + 歌名元信息（约 136px）不与底部 72px 播放条（占底 104px）相撞；
+  // 常规高度（≥720p）maxCv >= cv0，计算结果完全不变。
+  const safeBottom = 104;
+  const metaReserve = 136;
+  const minTop = Math.max(48, 0.12 * H);
+  const maxCv = Math.max(120, H - safeBottom - metaReserve - minTop);
+  const cv = Math.min(cv0, maxCv);
   const k = columnScale(COL_H * H);
   const pad = 40 * k;
   const lw0 = Math.max(0, Math.min(0.5 * W - pad, 760 * k));
@@ -49,7 +56,8 @@ export function listenLayout(W: number, H: number): ListenLayout {
   const lw = Math.max(0, lw0 - Math.max(0, gap - gap0));
   const margin = Math.max(0, W - (cv + gap + lw));
   const x = margin * LEFT_SHARE;
-  const y = Math.max(0.167 * H, COVER_CY * H - cv / 2);
+  const y0 = Math.max(0.167 * H, COVER_CY * H - cv / 2);
+  const y = Math.min(y0, Math.max(minTop, H - safeBottom - metaReserve - cv));
   return { cv, x, y, colX: x + cv + gap, colW: lw + pad };
 }
 

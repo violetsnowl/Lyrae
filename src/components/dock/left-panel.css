@@ -50,8 +50,9 @@
   background: rgba(255, 255, 255, 0.05);
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.05);
   transition:
-    background 0.12s ease,
-    color 0.12s ease;
+    background 0.16s var(--ease-std),
+    color 0.16s var(--ease-std),
+    box-shadow 0.16s var(--ease-std);
 }
 
 .sd-panel .chip-f:hover {
@@ -65,20 +66,29 @@
   box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.1);
 }
 
-/* 平台图标用品牌原色（2026-11-19 用户要求，撤销审查第 14 条的单色处理）；选中 opacity 1、未选 .6 */
-.sd-panel .chip-f img {
+/* 素墨微染（1.0 定稿）：静置素雅单色，悬停或选中时泛出低饱和品牌微色（保留现行筛选栏尺寸与间距） */
+.sd-panel .chip-f .pf-icon {
   width: 16px;
   height: 16px;
-  border-radius: 50%;
-  background: #fff;
-  object-fit: cover;
-  opacity: 0.6;
-  transition: opacity 0.18s var(--ease-std);
+  flex: none;
+  color: rgba(236, 238, 241, 0.66);
+  transition:
+    color 0.18s var(--ease-std),
+    transform 0.18s var(--ease-std);
 }
 
-.sd-panel .chip-f:hover img,
-.sd-panel .chip-f[aria-pressed='true'] img {
-  opacity: 1;
+.sd-panel .chip-f:hover .pf-icon {
+  color: var(--pf-soft, var(--fg));
+  transform: scale(1.06);
+}
+
+.sd-panel .chip-f[aria-pressed='true'].is-pf {
+  background: color-mix(in srgb, var(--pf-soft, #fff) 14%, rgba(255, 255, 255, 0.06));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pf-soft, #fff) 32%, transparent);
+}
+
+.sd-panel .chip-f[aria-pressed='true'] .pf-icon {
+  color: var(--pf-soft, var(--fg));
 }
 
 /* ---------- 歌单列表 ---------- */
@@ -151,12 +161,16 @@
   gap: 5px;
 }
 
-.sd-panel .pl-row .lbl small img {
-  width: 12px;
-  height: 12px;
-  border-radius: 50%;
-  background: #fff;
-  object-fit: cover;
+.sd-panel .pl-row .lbl small .pf-icon {
+  width: 13px;
+  height: 13px;
+  flex: none;
+  color: var(--fg-3s);
+  transition: color 0.18s var(--ease-std);
+}
+
+.sd-panel .pl-row:hover .lbl small .pf-icon {
+  color: var(--pf-soft, var(--fg-2));
 }
 
 .sd-panel .pl-row:hover .chev {
@@ -255,12 +269,11 @@
   color: var(--fg-3s);
 }
 
-.sd-panel .pl-head .meta img {
+.sd-panel .pl-head .meta .pf-icon {
   width: 14px;
   height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  object-fit: cover;
+  flex: none;
+  color: var(--pf-soft, var(--fg-2));
 }
 
 .sd-panel .pl-actions {
@@ -647,17 +660,25 @@
   flex: none;
 }
 
-.sd-panel .merge-src-logos img {
-  width: 16px;
-  height: 16px;
+.sd-panel .merge-src-logos .merge-src-badge {
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
-  background: #fff;
-  object-fit: cover;
-  box-shadow: 0 0 0 1.5px rgba(18, 20, 26, 0.85);
+  display: inline-grid;
+  place-items: center;
+  background: rgba(22, 24, 32, 0.9);
+  color: rgba(236, 238, 241, 0.78);
+  box-shadow:
+    inset 0 0 0 1px rgba(255, 255, 255, 0.1),
+    0 0 0 1.5px rgba(18, 20, 26, 0.85);
 }
 
-.sd-panel .merge-src-logos img + img {
+.sd-panel .merge-src-logos .merge-src-badge + .merge-src-badge {
   margin-left: -4px;
+}
+
+.sd-panel .merge-sources-head:hover .merge-src-logos .merge-src-badge {
+  color: var(--pf-soft, var(--fg));
 }
 
 .sd-panel .merge-sources-head .chev.is-open {
@@ -682,13 +703,16 @@
   line-height: 1.35;
 }
 
-.sd-panel .merge-source-item img {
+.sd-panel .merge-source-item .pf-icon {
   width: 14px;
   height: 14px;
-  border-radius: 50%;
-  background: #fff;
-  object-fit: cover;
   flex: none;
+  color: rgba(236, 238, 241, 0.7);
+  transition: color 0.18s var(--ease-std);
+}
+
+.sd-panel .merge-source-item:hover .pf-icon {
+  color: var(--pf-soft, var(--fg));
 }
 
 .sd-panel .merge-source-dot {

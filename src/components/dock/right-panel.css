@@ -6,25 +6,41 @@
    ============================================================ */
 
 /* ---------- 账号：列表 ---------- */
+/* 素墨微染（1.0 定稿）：去掉纯白圆底，用暗玻璃圆托住单色矢量；悬停整行时泛出低饱和品牌微色 */
 .sd-panel .rp-logo {
   width: 30px;
   height: 30px;
   border-radius: 50%;
   overflow: hidden;
   flex: none;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  color: rgba(236, 238, 241, 0.78);
   display: grid;
   place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  transition:
+    background 0.18s var(--ease-std),
+    box-shadow 0.18s var(--ease-std),
+    color 0.18s var(--ease-std);
 }
 
-.sd-panel .rp-logo img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.sd-panel .rp-logo .pf-icon {
+  width: 17px;
+  height: 17px;
   display: block;
-  /* 账号列表的平台图标用品牌原色（2026-11-19 用户要求，撤销审查第 14 条的单色处理）；
-     「已连接」仍由名字下面那颗 6px 状态点（--success）表示 */
-  opacity: 0.85;
+  transition: transform 0.18s var(--ease-std);
+}
+
+.sd-panel .btn-row:hover .rp-logo {
+  background: color-mix(in srgb, var(--pf-soft, #fff) 14%, rgba(255, 255, 255, 0.06));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pf-soft, #fff) 28%, transparent);
+  color: var(--pf-soft, var(--fg));
+}
+
+.sd-panel .btn-row:hover .rp-logo .pf-icon {
+  transform: scale(1.06);
 }
 
 .sd-panel .lbl small.rp-status {
@@ -109,14 +125,18 @@
   height: 52px;
   border-radius: 50%;
   overflow: hidden;
-  background: #fff;
+  display: grid;
+  place-items: center;
+  font-size: 20px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--pf-soft, #fff) 14%, rgba(255, 255, 255, 0.06));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--pf-soft, #fff) 30%, transparent);
+  color: var(--pf-soft, var(--fg));
 }
-/* 详情页的大图标保留品牌原色（上面列表里的小图标是单色） */
 
-.sd-panel .rp-big-logo img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.sd-panel .rp-big-logo .pf-icon {
+  width: 28px;
+  height: 28px;
   display: block;
 }
 
@@ -716,12 +736,14 @@
 }
 
 .sd-panel .rp-mat.liquid {
-  -webkit-backdrop-filter: blur(1.5px) saturate(1.6);
-  backdrop-filter: blur(1.5px) saturate(1.6);
+  -webkit-backdrop-filter: blur(4px) saturate(1.5);
+  backdrop-filter: blur(4px) saturate(1.5);
+  background: rgba(0, 0, 0, 0.12);
   box-shadow:
-    inset 0 0 1.5px 1px rgba(255, 255, 255, 0.4),
-    inset 0 0 10px 2px rgba(255, 255, 255, 0.08),
+    inset 0 0 0 0.75px rgba(255, 255, 255, 0.16),
+    inset 0 0 10px 1px rgba(255, 255, 255, 0.04),
     0 6px 14px rgba(0, 0, 0, 0.3);
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
 }
 
 .sd-panel .rp-mat.frost {

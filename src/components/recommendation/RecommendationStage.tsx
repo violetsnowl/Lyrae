@@ -22,6 +22,7 @@ import {
 } from '../../lib/recommendation/flowModes';
 import type { FlowSource } from '../../main/services/recommendationFlow';
 import { platformMeta } from '../platforms';
+import { PlatformIcon } from '../PlatformIcon';
 import { FlowAtmosphere } from './FlowAtmosphere';
 import { FlowLyrics } from './FlowLyrics';
 import { FlowRiver } from './FlowRiver';
@@ -194,12 +195,15 @@ export function RecommendationStage({
     };
     const keyboard = (event: KeyboardEvent) => {
       if (event.altKey || event.ctrlKey || event.metaKey || event.isComposing || (event.target as HTMLElement | null)?.closest('input, textarea, select, [contenteditable]')) return;
-      if (document.querySelector('.side-dock [aria-expanded="true"], [role="dialog"], .flow-source-pop')) return;
+      if (document.querySelector('.sd-panel.is-open, .queue-pop, .quality-pop, .vol-pop, .ctx-menu, .info-overlay, .wn-card, [role="dialog"], .flow-source-pop')) return;
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         event.stopPropagation();
         move(event.key === 'ArrowDown' ? 1 : -1);
-      } else if (event.key === 'Escape' && node.contains(event.target as Node)) close();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        close();
+      }
     };
     node.addEventListener('wheel', wheel, { passive: false });
     window.addEventListener('keydown', keyboard, true);
@@ -215,10 +219,10 @@ export function RecommendationStage({
   });
 
   const playlistPlatformMeta = currentPlaylist?.platform ? platformMeta(currentPlaylist.platform) : null;
-  const activeLogo = isPlaylist
-    ? playlistPlatformMeta?.logo || ''
+  const activePlatform = isPlaylist
+    ? (playlistPlatformMeta?.hasIcon ? currentPlaylist?.platform : '')
     : view.source
-      ? platformMeta(flowSourcePlatform[view.source]).logo || ''
+      ? flowSourcePlatform[view.source]
       : '';
   const selection = view.selection;
   const modeLabel = isPlaylist ? '' : flowSelectionLabel(selection, selection?.sceneName);
@@ -253,7 +257,7 @@ export function RecommendationStage({
       {!hideLyrics && (
         <FlowLyrics lines={lyricLines} songKey={songKey} active={!hidden && visible} />
       )}
-      <button className="flow-exit" type="button" onClick={close}>‹ 回主舞台</button>
+      <button className="flow-exit" type="button" onClick={close}>‹ 回星云</button>
       <div className="flow-current" aria-live="polite">
         <h2>{current?.title ?? '星流'}</h2>
         {current?.artist && <p>{current.artist}</p>}
@@ -274,7 +278,7 @@ export function RecommendationStage({
             >
               <span className="flow-source-prefix">星流</span>
               <span className="flow-source-sep" aria-hidden="true">·</span>
-              {activeLogo ? <img src={activeLogo} alt="" className="flow-source-logo" /> : null}
+              {activePlatform ? <PlatformIcon id={activePlatform} size={14} className="flow-source-logo" /> : null}
               <span className="flow-source-label">{activeLabel}</span>
               <svg className="flow-source-caret" viewBox="0 0 12 12" width="11" height="11" aria-hidden="true">
                 <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
@@ -303,8 +307,8 @@ export function RecommendationStage({
                       }}
                     >
                       <span className="flow-source-item-main">
-                        {playlistPlatformMeta?.logo ? (
-                          <img src={playlistPlatformMeta.logo} alt="" className="flow-source-logo" />
+                        {playlistPlatformMeta?.hasIcon && currentPlaylist?.platform ? (
+                          <PlatformIcon id={currentPlaylist.platform} size={14} className="flow-source-logo" />
                         ) : (
                           <svg className="flow-source-ic" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d="M4 6.5h16M4 11.5h16M4 16.5h7" />
@@ -343,7 +347,7 @@ export function RecommendationStage({
                         }}
                       >
                         <span className="flow-source-item-main">
-                          {meta.logo ? <img src={meta.logo} alt="" className="flow-source-logo" /> : null}
+                          {meta.hasIcon ? <PlatformIcon id={platform} size={14} className="flow-source-logo" /> : null}
                           <span className="flow-source-item-name">{flowLabels[source]}</span>
                         </span>
                         <span className="flow-source-item-meta">

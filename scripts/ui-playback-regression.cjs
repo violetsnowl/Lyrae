@@ -22,6 +22,9 @@ import { LyricPreview } from './preview';
 import { audioPlayer } from ${JSON.stringify(path.join(root, 'src/lib/audio/AudioPlayer.ts'))};
 import { BottomPlayer } from ${JSON.stringify(path.join(root, 'src/components/player/BottomPlayer.tsx'))};
 import { resolveTrackForPlay } from ${JSON.stringify(path.join(root, 'src/lib/audio/desktopPlayback.ts'))};
+import { listenLayout } from ${JSON.stringify(path.join(root, 'src/lib/listen/layout.ts'))};
+import { DOCK_PLATFORM_ORDER, platformMeta } from ${JSON.stringify(path.join(root, 'src/components/platforms.ts'))};
+import { PlatformIcon } from ${JSON.stringify(path.join(root, 'src/components/PlatformIcon.tsx'))};
 const root = createRoot(document.getElementById('root')!);
 const settings = {fontSize:44,currentScale:1.22,bold:false,lyricColorSource:'cover',customColor:'#ffffff'} as any;
 window.__uiTest = {
@@ -52,6 +55,17 @@ window.__uiTest = {
     window.__authRequests=()=>requests;
   },
   state() {const {playIntent,playing,loading,failed}=audioPlayer.getState();return {playIntent,playing,loading,failed};},
+  checkLayoutAndIcons() {
+    const l540 = listenLayout(960, 540);
+    const l900 = listenLayout(1600, 900);
+    flushSync(() => root.render(
+      <div id="pf-test">{DOCK_PLATFORM_ORDER.map((id) => <PlatformIcon key={id} id={id} size={16} />)}</div>
+    ));
+    const svgs = document.querySelectorAll('#pf-test svg.pf-icon').length;
+    const imgs = document.querySelectorAll('#pf-test img').length;
+    const softOk = DOCK_PLATFORM_ORDER.every((id) => /^#[0-9a-f]{6}$/i.test(platformMeta(id).soft));
+    return { l540, l900, svgs, imgs, softOk };
+  },
   stop() { flushSync(() => root.unmount()); audioPlayer.stop(); }
 };`;
 // buildSync 不支持 plugin：预先将该模块的相对 import 变成绝对路径，只改测试副本。
@@ -114,9 +128,23 @@ const server = http.createServer((req, res) => {
     assert.equal(await page.evaluate(()=>window.__authRequests()),1,'过期不能自动跳到下一首');
     assert.equal(await page.locator('.bp-status').textContent(),'QQ 登录已过期，请重新登录');
     assert.equal(await page.locator('.bp-play').getAttribute('aria-label'),'播放');
+    // 方案 A：播放条单层净羽，不再挂载双层 .bp-haze
+    assert.equal(await page.locator('.bp-haze').count(), 0, '方案 A 不应再渲染 .bp-haze');
+    // 音量弹层 Esc 关闭回归：悬停展开后按 Esc 应迅速收起卸载
+    await page.locator('.vol-ctl').hover();
+    await page.waitForSelector('.vol-pop');
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => !document.querySelector('.vol-pop'), null, { timeout: 1000 });
+    // 960×540 听音空间防撞播放条 + 9 平台单色矢量 SVG 验收
+    const batch3 = await page.evaluate(() => window.__uiTest.checkLayoutAndIcons());
+    assert.ok(batch3.l540.y + batch3.l540.cv + 136 <= 540 - 104 + 0.5, '540p 听音空间元信息区不得撞到底部播放条');
+    assert.ok(Math.abs(batch3.l900.cv - 378) < 0.5, '900p 听音空间封面基准尺寸应保持不变');
+    assert.equal(batch3.svgs, 9, '9 平台均应渲染单色矢量 SVG');
+    assert.equal(batch3.imgs, 0, '9 平台图标不得回退商业位图 img');
+    assert.equal(batch3.softOk, true, '9 平台均应配置素墨微染品牌微色');
     assert.deepEqual(errors, [], '按钮真实组件运行不得报错');
     await page.evaluate(() => window.__uiTest.stop());
-    console.log('界面播放回归：歌词换数组2项、按钮3项、过期提示及停止跳歌1项，6/6 通过');
+    console.log('界面播放回归：歌词换数组2项、按钮3项、过期提示1项、方案A/音量Esc/540p/9平台矢量4项，10/10 通过');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; })
   .finally(() => { server.closeAllConnections(); server.close(); });

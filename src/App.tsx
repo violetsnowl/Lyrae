@@ -1014,7 +1014,7 @@ export default function App() {
       </ErrorGuard>
       <FirstTimeHints appRef={appRef} enabled={onboarding.enabled && onboarding.done && !obActive} playing={playerState.playing} />
       <ErrorGuard name="更新说明">
-        <WhatsNew blocked={obActive} />
+        <WhatsNew blocked={obActive || !!infoModal || loginSheetOpen} />
       </ErrorGuard>
       <ErrorGuard name="登录弹窗" onError={() => sectionFailed('登录弹窗', () => setLoginSheetOpen(false))}>
         <LoginSheet onOpenChange={setLoginSheetOpen} />

@@ -305,7 +305,7 @@ html[data-native-shell] .ls-exit {
   left: var(--ls-colx);
   top: 4.4vh;
   width: var(--ls-colw);
-  height: 84.4vh;
+  height: min(84.4vh, calc(100vh - 4.4vh - 104px));
   transition:
     opacity 0.3s var(--ease-std),
     transform 0.36s var(--ease-std);
