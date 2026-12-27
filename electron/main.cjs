@@ -1,4 +1,4 @@
-const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu, nativeImage, Tray, Notification } = require('electron');
+const { app, BrowserWindow, WebContentsView, session, ipcMain, shell, dialog, protocol, screen, desktopCapturer, Menu, nativeImage, Tray, Notification, safeStorage } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
@@ -88,6 +88,7 @@ const {
   createFlowProviders,
   CookieStore,
   setCookieDataDir,
+  setCookieCipher,
   HttpClient,
   createAdapters,
   SongResolver,
@@ -123,6 +124,8 @@ const {
   normalizeCookieHeader,
   validatePlatformCookie,
   SPOTIFY_CLIENT_ID,
+  getSpotifyClientId,
+  setSpotifyPackaged,
   SPOTIFY_REDIRECT_PORT,
   SPOTIFY_SCOPES,
   SpotifyAudioService,
@@ -251,7 +254,7 @@ function createSpotifyOAuth(cookies, onAuthorized) {
                 grant_type: 'authorization_code',
                 code,
                 redirect_uri: redirectUri,
-                client_id: SPOTIFY_CLIENT_ID,
+                client_id: getSpotifyClientId(),
                 code_verifier: verifier,
               }).toString(),
             });
@@ -278,7 +281,7 @@ function createSpotifyOAuth(cookies, onAuthorized) {
         });
         server.listen(port, '127.0.0.1', () => {
           const authUrl =
-            `https://accounts.spotify.com/authorize?client_id=${SPOTIFY_CLIENT_ID}` +
+            `https://accounts.spotify.com/authorize?client_id=${getSpotifyClientId()}` +
             `&response_type=code&redirect_uri=${encodeURIComponent(redirectUri)}` +
             `&scope=${encodeURIComponent(SPOTIFY_SCOPES)}` +
             `&code_challenge_method=S256&code_challenge=${challenge}`;
@@ -313,6 +316,7 @@ function createQqLoginWindow(cookies) {
       title: '登录 QQ 音乐',
       partition,
       url: 'https://y.qq.com/',
+      allowedHosts: ['qq.com', 'gtimg.cn', 'wechat.com', 'tencent.com'],
     });
 
     let settled = false;
@@ -345,115 +349,6 @@ function createQqLoginWindow(cookies) {
   });
 }
 
-function createKugouLoginWindow(cookies, kugouLogin) {
-  return new Promise(async (resolve) => {
-    const partition = 'persist:kugou-login';
-    const ses = session.fromPartition(partition);
-    try {
-      await ses.clearStorageData({ storages: ['cookies', 'localstorage'] });
-    } catch (err) {
-      console.warn("[酷狗登录] 清理旧登录态失败:");
-    }
-    const win = new BrowserWindow({
-      width: 1000,
-      height: 800,
-      backgroundColor: '#0b0c16',
-      webPreferences: {
-        partition,
-        contextIsolation: true,
-        nodeIntegration: false,
-        spellcheck: false,
-      },
-    });
-    win.setTitle('酷狗音乐登录（官方页面）');
-    win.loadURL('https://www.kugou.com/');
-
-    let settled = false;
-    const finish = (result) => {
-      if (settled) return;
-      settled = true;
-      clearInterval(timer);
-      resolve(result);
-    };
-
-    // 方式1：监听 Set-Cookie 响应头，直接捕获登录 cookie
-    const capturedCookies = new Map();
-    ses.webRequest.onHeadersReceived({ urls: ['*://*.kugou.com/*'] }, (details, callback) => {
-      const headers = details.responseHeaders || {};
-      const setCookie = headers['set-cookie'] || headers['Set-Cookie'];
-      if (setCookie && Array.isArray(setCookie)) {
-        for (const sc of setCookie) {
-          const name = sc.split('=')[0].trim();
-          const value = sc.split('=')[1] ? sc.split('=')[1].split(';')[0].trim() : '';
-          if (name && value) {
-            capturedCookies.set(name, value);
-          }
-        }
-        // 检查是否捕获到关键字段
-        const hasKugooID = capturedCookies.has('KugooID');
-        const hasT = capturedCookies.has('t');
-        const hasKuGoo = capturedCookies.has('KuGoo');
-        console.log("[酷狗登录] Set-Cookie 捕获:");
-
-        if (hasKuGoo || (hasKugooID && hasT)) {
-          console.log("[酷狗登录] 通过 Set-Cookie 检测到登录态!");
-          doLoginSuccess();
-        }
-      }
-      callback({ cancel: false, responseHeaders: details.responseHeaders });
-    });
-
-    // 方式2：定时轮询 cookie store（备用）
-    let pollCount = 0;
-    const timer = setInterval(async () => {
-      try {
-        pollCount++;
-        const list = await ses.cookies.get({});
-        if (pollCount % 5 === 0) {
-          console.log("[main.cjs] 接口状态变化");
-        }
-
-        // 合并两种来源的 cookie
-        const allNames = new Set([...list.map(c => c.name), ...capturedCookies.keys()]);
-
-        if (allNames.has('KuGoo') || (allNames.has('KugooID') && allNames.has('t'))) {
-          console.log("[酷狗登录] 通过轮询检测到登录态!");
-          doLoginSuccess();
-        }
-      } catch (err) {
-        console.warn("[酷狗登录] 轮询异常:");
-      }
-    }, 1500);
-
-    async function doLoginSuccess() {
-      // warmup 导航触发 token 签发
-      try {
-        await win.loadURL('https://www.kugou.com/newuc/user/uc/type=edit');
-      } catch { /* ignore */ }
-      await new Promise((r) => setTimeout(r, 2000));
-
-      // 收集所有 cookie（session + captured 合并，captured 优先覆盖）
-      const list = await ses.cookies.get({});
-      const merged = new Map();
-      for (const c of list) merged.set(c.name, c.value);
-      for (const [k, v] of capturedCookies) merged.set(k, v);
-      const finalRaw = Array.from(merged.entries())
-        .map(([k, v]) => `${k}=${v}`).join('; ');
-
-
-
-      console.log("[酷狗登录] 保存 cookie 字段:");
-      console.log("[酷狗登录] finalRaw 长度:");
-      console.log("[酷狗登录] 包含 KugooID:");
-      cookies.set('kugou', finalRaw, undefined, '酷狗音乐');
-      if (!win.isDestroyed()) win.close();
-      finish({ ok: true, message: '酷狗音乐登录成功' });
-    }
-
-    win.on('closed', () => finish({ ok: false, error: '登录窗口已关闭' }));
-  });
-}
-
 /**
  * 酷我官方登录：打开官网并自动弹出登录框（账号密码 / 短信 / QQ / 微信均可），
  * 轮询独立 partition 的 Cookie，userid + sid/websid 齐全即落库并关闭窗口。
@@ -473,6 +368,7 @@ function createKuwoLoginWindow(cookies) {
       title: '登录 酷我音乐',
       partition,
       url: 'https://www.kuwo.cn/?login=open',
+      allowedHosts: ['kuwo.cn', 'qq.com', 'wechat.com', 'weibo.com', 'sina.com.cn'],
     });
 
     let settled = false;
@@ -596,7 +492,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
     },
   });
@@ -856,8 +752,19 @@ async function handleOpenLocalDirectory() {
 
 app.whenReady().then(async () => {
   setupMenuAndShortcuts();
-  // Cookie/Token 安全落在应用用户数据目录，按平台隔离持久化
+  // Cookie/Token 安全落在应用用户数据目录，按平台隔离持久化；系统凭据加密可用时经 safeStorage 加密落盘
   setCookieDataDir(app.getPath('userData'));
+  setSpotifyPackaged(app.isPackaged);
+  try {
+    if (safeStorage?.isEncryptionAvailable?.()) {
+      setCookieCipher({
+        encrypt: (plain) => safeStorage.encryptString(plain).toString('base64'),
+        decrypt: (b64) => safeStorage.decryptString(Buffer.from(b64, 'base64')),
+      });
+    }
+  } catch (err) {
+    console.warn(`[凭据存储] 系统加密暂不可用，退回本地隔离存储：${err instanceof Error ? err.message : ''}`);
+  }
   primeNcmApi();
 
   const cookies = new CookieStore();
@@ -867,7 +774,7 @@ app.whenReady().then(async () => {
   const adapters = createAdapters(http, cookies);
   const spotifyAudio = new SpotifyAudioService({
     cookies,
-    clientId: SPOTIFY_CLIENT_ID,
+    clientId: getSpotifyClientId(),
     ensureAccessToken: (forceRefresh) => adapters.spotify.ensureAccessToken(forceRefresh),
   });
   adapters.spotify.setAudioService(spotifyAudio);
@@ -937,14 +844,26 @@ app.whenReady().then(async () => {
   protocol.handle(LOCAL_COVER_SCHEME, (request) => localCovers.handle(request));
   protocol.handle('wallpaper', (request) => wallpaperLibrary.handle(request));
   protocol.handle('wpweb', (request) => wallpaperLibrary.handleWeb(request));
-  // 网页壁纸不给任何权限（摄像头、麦克风、定位、通知等）；其他页面保持 Electron 默认的放行
+  // 权限收紧最小白名单：网页壁纸一概全拒；主窗口仅允许音频捕获 / 剪贴板 / 全屏等必要权限；
+  // 第三方登录独立分区一律拒绝摄像头、麦克风、定位、通知等敏感权限。
   const isWallpaperUrl = (url) => String(url || '').startsWith('wpweb:');
-  session.defaultSession.setPermissionRequestHandler((_wc, _permission, callback, details) => {
-    callback(!isWallpaperUrl(details?.requestingUrl));
+  const ALLOWED_APP_PERMISSIONS = new Set(['media', 'display-capture', 'clipboard-sanitized-write', 'fullscreen', 'pointerLock']);
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback, details) => {
+    const reqUrl = details?.requestingUrl || '';
+    if (isWallpaperUrl(reqUrl)) return callback(false);
+    const fromApp = !!mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents;
+    callback(fromApp && ALLOWED_APP_PERMISSIONS.has(permission));
   });
-  session.defaultSession.setPermissionCheckHandler((_wc, _permission, origin, details) => {
-    return !isWallpaperUrl(origin) && !isWallpaperUrl(details?.requestingUrl);
+  session.defaultSession.setPermissionCheckHandler((wc, permission, origin, details) => {
+    if (isWallpaperUrl(origin) || isWallpaperUrl(details?.requestingUrl)) return false;
+    const fromApp = !!mainWindow && !mainWindow.isDestroyed() && wc === mainWindow.webContents;
+    return fromApp && ALLOWED_APP_PERMISSIONS.has(permission);
   });
+  for (const part of ['persist:qq-music-login', 'persist:kuwo-login', 'persist:applemusic-login']) {
+    const partSes = session.fromPartition(part);
+    partSes.setPermissionRequestHandler((_wc, _permission, callback) => callback(false));
+    partSes.setPermissionCheckHandler(() => false);
+  }
   // 网页壁纸要听声音时：给主窗口一个屏幕来源 id，渲染进程据此取系统回放音频（Windows 环回）做频谱，
   // 不碰播放器本身；只回应主窗口主框架
   ipcMain.handle('nebula:wallpaper:loopback-source', async (event) => {
@@ -978,11 +897,17 @@ app.whenReady().then(async () => {
   const ytmusicLogin = new YtmusicLogin(cookies, adapters.ytmusic.client);
   // Apple Music：官方页面引擎（独立分区的 WebContentsView，从不挂载，登录时才交给内嵌弹窗显示）；
   // 适配器经「桥」在页面里读数据，令牌不出页面。UA 去掉 Electron / 应用名，用本机 Chrome 版本号。
+  const appleOsSegment =
+    process.platform === 'darwin'
+      ? 'Macintosh; Intel Mac OS X 10_15_7'
+      : process.platform === 'linux'
+        ? 'X11; Linux x86_64'
+        : 'Windows NT 10.0; Win64; x64';
   const appleEngine = createAppleMusicEngine({
     WebContentsView,
     session,
     sheetHost,
-    userAgent: `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`,
+    userAgent: `Mozilla/5.0 (${appleOsSegment}) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/${process.versions.chrome} Safari/537.36`,
   });
   adapters.applemusic.client.setBridge(appleEngine);
   app.once('before-quit', () => appleEngine.dispose());
@@ -1062,7 +987,9 @@ app.whenReady().then(async () => {
   resolver.setConnectivityCheck(isOnline);
   cookies.onChange(() => { resolver.invalidate(); fallbackPriority.invalidate(); clearProbeCache(); qqSession(http).clear(); qqRights.clear(); });
 
+  const fromMainWindow = (event) => !!mainWindow && !mainWindow.isDestroyed() && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
   registerIpcHandlers(ipcMain, {
+    isAllowedSender: fromMainWindow,
     recommendations: () => ({
       snapshots: new RecommendationSnapshots(app.getPath('userData'), cookies, createConstellationReader(http, adapters.applemusic.client, { bodian: adapters.bodian, spotify: adapters.spotify })),
       flow: new RecommendationFlow(app.getPath('userData'), cookies, createFlowProviders(http, { bodian: adapters.bodian, qishui: adapters.qishui, spotify: adapters.spotify, ytmusic: adapters.ytmusic })),
@@ -1076,7 +1003,6 @@ app.whenReady().then(async () => {
     audioProxy,
     spotifyOAuth: createSpotifyOAuth(cookies, () => spotifyAudio.reset()),
     qqLoginWindow: () => createQqLoginWindow(cookies),
-    kugouLoginWindow: () => createKugouLoginWindow(cookies, kugouLogin),
     kuwoLoginWindow: () => createKuwoLoginWindow(cookies),
     // Apple Music：在内嵌弹窗里打开官方页面；登录成功后只在 CookieStore 记一条不含凭据的标记（登录态在页面分区里）
     applemusicLoginWindow: async () => {
@@ -1156,11 +1082,11 @@ app.whenReady().then(async () => {
   const updater = createUpdater({
     app,
     shell,
+    allowFeedOverride: !app.isPackaged || !!testUserDataDir,
     send: (state) => {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('nebula:update:changed', state);
     },
   });
-  const fromMainWindow = (event) => !!mainWindow && event.sender === mainWindow.webContents && event.senderFrame === mainWindow.webContents.mainFrame;
   ipcMain.on('nebula:shell-config', (event) => {
     event.returnValue = { nativeShell: NATIVE_SHELL, platform: process.platform };
   });
@@ -1177,6 +1103,7 @@ app.whenReady().then(async () => {
     isQuitting = true;
     updater.dispose();
     trayShell?.dispose();
+    qishuiLogin.dispose();
     if (asyncCleanupState === 'done') return;
     event.preventDefault();
     if (asyncCleanupState === 'running') return;
@@ -1250,9 +1177,10 @@ app.whenReady().then(async () => {
 
   if (NATIVE_SHELL) {
     const indexHtmlPath = path.join(__dirname, '../dist/index.html');
-    const trayPreload = path.join(__dirname, 'preload.cjs');
+    const trayPreload = path.join(__dirname, 'trayPreload.cjs');
     trayShell = createTrayShell({
       Tray,
+      Menu,
       BrowserWindow,
       screen,
       nativeImage,

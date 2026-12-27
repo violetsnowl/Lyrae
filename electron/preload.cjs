@@ -85,7 +85,6 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   spotifyLoginStart: () => ipcRenderer.invoke('nebula:login:spotify:start'),
   spotifyLoginStatus: () => ipcRenderer.invoke('nebula:login:spotify:status'),
   qqLoginWindow: () => ipcRenderer.invoke('nebula:login:qq:window'),
-  kugouLoginWindow: () => ipcRenderer.invoke('nebula:login:kugou:window'),
   kuwoLoginWindow: () => ipcRenderer.invoke('nebula:login:kuwo:window'),
   applemusicLoginWindow: () => ipcRenderer.invoke('nebula:login:applemusic:window'),
   qishuiCarLoginQr: () => ipcRenderer.invoke('nebula:login:qishui-car:qr'),

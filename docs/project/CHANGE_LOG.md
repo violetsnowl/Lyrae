@@ -6,6 +6,29 @@
 
 ---
 
+## #490 — 2026-12-27 — 1.0 收口批次 2：安全加固与跨平台底座
+
+- 目标：完成 1.0 正式版四批次收口中的第 2 批「安全加固与跨平台底座」，实现凭据加密落盘、主窗与托盘全面沙箱化、IPC 最小权限、软链接与 SSRF 防护、`latest.json` Ed25519 验签全覆盖、诊断日志深度脱敏以及 macOS / Linux 跨平台体验补齐。
+- 改动点：
+  - **凭据加密、沙箱与 IPC 权限最小化**：
+    - `src/main/cookieStore.ts`、`electron/main.cjs`：`CookieStore` 接入 Electron `safeStorage`（DPAPI / Keychain / libsecret）加密落盘（`safeStorage-v1`），文件权限收紧至 `0o600`，旧明文启动时无缝原地加密升级；非 Electron 单测环境平滑回落明文。
+    - `electron/main.cjs`、`electron/tray.cjs`、`electron/trayPreload.cjs`（新增）：主窗口与托盘窗口全面启用 `sandbox: true`；拆分 7 方法极简托盘桥 `trayPreload.cjs`，隔绝托盘与曲库/凭据/外链能力。
+    - `src/main/ipc.ts`、`electron/preload.cjs`、`src/lib/playlist/ipcClient.ts`：`safe()` 接入主窗口主框架发送方校验 `isAllowedSender`；`nebula:cookie:get` 仅返脱敏态 `{ hasCookie, nickname, updatedAt }` 绝不回传原始凭据；平台校验采用枚举白名单 + `Object.hasOwn` 防止原型链绕过；`page`/`pageSize` 范围夹紧；清理废弃的 `createKugouLoginWindow`（同步更新 `scripts/qq-session-regression.mjs` 锚点）。
+  - **协议、路径与登录安全**：
+    - `src/main/services/wallpaperLibrary.ts`：`resolveProjectFile` / `resolveMedia` / `handleWeb` 全部增加 `realpath` 校验，阻断软链接与目录联结穿越壁纸根目录。
+    - `electron/main.cjs`、`electron/embeddedSheet.cjs`：主会话权限回调收紧为最小白名单，并为 QQ / 酷我 / Apple 独立分区全拒设备权限；内嵌登录页增加 `allowedHosts` 域名白名单拦截 `will-navigate` 与弹窗。
+    - `src/main/adapters/spotifyAdapter.ts`、`electron/main.cjs`：正式打包版本忽略 `SPOTIFY_CLIENT_ID` 环境变量，固定使用官方桌面客户端 ID。
+    - `src/main/login/qishuiLogin.ts`、`src/main/login/qishui-sign-engine/security_host.html`：`onBeforeRequest` 升级拦截所有非自身回环端口与 `file:`/`chrome:`/`wallpaper:`/`wpweb:` 等内部协议防 SSRF；`/mcs-proxy` 接入单进程随机口令 `X-Lyrae-Mcs-Token`、256 KB 请求体上限、10s 超时与精确来源 CORS；补 `setWindowOpenHandler`/`will-navigate` 限制与 `dispose()` 退出释放。
+  - **更新签名全覆盖**：
+    - `electron/updateSignature.cjs`、`scripts/update-sign.mjs`、`electron/updater.cjs`：补齐 `latest.json` 的 Ed25519 签名（`lyrae-latest-v1`）与 Mac 检查更新验签；收紧 `github.com` 下载白名单至 `/violetsnowl/Lyrae/releases/`；正式包默认禁用 `--update-feed` 开关（仅开发版及测试包允许）。
+  - **日志脱敏与跨平台底座**：
+    - `electron/logger.cjs`、`electron/feedbackDiagnostics.cjs`：补脱敏 PEM 私钥块、`authst` / `sid_guard` / `odin_tt` / `sessionid_ss` / 酷狗 `t=`、JSON 双反斜杠路径、动态 `os.homedir()`、邮箱、中国大陆 11 位手机号、私网 IPv4（保留 `127.0.0.1` 便于定位本地代理）。
+    - `electron/tray.cjs`：Linux 平台改挂原生 `Menu.buildFromTemplate` 托盘菜单并随播放态同步标签，解决缩托盘后无法唤回或退出问题。
+    - `src/components/AccountDock.tsx`（非 Windows 隐藏未选用的 Wallpaper Engine 入口）、`src/main/services/connectivity.ts`（补海外可达探针避免海外误判离线）、`electron/main.cjs`（Apple Music 引擎 UA 随系统适配不再硬编码 Windows）、`src/components/SpaceLabPanel.tsx` & `LyricSourceProbe.tsx`（兼容 macOS `Cmd+Shift+M/L`）。
+  - **回归测试**：在 `scripts/updater-regression.cjs`、`scripts/native-regression.cjs`、`scripts/qishui-login-regression.mjs`、`scripts/embedded-sheet-regression.mjs` 补齐全部新增安全与跨平台断言。
+- 验证：`pnpm build`、`pnpm build:desktop`、`pnpm qa:backend`（全 40+ 项）、`pnpm qa:electron`（真实 Electron 45 沙箱与托盘全回归）、`pnpm qa`（0 控制台错误）全绿。
+- 遗留：下一批（`#491`）推进视觉抛光（方案 A 液态玻璃 + 素墨微染 9 平台图标）与 UX 闭环。
+
 ## #489 — 2026-12-27 — 1.0 收口批次 1：性能泄漏、缓存上限、分片持久化与串歌止血
 
 - 目标：完成 1.0 正式版四批次收口中的第 1 批「静默止血」，消除长期使用导致的 DOM / 显存 / 缓存泄漏、4Hz 无效重渲染、大歌单同步写盘卡顿、详情弹层异步串歌与退出未落盘问题。

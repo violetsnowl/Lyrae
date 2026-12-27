@@ -27,6 +27,22 @@ function signedPayload(info) {
   return Buffer.from(['lyrae-update-v1', info.version, ...lines.sort()].join('\n'), 'utf8');
 }
 
+/** Mac / 官网读的 latest.json 被签名内容：版本号 + 发布页 + 按键排序的各平台下载地址。 */
+function signedLatestPayload(json) {
+  if (!json || typeof json !== 'object' || Array.isArray(json)) return null;
+  if (typeof json.version !== 'string' || !/^\d+\.\d+\.\d+$/.test(json.version)) return null;
+  const page = typeof json.page === 'string' ? json.page : '';
+  if (/[\r\n]/.test(page)) return null;
+  const filesObj = json.files && typeof json.files === 'object' && !Array.isArray(json.files) ? json.files : {};
+  const entries = [];
+  for (const [k, v] of Object.entries(filesObj)) {
+    if (typeof v !== 'string' || !v || /[\r\n]/.test(k) || /[\r\n]/.test(v)) return null;
+    entries.push(`${k} ${v}`);
+  }
+  if (!page && !entries.length) return null;
+  return Buffer.from(['lyrae-latest-v1', json.version, page, ...entries.sort()].join('\n'), 'utf8');
+}
+
 const publicKeyOf = (b64) => crypto.createPublicKey({ key: Buffer.from(b64, 'base64'), format: 'der', type: 'spki' });
 
 /** 验清单的签名。返回 null 表示通过，否则是原因。 */
@@ -46,4 +62,21 @@ function verifyUpdateInfo(info, keys = UPDATE_PUBLIC_KEYS) {
   return '更新清单的签名不对';
 }
 
-module.exports = { UPDATE_PUBLIC_KEYS, FIELD, signedPayload, verifyUpdateInfo };
+/** 验 latest.json 的签名。返回 null 表示通过，否则是原因。 */
+function verifyLatestJson(json, keys = UPDATE_PUBLIC_KEYS) {
+  const payload = signedLatestPayload(json);
+  if (!payload) return 'latest.json 不完整';
+  const sig = json[FIELD];
+  if (typeof sig !== 'string' || !sig) return 'latest.json 没有签名';
+  const raw = Buffer.from(sig, 'base64');
+  for (const key of keys) {
+    try {
+      if (crypto.verify(null, payload, publicKeyOf(key), raw)) return null;
+    } catch {
+      /* 这把公钥用不了，试下一把 */
+    }
+  }
+  return 'latest.json 的签名不对';
+}
+
+module.exports = { UPDATE_PUBLIC_KEYS, FIELD, signedPayload, signedLatestPayload, verifyUpdateInfo, verifyLatestJson };

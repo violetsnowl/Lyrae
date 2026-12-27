@@ -50,7 +50,7 @@ export const LyricSourceProbe = memo(function LyricSourceProbe({ info }: { info:
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyL') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyL') {
         e.preventDefault();
         setOpen((prev) => {
           writeOpen(!prev);

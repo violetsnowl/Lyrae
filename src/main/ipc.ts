@@ -36,9 +36,10 @@ export interface IpcDeps {
   audioProxy: AudioProxy;
   spotifyOAuth?: { start: () => Promise<boolean>; status: () => boolean };
   qqLoginWindow?: () => Promise<{ ok: boolean; message?: string; error?: string }>;
-  kugouLoginWindow?: () => Promise<{ ok: boolean; message?: string; error?: string }>;
   kuwoLoginWindow?: () => Promise<{ ok: boolean; message?: string; error?: string }>;
   applemusicLoginWindow?: () => Promise<{ ok: boolean; message?: string; error?: string }>;
+  /** 可选调用来源校验（Electron 生产环境限定主窗口主框架；纯 Node 测试可省略）。 */
+  isAllowedSender?: (event: unknown) => boolean;
   /** 汽水车机协议授权（抖音扫码，和 PC 扫码登录互相独立）。 */
   qishuiCar?: QishuiCarLogin;
   /**
@@ -87,10 +88,42 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     }
     return requests;
   };
+  const KNOWN_PLATFORMS = new Set<string>([
+    'netease',
+    'qq',
+    'kugou',
+    'kuwo',
+    'bodian',
+    'qishui',
+    'spotify',
+    'ytmusic',
+    'applemusic',
+    'local',
+    'demo',
+  ]);
+  const hasOwn = (obj: object, key: unknown): key is string =>
+    typeof key === 'string' && Object.prototype.hasOwnProperty.call(obj, key);
+  const assertPlatform = (platform: unknown, requireAdapter = false): Platform => {
+    if (typeof platform !== 'string' || !KNOWN_PLATFORMS.has(platform)) {
+      throw new Error(`不支持的平台: ${String(platform ?? '')}`);
+    }
+    if (requireAdapter && !hasOwn(deps.adapters, platform)) {
+      throw new Error(`不支持的平台: ${platform}`);
+    }
+    return platform as Platform;
+  };
+  const clampInt = (v: unknown, min: number, max: number, fallback: number): number => {
+    const n = Number(v);
+    if (!Number.isFinite(n)) return fallback;
+    return Math.max(min, Math.min(max, Math.floor(n)));
+  };
   const safe = (channel: string, fn: (payload: any, event?: unknown) => Promise<unknown>) => {
     ipcMain.handle(channel, async (_event, payload) => {
+      if (deps.isAllowedSender && !deps.isAllowedSender(_event)) {
+        return { ok: false, error: '非法请求来源' };
+      }
       try {
-        return { ok: true, data: await fn(payload, _event) };
+        return { ok: true, data: await fn(payload ?? {}, _event) };
       } catch (err) {
         return { ok: false, error: err instanceof Error ? err.message : String(err) };
       }
@@ -113,13 +146,14 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
   });
 
   safe('nebula:import-playlist-id', async ({ platform, id }: { platform: Platform; id: string }) => {
-    const playlist = await deps.adapters[platform].fetchPlaylist(id);
+    const p = assertPlatform(platform, true);
+    const playlist = await deps.adapters[p].fetchPlaylist(String(id ?? ''));
     if (!playlist.cover) {
       const cover = firstTrackCover(playlist.tracks);
-      if (cover) firstCovers.set(`${platform}:${id}`, cover);
+      if (cover) firstCovers.set(`${p}:${id}`, cover);
     }
     return {
-      platformName: platform,
+      platformName: p,
       name: playlist.name,
       cover: playlist.cover || firstTrackCover(playlist.tracks),
       tracks: playlist.tracks.map(t=>({...t,coverInfo:t.coverInfo || (t.cover?{url:coverCandidates(t)[0] || t.cover,verified:false}:undefined)})),
@@ -162,7 +196,8 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
   });
   safe('nebula:song-qualities', async ({ track }: { track: Track }) => {
     // 必须带着适配器调用：网易云的 listQualities 要读 this 上的账号权益（拆下来调用时 this 丢失，菜单一直是空的）
-    const adapter = deps.adapters[track.platform];
+    if (!track || !hasOwn(deps.adapters, track.platform)) return [];
+    const adapter = deps.adapters[track.platform as Platform];
     if (!adapter?.listQualities) return [];
     return adapter.listQualities(track.sourceId);
   });
@@ -205,22 +240,22 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     return true;
   });
   safe('nebula:comments', async ({ track, page }: { track: Track; page?: number }) =>
-    deps.lyricService.fetchComments(track, Number(page) || 0),
+    deps.lyricService.fetchComments(track, clampInt(page, 0, 200, 0)),
   );
   safe('nebula:song-detail', async ({ track, withCredits }: { track: Track; withCredits?: boolean }) =>
     deps.lyricService.fetchSongDetail(track, { withCredits: !!withCredits }),
   );
   safe('nebula:artist-info', async ({ platform, artistId }: { platform: Platform; artistId: string }) =>
-    deps.lyricService.fetchArtistInfo(platform, String(artistId)),
+    deps.lyricService.fetchArtistInfo(assertPlatform(platform), String(artistId)),
   );
   safe('nebula:artist-songs', async ({ platform, artistId }: { platform: Platform; artistId: string }) =>
-    deps.lyricService.fetchArtistSongs(platform, String(artistId)),
+    deps.lyricService.fetchArtistSongs(assertPlatform(platform), String(artistId)),
   );
   safe('nebula:artist-albums', async ({ platform, artistId }: { platform: Platform; artistId: string }) =>
-    deps.lyricService.fetchArtistAlbums(platform, String(artistId)),
+    deps.lyricService.fetchArtistAlbums(assertPlatform(platform), String(artistId)),
   );
   safe('nebula:artist-songs-all', async ({ platform, artistId }: { platform: Platform; artistId: string }) =>
-    deps.lyricService.fetchArtistAllSongs(platform, String(artistId)),
+    deps.lyricService.fetchArtistAllSongs(assertPlatform(platform), String(artistId)),
   );
   safe(
     'nebula:album-detail',
@@ -235,16 +270,16 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
       albumName?: string;
       artistName?: string;
     }) =>
-      deps.lyricService.fetchAlbumDetail(platform, String(albumId), {
+      deps.lyricService.fetchAlbumDetail(assertPlatform(platform), String(albumId), {
         name: albumName ? String(albumName) : undefined,
         artist: artistName ? String(artistName) : undefined,
       }),
   );
   safe('nebula:search-songs', async ({ keyword, pageSize }: { keyword: string; pageSize?: number }) =>
-    deps.lyricService.searchSongs(String(keyword), Number(pageSize) || 8),
+    deps.lyricService.searchSongs(String(keyword), clampInt(pageSize, 1, 50, 8)),
   );
   safe('nebula:search-artists', async ({ keyword, pageSize }: { keyword: string; pageSize?: number }) =>
-    deps.lyricService.searchArtists(String(keyword), Number(pageSize) || 5),
+    deps.lyricService.searchArtists(String(keyword), clampInt(pageSize, 1, 30, 5)),
   );
   safe('nebula:resolve-artist-by-name', async ({ name }: { name: string }) =>
     deps.lyricService.resolveArtistByName(String(name)),
@@ -296,24 +331,26 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
   });
 
   safe('nebula:cookie:set', async ({ platform, cookie, token, nickname }: { platform: Platform; cookie: string; token?: string; nickname?: string }) => {
-    console.log("[ipc.ts] 接口状态变化");
+    const p = assertPlatform(platform);
     const normalized = normalizeCookieHeader(cookie);
-    console.log("[ipc.ts] 接口状态变化");
-    const validation = validatePlatformCookie(platform, normalized);
+    const validation = validatePlatformCookie(p, normalized);
     if (!validation.ok) {
-      console.log("[IPC] cookie:set VALIDATION FAILED:");
       throw new Error(validation.error);
     }
-    deps.cookies.set(platform, normalized, token, nickname);
-    console.log("[IPC] cookie:set SUCCESS for");
+    deps.cookies.set(p, normalized, token, nickname);
     return true;
   });
-  // 汽水车机票据（qishui-car）含签名私钥，只在主进程用，不给渲染进程读（#212）；它的状态走 nebula:login:qishui-car:status
-  safe('nebula:cookie:get', async ({ platform }: { platform: Platform }) => (String(platform) === 'qishui-car' ? null : deps.cookies.get(platform) ?? null));
+  // 安全收窄：渲染进程只能查询登录态摘要，严禁回传任何平台的原始 Cookie / Token 明文
+  safe('nebula:cookie:get', async ({ platform }: { platform: Platform }) => {
+    if (String(platform) === 'qishui-car' || typeof platform !== 'string' || !KNOWN_PLATFORMS.has(platform)) return null;
+    const rec = deps.cookies.get(platform as Platform);
+    return rec ? { hasCookie: !!rec.cookies, nickname: rec.nickname, updatedAt: rec.updatedAt } : null;
+  });
   safe('nebula:cookie:clear', async ({ platform }: { platform: Platform }) => {
-    const previous = deps.cookies.get(platform);
-    deps.cookies.clear(platform);
-    if (deps.onCookieClear) await deps.onCookieClear(platform, previous ? { token: previous.token } : undefined);
+    const p = assertPlatform(platform);
+    const previous = deps.cookies.get(p);
+    deps.cookies.clear(p);
+    if (deps.onCookieClear) await deps.onCookieClear(p, previous ? { token: previous.token } : undefined);
     return true;
   });
 
@@ -328,27 +365,27 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     })),
   );
   safe('nebula:login:qr-platform', async ({ platform }: { platform: string }) => {
-    const a = deps.loginAdapters[platform];
+    const a = hasOwn(deps.loginAdapters, platform) ? deps.loginAdapters[platform] : undefined;
     if (!a?.createQr) throw new Error(`平台 ${platform} 不支持扫码登录`);
     return a.createQr();
   });
   safe('nebula:login:poll-platform', async ({ platform, unikey }: { platform: string; unikey: string }) => {
-    const a = deps.loginAdapters[platform];
+    const a = hasOwn(deps.loginAdapters, platform) ? deps.loginAdapters[platform] : undefined;
     if (!a?.pollLogin) throw new Error(`平台 ${platform} 不支持扫码登录`);
     return a.pollLogin(unikey);
   });
   safe('nebula:login:account', async ({ platform }: { platform: string }) => {
-    const a = deps.loginAdapters[platform];
+    const a = hasOwn(deps.loginAdapters, platform) ? deps.loginAdapters[platform] : undefined;
     if (!a?.getAccount) return null;
     return a.getAccount();
   });
   safe('nebula:login:direct-play', async ({ platform }: { platform: string }) => {
-    const a = deps.loginAdapters[platform];
+    const a = hasOwn(deps.loginAdapters, platform) ? deps.loginAdapters[platform] : undefined;
     if (!a?.checkDirectPlay) return null;
     return a.checkDirectPlay();
   });
   safe('nebula:login:playlists', async ({ platform }: { platform: string }) => {
-    const a = deps.loginAdapters[platform];
+    const a = hasOwn(deps.loginAdapters, platform) ? deps.loginAdapters[platform] : undefined;
     if (!a?.getMyPlaylists) return [];
     return fillPlaylistCovers(platform as Platform, await a.getMyPlaylists());
   });
@@ -363,10 +400,6 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
   safe('nebula:login:qq:window', async () => {
     if (!deps.qqLoginWindow) throw new Error('QQ 登录窗口不可用');
     return deps.qqLoginWindow();
-  });
-  safe('nebula:login:kugou:window', async () => {
-    if (!deps.kugouLoginWindow) throw new Error('酷狗登录窗口不可用');
-    return deps.kugouLoginWindow();
   });
   safe('nebula:login:kuwo:window', async () => {
     if (!deps.kuwoLoginWindow) throw new Error('酷我登录窗口不可用');
@@ -460,7 +493,7 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     const cleanSources: MergeSourceRef[] = [];
     for (const s of rawSources || []) {
       if (!s || typeof s.platform !== 'string' || typeof s.id !== 'string') continue;
-      if (!deps.adapters[s.platform as Platform]) throw new Error(`不支持的平台: ${s.platform}`);
+      if (!hasOwn(deps.adapters, s.platform)) throw new Error(`不支持的平台: ${s.platform}`);
       const key = `${s.platform}:${s.id}`;
       if (seenSource.has(key)) continue;
       seenSource.add(key);

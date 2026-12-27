@@ -9,10 +9,19 @@ import { lrcAt } from '../parsers/timedLyrics';
 const API = 'https://api.spotify.com/v1';
 /**
  * Spotify 登录用的客户端身份：默认用 Spotify 桌面客户端的公开 ID（开源播放器 librespot 等都用它），
- * 用户不用去开发者后台注册应用，也不受开发模式 5 个用户的限制；设了环境变量 SPOTIFY_CLIENT_ID 则用自己的。
+ * 用户不用去开发者后台注册应用，也不受开发模式 5 个用户的限制；开发版设了环境变量 SPOTIFY_CLIENT_ID 则用自己的，
+ * 正式打包版本忽略该环境变量以防被外部环境变量劫持。
  * 回调地址必须是这个 ID 登记过的形式：http://127.0.0.1:5588/login。
  */
-export const SPOTIFY_CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || '65b708073fc0480ea92a077233ca87bd';
+export const DEFAULT_SPOTIFY_CLIENT_ID = '65b708073fc0480ea92a077233ca87bd';
+let packagedApp = false;
+export function setSpotifyPackaged(isPackaged: boolean): void {
+  packagedApp = isPackaged === true;
+}
+export function getSpotifyClientId(): string {
+  return !packagedApp && process.env.SPOTIFY_CLIENT_ID ? process.env.SPOTIFY_CLIENT_ID : DEFAULT_SPOTIFY_CLIENT_ID;
+}
+export const SPOTIFY_CLIENT_ID = process.env.SPOTIFY_CLIENT_ID || DEFAULT_SPOTIFY_CLIENT_ID;
 export const SPOTIFY_REDIRECT_PORT = 5588;
 /** 访问令牌有效期 1 小时；写入超过 55 分钟就在请求前先续，少走一次 401。 */
 export const SPOTIFY_RENEW_AFTER_MS = 55 * 60_000;
@@ -723,7 +732,7 @@ export class SpotifyAdapter implements PlatformAdapter {
   private async renewOnce(): Promise<boolean> {
     const rec = this.cookies.get('spotify');
     const refresh = rec?.token;
-    const clientId = SPOTIFY_CLIENT_ID;
+    const clientId = getSpotifyClientId();
     if (!refresh) return false;
     try {
       const res = await fetch('https://accounts.spotify.com/api/token', {

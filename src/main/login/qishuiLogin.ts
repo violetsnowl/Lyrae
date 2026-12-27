@@ -84,6 +84,8 @@ export class QishuiLogin {
   private capturedCookies: Record<string, string> = {};
   private assetServer: http.Server | null = null;
   private assetBase = '';
+  /** 本地 /mcs-proxy 单次进程随机口令，防止本机其他网页或进程滥用转发。 */
+  private mcsToken = crypto.randomBytes(16).toString('hex');
   /** 设备身份：整个登录会话内保持一致，避免服务端认为是不同设备 */
   private identity: { deviceId: string; installId: string; computerName: string; verifyPortraitId: string } | null = null;
 
@@ -110,21 +112,45 @@ export class QishuiLogin {
       // mcs 埋点代理：Node TLS 转发（Chromium 的 TLS 指纹被抖音风控拒绝，Node/curl 正常）
       if (urlPath === '/mcs-proxy') {
         const url = new URL(req.url || '', 'http://127.0.0.1');
+        const reqToken = String(req.headers['x-lyrae-mcs-token'] || url.searchParams.get('token') || '');
+        if (!reqToken || reqToken !== this.mcsToken) {
+          res.writeHead(403);
+          res.end('forbidden');
+          return;
+        }
         const target = String(url.searchParams.get('url') || '');
         if (!/^https:\/\/mcs\.zijieapi\.com\//.test(target)) {
           res.writeHead(400);
           res.end('bad proxy target');
           return;
         }
-        let body = '';
+        const MAX_MCS_BODY = 256 * 1024;
+        let bodyBytes = 0;
+        let tooLarge = false;
+        const chunks: Buffer[] = [];
         req.on('data', (chunk: Buffer) => {
-          body += chunk.toString('utf8');
+          bodyBytes += chunk.length;
+          if (bodyBytes > MAX_MCS_BODY) {
+            tooLarge = true;
+            req.destroy();
+            return;
+          }
+          chunks.push(chunk);
         });
         req.on('end', () => {
+          if (tooLarge) {
+            if (!res.headersSent) {
+              res.writeHead(413);
+              res.end('payload too large');
+            }
+            return;
+          }
+          const body = Buffer.concat(chunks).toString('utf8');
           const upstream = https.request(
             target,
             {
               method: 'POST',
+              timeout: 10_000,
               headers: {
                 'Content-Type': req.headers['content-type'] || 'application/json',
                 'User-Agent': req.headers['user-agent'] || UA,
@@ -132,24 +158,32 @@ export class QishuiLogin {
               },
             },
             (upstreamRes) => {
-              let data = '';
-              upstreamRes.on('data', (chunk: Buffer) => {
-                data += chunk.toString('utf8');
-              });
+              const resChunks: Buffer[] = [];
+              upstreamRes.on('data', (chunk: Buffer) => resChunks.push(chunk));
               upstreamRes.on('end', () => {
                 const outHeaders: Record<string, string | string[]> = {};
                 for (const [k, v] of Object.entries(upstreamRes.headers)) {
                   if (k && v != null) outHeaders[k] = v;
                 }
-                outHeaders['Access-Control-Allow-Origin'] = '*';
+                const origin = this.assetBase ? this.assetBase.replace(/\/$/, '') : 'http://127.0.0.1';
+                outHeaders['Access-Control-Allow-Origin'] = origin;
                 res.writeHead(upstreamRes.statusCode || 200, outHeaders);
-                res.end(data);
+                res.end(Buffer.concat(resChunks));
               });
             },
           );
+          upstream.on('timeout', () => {
+            upstream.destroy();
+            if (!res.headersSent) {
+              res.writeHead(504);
+              res.end('{}');
+            }
+          });
           upstream.on('error', () => {
-            res.writeHead(502);
-            res.end('{}');
+            if (!res.headersSent) {
+              res.writeHead(502);
+              res.end('{}');
+            }
           });
           if (body) upstream.write(body);
           upstream.end();
@@ -161,7 +195,12 @@ export class QishuiLogin {
       const ext = path.extname(filePath);
       const contentType = mimeTypes[ext] || 'application/octet-stream';
       try {
-        const content = urlPath === '/sdk-glue.js' ? this.sdkGlue : fs.readFileSync(filePath);
+        let content: Buffer | string = urlPath === '/sdk-glue.js' ? this.sdkGlue : fs.readFileSync(filePath);
+        if (urlPath === '/security_host.html') {
+          content = content
+            .toString('utf8')
+            .replace('<head>', `<head><script>window.__LYRAE_MCS_TOKEN=${JSON.stringify(this.mcsToken)};</script>`);
+        }
         res.writeHead(200, {
           'Content-Type': contentType,
           'Cache-Control': 'no-store',
@@ -223,14 +262,39 @@ export class QishuiLogin {
     this.sdkGlue = await this.fetchSdkGlue(ses);
     await this.startAssetServer();
 
-    // 安装请求拦截（捕获 BDMS 签名后的 URL）。同一个会话的 onBeforeRequest 只认最后注册的那个，别再加第二个。
-    // 安全页关了同源限制，跑的又是网上取来的脚本：不许它读本机文件，摄像头、麦克风、定位这些也一概不给
-    ses.webRequest.onBeforeRequest({ urls: ['https://api.qishui.com/passport/*', 'file:///*'] }, (details: any, callback: any) => {
-      const local = details.url.startsWith('file:');
-      if (!local) this.lastPassportRequest = { url: details.url };
-      callback({ cancel: local });
+    // 安装请求拦截（捕获 BDMS 签名后的 URL，并拦截一切非自身回环与内部协议）。
+    // 安全页关了同源限制，跑的又是网上取来的脚本：严禁它读本机文件、访问本机其他端口（音频代理/Spotify 流）、或走内部协议；
+    // 摄像头、麦克风、定位等权限也一概拒绝。
+    const isBlockedUrl = (raw: string): boolean => {
+      const s = String(raw || '');
+      if (this.assetBase && s.startsWith(this.assetBase)) return false;
+      let u: URL;
+      try {
+        u = new URL(s);
+      } catch {
+        return true;
+      }
+      if (u.protocol === 'https:') {
+        const h = u.hostname.toLowerCase();
+        return h === 'localhost' || h === '127.0.0.1' || h === '::1' || h === '[::1]';
+      }
+      if (u.protocol === 'data:' || u.protocol === 'blob:') return false;
+      // 其他全部协议（file: / http: / chrome: / devtools: / wallpaper: / wpweb: / localcover: 等）一律拦截
+      return true;
+    };
+    ses.webRequest.onBeforeRequest({ urls: ['<all_urls>'] }, (details: any, callback: any) => {
+      const url = String(details.url || '');
+      if (isBlockedUrl(url)) {
+        callback({ cancel: true });
+        return;
+      }
+      if (url.startsWith('https://api.qishui.com/passport/')) {
+        this.lastPassportRequest = { url };
+      }
+      callback({ cancel: false });
     });
     ses.setPermissionRequestHandler((_wc: any, _permission: string, callback: any) => callback(false));
+    ses.setPermissionCheckHandler?.(() => false);
 
     // 跨域 XHR 的 CORS 放行 + 捕获 Set-Cookie（无 CORS 头时 XHR 的 Set-Cookie 不会写入 session）
     ses.webRequest.onHeadersReceived(
@@ -291,6 +355,27 @@ export class QishuiLogin {
       },
     });
     this.view.webContents.setUserAgent(UA);
+    this.view.webContents.setWindowOpenHandler?.(() => ({ action: 'deny' }));
+    this.view.webContents.on?.('will-navigate', (event: any, navUrl: string) => {
+      if (this.assetBase && String(navUrl || '').startsWith(this.assetBase)) return;
+      try {
+        const u = new URL(String(navUrl || ''));
+        const h = u.hostname.toLowerCase();
+        if (
+          u.protocol === 'https:' &&
+          (h.endsWith('.qishui.com') ||
+            h === 'qishui.com' ||
+            h.endsWith('.douyin.com') ||
+            h.endsWith('.zijieapi.com') ||
+            h.endsWith('.bytedance.com'))
+        ) {
+          return;
+        }
+      } catch {
+        /* fall through */
+      }
+      event.preventDefault?.();
+    });
 
     // 要有个头：后来的点击都在等这同一次，页面卡住不回来就只能重启软件了
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -772,6 +857,16 @@ export class QishuiLogin {
     await this.electronModules.session.fromPartition(AUTH_PARTITION).clearStorageData({
       storages: ['cookies', 'localstorage', 'indexdb', 'cachestorage', 'serviceworkers'],
     });
+  }
+
+  /** 应用退出时释放签名页与本地 HTTP server，不清空已保存的登录分区数据。 */
+  dispose(): void {
+    this.closeView();
+    if (this.assetServer) {
+      this.assetServer.close();
+      this.assetServer = null;
+      this.assetBase = '';
+    }
   }
 
   private closeView(): void {

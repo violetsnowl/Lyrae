@@ -114,20 +114,36 @@ export function setCookieDataDir(dir: string): void {
   dataDir = dir;
 }
 
+/** 可选的本地加解密器（Electron 主进程注入 safeStorage；Node 回归测试留空自动退回明文）。 */
+export interface CookieCipher {
+  encrypt(plain: string): string;
+  decrypt(cipher: string): string;
+}
+
+let defaultCipher: CookieCipher | null = null;
+
+export function setCookieCipher(cipher: CookieCipher | null): void {
+  defaultCipher = cipher;
+}
+
+const ENCRYPTED_FORMAT = 'safeStorage-v1';
+
 /**
  * 平台 Cookie/Token 隔离与持久化：
  * - 按平台分桶存储，互不串扰；
- * - 写入采用「临时文件 + rename」原子替换，避免半写损坏；
- * - 明文存 JSON（生产可替换为 keytar/DPAPI 加密）。
+ * - 写入采用「临时文件 + rename」原子替换，权限收紧为 0600，避免半写损坏；
+ * - Electron 环境下经 safeStorage（DPAPI / Keychain / libsecret）加密落盘，并向后兼容旧明文无缝升级。
  */
 export class CookieStore {
   private file: string;
+  private cipher: CookieCipher | null;
   private data: Partial<Record<CookieKey, CookieRecord>> = {};
   private listeners = new Set<(platform: CookieKey) => void>();
   onChange(fn: (platform: CookieKey) => void): () => void { this.listeners.add(fn); return () => this.listeners.delete(fn); }
 
-  constructor(filePath?: string) {
+  constructor(filePath?: string, cipher?: CookieCipher | null) {
     this.file = filePath || path.join(dataDir, 'cookies.json');
+    this.cipher = cipher === undefined ? defaultCipher : cipher;
     this.load();
   }
 
@@ -177,10 +193,31 @@ export class CookieStore {
     try {
       const raw = fs.readFileSync(this.file, 'utf-8');
       const parsed = JSON.parse(raw) as unknown;
+      if (
+        parsed &&
+        typeof parsed === 'object' &&
+        !Array.isArray(parsed) &&
+        (parsed as { __lyraeEncrypted?: unknown }).__lyraeEncrypted === ENCRYPTED_FORMAT &&
+        typeof (parsed as { payload?: unknown }).payload === 'string'
+      ) {
+        if (!this.cipher) {
+          this.data = {};
+          return;
+        }
+        const plain = this.cipher.decrypt((parsed as { payload: string }).payload);
+        const decoded = JSON.parse(plain) as unknown;
+        this.data =
+          decoded && typeof decoded === 'object' && !Array.isArray(decoded)
+            ? (decoded as Partial<Record<CookieKey, CookieRecord>>)
+            : {};
+        return;
+      }
       this.data =
         parsed && typeof parsed === 'object' && !Array.isArray(parsed)
           ? (parsed as Partial<Record<CookieKey, CookieRecord>>)
           : {};
+      // 读到旧版明文文件且当前加密器可用时，顺手原地加密升级落盘
+      if (this.cipher && Object.keys(this.data).length > 0) this.save();
     } catch {
       this.data = {};
     }
@@ -190,10 +227,20 @@ export class CookieStore {
     try {
       fs.mkdirSync(path.dirname(this.file), { recursive: true });
       const tmp = `${this.file}.${process.pid}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify(this.data, null, 2), 'utf-8');
+      const plain = JSON.stringify(this.data, null, 2);
+      let out = plain;
+      if (this.cipher) {
+        try {
+          out = JSON.stringify({ __lyraeEncrypted: ENCRYPTED_FORMAT, payload: this.cipher.encrypt(plain) }, null, 2);
+        } catch {
+          // 极端环境加密失败时退回明文，至少不丢用户登录态
+          out = plain;
+        }
+      }
+      fs.writeFileSync(tmp, out, { encoding: 'utf-8', mode: 0o600 });
       fs.renameSync(tmp, this.file);
-    } catch (err) {
-      console.warn("[CookieStore] 保存失败:");
+    } catch {
+      console.warn('[CookieStore] 保存失败:');
     }
   }
 }

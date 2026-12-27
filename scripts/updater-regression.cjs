@@ -123,6 +123,8 @@ test('「去下载」地址白名单：https + lyrae.top / update.lyrae.top / gi
     'https://evil.example/lyrae.top',
     'https://lyrae.top.evil.example/',
     'https://github.com.evil.example/',
+    'https://github.com/evil/fake/releases/tag/v9.9.9',
+    'https://github.com/violetsnowl/other/releases/tag/v1.0.0',
     'https://evil.example@github.com@evil.example/',
     'https://user:pw@github.com/',
     'https://github.com:8443/',
@@ -342,19 +344,25 @@ test('看门狗：检查卡住超时 → error，之后还能再手动检查', a
   assert.equal((await u.check()).status, 'latest');
 });
 
-test('Windows：开发验收开关 --update-feed 合法时覆盖更新地址；不合法时忽略并记日志', async () => {
-  const mk = (feed) => {
+test('Windows：开发/验收包开启 allowFeedOverride 时接受合法 --update-feed；正式包默认一律忽略', async () => {
+  const mk = (feed, allowFeedOverride = true) => {
     const au = fakeAutoUpdater(async (a) => (a.emit('update-not-available', {}), { isUpdateAvailable: false }));
-    const h = harness({ au, argv: ['x', `--update-feed=${feed}`] });
+    const h = harness({ au, argv: ['x', `--update-feed=${feed}`], allowFeedOverride });
     return { au, ...h };
   };
-  const good = mk('http://127.0.0.1:4567');
+  const good = mk('http://127.0.0.1:4567', true);
   await good.u.check();
   assert.deepEqual(good.au.calls.setFeedURL, [{ provider: 'generic', url: 'http://127.0.0.1:4567' }]);
-  const bad = mk('https://evil.example');
+  const bad = mk('https://evil.example', true);
   assert.ok(bad.warns.some((w) => w.includes('--update-feed')));
   await bad.u.check();
   assert.deepEqual(bad.au.calls.setFeedURL, []);
+  // 正式包（未传 allowFeedOverride，即默认 false）：即使给了回环地址也必须忽略
+  const formalAu = fakeAutoUpdater(async (a) => (a.emit('update-not-available', {}), { isUpdateAvailable: false }));
+  const formal = harness({ au: formalAu, argv: ['x', '--update-feed=http://127.0.0.1:4567'] });
+  await formal.u.check();
+  assert.deepEqual(formalAu.calls.setFeedURL, []);
+  assert.ok(formal.warns.some((w) => w.includes('正式包忽略')));
 });
 
 const jsonRes = (body, status = 200) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
@@ -786,6 +794,29 @@ test('更新清单签名：签对了才下载；没签名、换版本、换安�
     verifyManifests(dir, [mine.publicB64]);
     fs.writeFileSync(path.join(dir, SIGNED_MANIFESTS[1]), plain);
     assert.throws(() => verifyManifests(dir, [mine.publicB64]), /latest-linux\.yml：更新清单没有签名/);
+
+    // latest.json 同样强制 Ed25519 验签（Mac 更新路径）
+    const { signLatestJson } = await import('./update-sign.mjs');
+    const rawLatest = {
+      version: '0.9.9',
+      page: 'https://github.com/violetsnowl/Lyrae/releases/tag/v0.9.9',
+      files: { 'mac-arm64': 'https://update.lyrae.top/Lyrae-0.9.9-mac-arm64.dmg' },
+    };
+    const signedLatest = signLatestJson(rawLatest, { privatePem: mine.privatePem });
+    const runMac = async (body, keys) => {
+      const { u, warns } = harness({
+        au: null,
+        platform: 'darwin',
+        arch: 'arm64',
+        publicKeys: keys,
+        fetchFn: async () => jsonRes(body),
+      });
+      return { status: (await u.check()).status, warn: warns.join('') };
+    };
+    assert.equal((await runMac(signedLatest, [mine.publicB64])).status, 'manual');
+    assert.equal((await runMac(rawLatest, [mine.publicB64])).status, 'error');
+    assert.equal((await runMac({ ...signedLatest, files: { 'mac-arm64': 'https://evil.example/a.dmg' } }, [mine.publicB64])).status, 'error');
+    assert.equal((await runMac(signedLatest, [other.publicB64])).status, 'error');
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

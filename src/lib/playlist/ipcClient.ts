@@ -373,7 +373,6 @@ export interface DesktopApi {
   spotifyLoginStart: () => IpcResult<boolean>;
   spotifyLoginStatus: () => IpcResult<boolean>;
   qqLoginWindow: () => IpcResult<{ ok: boolean; message?: string; error?: string }>;
-  kugouLoginWindow: () => IpcResult<{ ok: boolean; message?: string; error?: string }>;
   kuwoLoginWindow: () => IpcResult<{ ok: boolean; message?: string; error?: string }>;
   applemusicLoginWindow: () => IpcResult<{ ok: boolean; message?: string; error?: string }>;
   /** 汽水车机协议的抖音扫码授权（#212）：授权后汽水的歌能在汽水本平台出声（只有标准音质）。和汽水登录互相独立。 */

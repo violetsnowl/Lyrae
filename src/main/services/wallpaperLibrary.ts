@@ -232,15 +232,41 @@ function extAllowed(file: string, set: Set<string>): boolean {
   return set.has(path.extname(file).toLowerCase());
 }
 
+function isRelativeInside(root: string, target: string): boolean {
+  const rel = path.relative(root, target);
+  return !!rel && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
+}
+
+/** 校验真实路径（展开软链接 / Windows 目录联结）仍落在项目目录内，防软链接穿越读取系统文件。 */
+async function isInsideRealRoot(root: string, target: string): Promise<boolean> {
+  try {
+    const [realRoot, realTarget] = await Promise.all([fs.promises.realpath(root), fs.promises.realpath(target)]);
+    return isRelativeInside(realRoot, realTarget);
+  } catch {
+    return false;
+  }
+}
+
+function isInsideRealRootSync(root: string, target: string): boolean {
+  try {
+    const realRoot = fs.realpathSync(root);
+    const realTarget = fs.realpathSync(target);
+    return isRelativeInside(realRoot, realTarget);
+  } catch {
+    return false;
+  }
+}
+
 async function resolveProjectFile(root: string, value: string, allowed: Set<string>): Promise<string> {
   const raw = String(value || '').trim().replace(/\//g, path.sep);
   if (!raw || path.isAbsolute(raw) || /^[a-z]:/i.test(raw) || raw.includes(':')) return '';
   const target = path.resolve(root, raw);
-  if (path.relative(root, target).startsWith('..' + path.sep) || path.relative(root, target) === '..') return '';
+  if (!isRelativeInside(root, target)) return '';
   if (!extAllowed(target, allowed)) return '';
   try {
     const stat = await fs.promises.stat(target);
-    return stat.isFile() ? target : '';
+    if (!stat.isFile()) return '';
+    return (await isInsideRealRoot(root, target)) ? target : '';
   } catch {
     return '';
   }
@@ -663,11 +689,11 @@ export class WallpaperLibrary {
     const target = kind === 'media' ? record.media : record.preview;
     if (!target) return '';
     const resolved = normalizePath(target);
-    // 文件必须在本壁纸目录里；预设的画面在原壁纸目录里
+    // 文件必须在本壁纸目录里（展开软链接后仍须留在目录内）；预设的画面在原壁纸目录里
     const inside = [record.projectRoot, record.baseRoot].some((dir) => {
       if (!dir) return false;
-      const rel = path.relative(normalizePath(dir), resolved);
-      return !!rel && !rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel);
+      const normDir = normalizePath(dir);
+      return isRelativeInside(normDir, resolved) && isInsideRealRootSync(normDir, resolved);
     });
     if (!inside) return '';
     if (!extAllowed(resolved, SAFE_EXT)) return '';
@@ -909,13 +935,13 @@ export class WallpaperLibrary {
       return notFound();
     }
     const file = path.resolve(site.root, rel.replace(/\//g, path.sep));
-    const inside = path.relative(site.root, file);
-    if (!inside || inside.startsWith('..') || path.isAbsolute(inside)) return notFound();
+    if (!isRelativeInside(site.root, file)) return notFound();
     const ext = path.extname(file).toLowerCase();
     const mime = WEB_MIME[ext];
     if (!mime) return notFound();
     const stat = await statSafe(file);
     if (!stat || !stat.isFile()) return notFound();
+    if (!(await isInsideRealRoot(site.root, file))) return notFound();
     const headers: Record<string, string> = {
       'Content-Type': mime,
       'Cache-Control': 'no-cache',

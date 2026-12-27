@@ -263,4 +263,17 @@ await test('按宽度适配：宽度跟着视口走的页面，缩放中一瞬�
   f.dispose();
 });
 
+await test('allowedHosts 白名单：拦住导航与弹窗跳往非白名单域名', async () => {
+  const { host, views } = makeEnv();
+  const listeners = {};
+  const origOpen = host.open;
+  void origOpen;
+  host.open({ platform: 'qq', title: 't', partition: 'p', url: 'https://y.qq.com/', allowedHosts: ['qq.com', 'wechat.com'] });
+  const v = views[0];
+  assert.deepEqual(v.webContents.openHandler({ url: 'https://graph.qq.com/oauth' }), { action: 'deny' });
+  assert.deepEqual(v.webContents.openHandler({ url: 'https://evil.example/phish' }), { action: 'deny' });
+  assert.deepEqual(v.webContents.loaded, ['https://y.qq.com/', 'https://graph.qq.com/oauth']);
+  void listeners;
+});
+
 print(`内嵌页面宿主回归 ${n}/${n}`);

@@ -146,6 +146,7 @@ function computeTrayMenuBounds({
 
 function createTrayShell({
   Tray,
+  Menu,
   BrowserWindow,
   screen,
   nativeImage,
@@ -172,6 +173,27 @@ function createTrayShell({
   let lastEdge = 'bottom';
   let cardHeight = DEFAULT_CARD_HEIGHT;
   let playback = { hasSong: false, playing: false, title: '', artist: '', cover: '' };
+  const useNativeLinuxMenu = platform === 'linux' && typeof Menu?.buildFromTemplate === 'function';
+
+  function refreshLinuxMenu() {
+    if (!useNativeLinuxMenu || !tray) return;
+    try {
+      const songLabel = playback.hasSong && playback.title ? trayTooltipOf(playback) : '未在播放';
+      const menu = Menu.buildFromTemplate([
+        { label: songLabel, enabled: false },
+        { type: 'separator' },
+        { label: playback.playing ? '暂停' : '播放', enabled: playback.hasSong, click: () => onCommand?.('toggle') },
+        { label: '上一首', enabled: playback.hasSong, click: () => onCommand?.('prev') },
+        { label: '下一首', enabled: playback.hasSong, click: () => onCommand?.('next') },
+        { type: 'separator' },
+        { label: '显示 Lyrae', click: () => onShowMain?.() },
+        { label: '退出 Lyrae', click: () => onQuit?.() },
+      ]);
+      tray.setContextMenu(menu);
+    } catch (err) {
+      warn(`[托盘] 构建 Linux 原生菜单失败：${err instanceof Error ? err.message : ''}`);
+    }
+  }
 
   if (platform !== 'darwin' && Tray && nativeImage) {
     try {
@@ -179,23 +201,28 @@ function createTrayShell({
       if (img && !img.isEmpty()) {
         tray = new Tray(img);
         tray.setToolTip('Lyrae');
-        tray.on('click', () => {
-          hideMenu('immediate');
-          onShowMain();
-        });
-        tray.on('double-click', () => {
-          hideMenu('immediate');
-          onShowMain();
-        });
-        tray.on('right-click', () => {
-          if (isVisible) {
-            hideMenu('toggle');
-            return;
-          }
-          // 点击托盘图标时焦点离开菜单窗，blur 会先于 right-click 到 20–100ms
-          if (Date.now() - lastBlurHideAt < 250) return;
-          void showMenu();
-        });
+        if (useNativeLinuxMenu) {
+          // Linux AppIndicator / StatusNotifier 不稳定支持自定义无边框右键浮窗，挂载原生上下文菜单防缩托盘后失联
+          refreshLinuxMenu();
+        } else {
+          tray.on('click', () => {
+            hideMenu('immediate');
+            onShowMain();
+          });
+          tray.on('double-click', () => {
+            hideMenu('immediate');
+            onShowMain();
+          });
+          tray.on('right-click', () => {
+            if (isVisible) {
+              hideMenu('toggle');
+              return;
+            }
+            // 点击托盘图标时焦点离开菜单窗，blur 会先于 right-click 到 20–100ms
+            if (Date.now() - lastBlurHideAt < 250) return;
+            void showMenu();
+          });
+        }
         info('[托盘] 已创建系统托盘图标');
       } else {
         warn('[托盘] 图标为空，降级为无托盘');
@@ -229,7 +256,7 @@ function createTrayShell({
         preload: preloadPath,
         contextIsolation: true,
         nodeIntegration: false,
-        sandbox: false,
+        sandbox: true,
         spellcheck: false,
       },
     });
@@ -267,7 +294,7 @@ function createTrayShell({
   }
 
   function schedulePrecreate(delayMs = 10000) {
-    if (!tray || precreateTimer) return;
+    if (!tray || useNativeLinuxMenu || precreateTimer) return;
     precreateTimer = setTimeout(() => {
       precreateTimer = null;
       if (!menuWin && tray) void ensureMenuWindow();
@@ -359,6 +386,7 @@ function createTrayShell({
       } catch {
         /* ignore */
       }
+      refreshLinuxMenu();
     }
     if (menuWin && !menuWin.isDestroyed()) menuWin.webContents.send('nebula:tray:state', playback);
   }

@@ -16,7 +16,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const require = createRequire(import.meta.url);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const { UPDATE_PUBLIC_KEYS, FIELD, signedPayload, verifyUpdateInfo } = require('../electron/updateSignature.cjs');
+const { UPDATE_PUBLIC_KEYS, FIELD, signedPayload, signedLatestPayload, verifyUpdateInfo, verifyLatestJson } = require('../electron/updateSignature.cjs');
 
 /** 走自动更新的清单；Mac 不自动换包，latest-mac.yml 不用签。 */
 export const SIGNED_MANIFESTS = ['latest.yml', 'latest-linux.yml'];
@@ -73,11 +73,26 @@ export function signManifest(text, { privatePem, dir }) {
   return `${body}\n${FIELD}: ${crypto.sign(null, payload, loadPrivateKey(privatePem)).toString('base64')}\n`;
 }
 
-/** 逐份验清单；有问题就抛错。 */
+/** 给 latest.json 对象补上 Ed25519 签名字段（不改原对象）。 */
+export function signLatestJson(json, { privatePem }) {
+  const clean = { ...json };
+  delete clean[FIELD];
+  const payload = signedLatestPayload(clean);
+  if (!payload) throw new Error('latest.json 缺少合法版本号或下载地址，没法签');
+  return { ...clean, [FIELD]: crypto.sign(null, payload, loadPrivateKey(privatePem)).toString('base64') };
+}
+
+/** 逐份验清单（若目录存在 latest.json 也一并验签）；有问题就抛错。 */
 export function verifyManifests(dir, keys = UPDATE_PUBLIC_KEYS) {
   for (const name of SIGNED_MANIFESTS) {
     const problem = verifyUpdateInfo(readManifest(fs.readFileSync(path.join(dir, name), 'utf8')), keys);
     if (problem) throw new Error(`${name}：${problem}`);
+  }
+  const latestFile = path.join(dir, 'latest.json');
+  if (fs.existsSync(latestFile)) {
+    const parsed = JSON.parse(fs.readFileSync(latestFile, 'utf8'));
+    const problem = verifyLatestJson(parsed, keys);
+    if (problem) throw new Error(`latest.json：${problem}`);
   }
 }
 
@@ -120,6 +135,11 @@ if (import.meta.url === pathToFileURL(process.argv[1] || '').href) {
         for (const name of SIGNED_MANIFESTS) {
           const file = path.join(dir, name);
           fs.writeFileSync(file, signManifest(fs.readFileSync(file, 'utf8'), { privatePem, dir }));
+        }
+        const latestFile = path.join(dir, 'latest.json');
+        if (fs.existsSync(latestFile)) {
+          const raw = JSON.parse(fs.readFileSync(latestFile, 'utf8'));
+          fs.writeFileSync(latestFile, JSON.stringify(signLatestJson(raw, { privatePem }), null, 2) + '\n', 'utf8');
         }
       }
       verifyManifests(dir);

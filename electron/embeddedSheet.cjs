@@ -23,6 +23,22 @@ function isHttpUrl(url) {
   return /^https?:\/\//i.test(String(url || ''));
 }
 
+function isAllowedSheetUrl(raw, allowedHosts) {
+  if (!isHttpUrl(raw)) return false;
+  if (!Array.isArray(allowedHosts) || !allowedHosts.length) return true;
+  try {
+    const u = new URL(String(raw));
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
+    const host = u.hostname.toLowerCase();
+    return allowedHosts.some((h) => {
+      const rule = String(h || '').toLowerCase();
+      return !!rule && (host === rule || host.endsWith('.' + rule));
+    });
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 按宽度适配：官网登录页按桌面宽度排版（酷我 / QQ 首页最小宽度 1200 左右），弹窗正文区装不下时只露出左上角，
  * 右上角的登录按钮要拖横向滚动条才看得见。
@@ -140,7 +156,7 @@ function createSheetHost({ WebContentsView, ipcMain, getMainWindow }) {
   };
 
   function open(opts) {
-    const { platform, title, partition, url, userAgent, hint, placeholder } = opts;
+    const { platform, title, partition, url, userAgent, hint, placeholder, allowedHosts } = opts;
     const win = liveWindow();
     const id = ++seq;
     if (!win) {
@@ -173,11 +189,16 @@ function createSheetHost({ WebContentsView, ipcMain, getMainWindow }) {
         /* ignore */
       }
       if (userAgent) wc.setUserAgent(userAgent);
-      // 登录页里的 target=_blank / window.open：http(s) 在同一个视图里打开，不另开窗口
+      // 登录页里的 target=_blank / window.open：仅允许白名单域名的 http(s) 在同一视图里打开，不另开窗口
       wc.setWindowOpenHandler(({ url: target }) => {
-        if (isHttpUrl(target)) void wc.loadURL(target).catch(() => {});
+        if (isAllowedSheetUrl(target, allowedHosts)) void wc.loadURL(target).catch(() => {});
         return { action: 'deny' };
       });
+      if (Array.isArray(allowedHosts) && allowedHosts.length) {
+        wc.on?.('will-navigate', (event, target) => {
+          if (!isAllowedSheetUrl(target, allowedHosts)) event.preventDefault();
+        });
+      }
     }
 
     const fitter = createWidthFitter(wc);

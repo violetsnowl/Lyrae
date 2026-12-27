@@ -10,13 +10,36 @@ const { redact } = require('./logger.cjs');
 const DEFAULT_MAX_LOG_BYTES = 120 * 1024;
 const ALLOWED_UI_KEYS = ['glassTheme', 'stageMode', 'listenMode', 'perfPriority', 'perfAutoLevel', 'locale'];
 
-/** 抹掉 Windows / macOS / Linux 个人目录里的用户名，再跑一遍凭据脱敏。 */
+function escapeRe(s) {
+  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/** 抹掉个人目录用户名（含 JSON 双反斜杠转义）、本机 homedir、邮箱、中国手机号、常见内网 IP，再跑一遍凭据脱敏。 */
 function redactForFeedback(text) {
   let out = String(text ?? '');
+  // JSON 转义路径 C:\\Users\\Alice\\...
+  out = out.replace(/([A-Za-z]:\\\\Users\\\\)([^\\\r\n"']+)/gi, '$1<user>');
   out = out.replace(/([A-Za-z]:\\Users\\)([^\\\r\n"']+)/gi, '$1<user>');
   out = out.replace(/([A-Za-z]:\/Users\/)([^/\r\n"']+)/gi, '$1<user>');
   out = out.replace(/(\/Users\/)([^/\s\r\n"':]+)/g, '$1<user>');
   out = out.replace(/(\/home\/)([^/\s\r\n"':]+)/g, '$1<user>');
+  // 动态抹除当前系统 homedir（非标准盘符或自定义主目录）
+  try {
+    const home = os.homedir();
+    if (home && home.length >= 4) {
+      out = out.replace(new RegExp(escapeRe(home), 'gi'), '<home>');
+      out = out.replace(new RegExp(escapeRe(home.replace(/\\/g, '\\\\')), 'gi'), '<home>');
+      out = out.replace(new RegExp(escapeRe(home.replace(/\\/g, '/')), 'gi'), '<home>');
+    }
+  } catch {
+    /* ignore */
+  }
+  // 邮箱地址
+  out = out.replace(/\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}\b/g, '<email>');
+  // 中国大陆 11 位手机号（避免命中 13 位毫秒时间戳或更长数字 ID）
+  out = out.replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '<phone>');
+  // 常见私网 IPv4（保留 127.0.0.1 本地调试回环提示，不掩盖本地代理日志）
+  out = out.replace(/\b(?:192\.168\.\d{1,3}\.\d{1,3}|10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3})\b/g, '<lan-ip>');
   return redact(out);
 }
 

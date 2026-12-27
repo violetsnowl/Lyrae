@@ -106,14 +106,32 @@ await test('字节的签名脚本不在仓库里，安全页拿到的是刚从�
   await login.clear();
 });
 
-await test('安全页跑的是网上取来的脚本：读不了本机文件，要不到摄像头、麦克风这些权限；签名后的地址照常记下', async () => {
+await test('安全页跑的是网上取来的脚本：读不了本机文件与非自身回环端口，要不到摄像头、麦克风这些权限；签名后的地址照常记下', async () => {
   const { login, gates, seen } = engineFixture(() => new Response(GLUE));
   await login.initSignEngine();
   assert.equal(gates.length, 1, '同一个会话的 onBeforeRequest 只认最后一个，多注册等于白注册');
-  assert.deepEqual(gates[0].urls, ['https://api.qishui.com/passport/*', 'file:///*']);
+  assert.deepEqual(gates[0].urls, ['<all_urls>']);
   const ask = (url) => { let answer; gates[0].gate({ url }, (r) => { answer = r.cancel; }); return answer; };
-  assert.deepEqual([ask('https://api.qishui.com/passport/x?a_bogus=1'), ask('file:///C:/x/cookies.json')], [false, true]);
+  assert.deepEqual(
+    [
+      ask('https://api.qishui.com/passport/x?a_bogus=1'),
+      ask('file:///C:/x/cookies.json'),
+      ask('http://127.0.0.1:19999/audio-proxy?url=x'),
+      ask('wallpaper://media/abc'),
+      ask('chrome://settings'),
+    ],
+    [false, true, true, true, true],
+  );
   assert.equal(login.lastPassportRequest.url, 'https://api.qishui.com/passport/x?a_bogus=1');
+  // /mcs-proxy 无口令必须 403
+  const mcsStatus = await new Promise((r) => {
+    const req = http.request(new URL('/mcs-proxy?url=https://mcs.zijieapi.com/v1', login.assetBase), { method: 'POST' }, (res) => {
+      res.resume();
+      r(res.statusCode);
+    });
+    req.end('{}');
+  });
+  assert.equal(mcsStatus, 403, '/mcs-proxy 缺进程随机口令必须拒绝');
   let allowed;
   seen.permission(null, 'media', (ok) => { allowed = ok; });
   assert.equal(allowed, false);

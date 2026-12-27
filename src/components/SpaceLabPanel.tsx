@@ -22,7 +22,7 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.shiftKey && !e.altKey && e.code === 'KeyM') {
+      if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.code === 'KeyM') {
         e.preventDefault();
         setSpaceLab({ open: !lab.open });
       }

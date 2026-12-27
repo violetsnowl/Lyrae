@@ -206,6 +206,11 @@
       (function () {
         const PROXY_PATH = '/mcs-proxy';
         const isMcs = (value) => String(value || '').includes('mcs.zijieapi.com');
+        const mcsHeaders = (base) => {
+          const out = Object.assign({ 'Content-Type': 'application/json' }, base || {});
+          if (window.__LYRAE_MCS_TOKEN) out['X-Lyrae-Mcs-Token'] = String(window.__LYRAE_MCS_TOKEN);
+          return out;
+        };
 
         // fetch 重写
         const nativeFetch = window.fetch.bind(window);
@@ -214,7 +219,7 @@
           if (isMcs(url)) {
             return nativeFetch(PROXY_PATH + '?url=' + encodeURIComponent(String(url)), {
               method: 'POST',
-              headers: (init && init.headers) || { 'Content-Type': 'application/json' },
+              headers: mcsHeaders(init && init.headers),
               body: (init && init.body) || undefined,
             });
           }
@@ -243,7 +248,7 @@
             const payload = typeof body === 'string' ? body : body == null ? '' : String(body);
             fetch(PROXY_PATH + '?url=' + encodeURIComponent(target), {
               method: 'POST',
-              headers: { 'Content-Type': headers['Content-Type'] || 'application/json' },
+              headers: mcsHeaders({ 'Content-Type': headers['Content-Type'] || 'application/json' }),
               body: payload,
             })
               .then(async (response) => {

@@ -130,7 +130,7 @@ await test('已有解析缓存也不能覆盖后来确认的登录过期',async(
 /** 从 electron/main.cjs 截出 createQqLoginWindow，用假的内嵌弹窗宿主 + 假定时器在沙箱里运行。 */
 function loadQqLogin(header){
  const source=fs.readFileSync('electron/main.cjs','utf8');
- const start=source.indexOf('function createQqLoginWindow('),end=source.indexOf('function createKugouLoginWindow(',start);
+ const start=source.indexOf('function createQqLoginWindow('),end=source.indexOf('function createKuwoLoginWindow(',start);
  const state={timer:null,header,opened:[],closeReason:null};
  let resolveClosed;
  const sheetHost={open:o=>{state.opened.push(o);const closed=new Promise(r=>{resolveClosed=r;});

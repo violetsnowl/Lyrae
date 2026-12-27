@@ -2502,14 +2502,16 @@ export const AccountDock = memo(function AccountDock({
             </span>
           )}
         </Tile>
-        <Tile
-          name="Wallpaper Engine"
-          selected={bgChoice === 'wallpaper'}
-          data={{ 'data-bg': 'wallpaper' }}
-          onClick={onOpenWallpapers}
-        >
-          <WallpaperArt url={wallUrl} isImage={bgSetting.type === 'image'} />
-        </Tile>
+        {(bgChoice === 'wallpaper' || !window.nebulaAPI?.platform || window.nebulaAPI.platform === 'win32') && (
+          <Tile
+            name="Wallpaper Engine"
+            selected={bgChoice === 'wallpaper'}
+            data={{ 'data-bg': 'wallpaper' }}
+            onClick={onOpenWallpapers}
+          >
+            <WallpaperArt url={wallUrl} isImage={bgSetting.type === 'image'} />
+          </Tile>
+        )}
       </div>
       <p className="hint-line">{BG_DESC[bgChoice]}</p>
       {bgChoice === 'custom' && (

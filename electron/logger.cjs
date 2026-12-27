@@ -29,12 +29,17 @@ const SECRET_KEYS = [
   'music_?key',
   'qm_?keyst',
   'qqmusic_?key',
+  'authst',
   'p_l?skey',
   'l?skey',
   'wxskey',
   'kugoo',
   'kugooid',
   'sid',
+  'sid_guard',
+  'odin_tt',
+  'sessionid_ss',
+  'passport_csrf_token',
   'websid',
   'sess(?:ion)?_?id',
   'sessdata',
@@ -44,6 +49,8 @@ const SECRET_KEYS = [
 ].join('|');
 
 const RULES = [
+  // PEM 私钥块（跨行）
+  [/-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z0-9 ]*PRIVATE KEY-----/g, MASK],
   // 整行的请求 / 响应头：Cookie: a=b; c=d
   [/\b((?:set-)?cookie|(?:proxy-)?authorization)(\s*:\s*)[^\r\n]*/gi, `$1$2${MASK}`],
   // Bearer / Basic 凭据
@@ -54,6 +61,8 @@ const RULES = [
   [new RegExp(`("(?:${SECRET_KEYS})"\\s*:\\s*)"(?:[^"\\\\]|\\\\.)*"`, 'gi'), `$1"${MASK}"`],
   // 字段=值 / 字段: 值（地址查询串、Cookie 串、普通文本）
   [new RegExp(`(?<![A-Za-z0-9])((?:${SECRET_KEYS})\\s*[=:]\\s*)(["']?)[^\\s;&"',}\\]]+\\2`, 'gi'), `$1${MASK}`],
+  // 酷狗短键 t=（只在查询串 / Cookie 分隔符后命中，避免误伤普通英文单词）
+  [/(?<=[?&;\s])(t=)[^\s;&"',}\]]{8,}/g, `$1${MASK}`],
 ];
 
 function redact(text) {

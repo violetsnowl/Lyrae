@@ -485,6 +485,109 @@ test('反馈提交：地址校验与关闭诊断时不附带日志', async () =>
   assert.ok(envSummary.includes('macOS (arm64)'));
 });
 
+test('安全脱敏补强：PEM 私钥、新增平台票据键、双反斜杠路径、邮箱、手机号、内网 IP 一律抹除', () => {
+  const { redact } = require('../electron/logger.cjs');
+  const pem = '-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQ\n-----END PRIVATE KEY-----';
+  assert.ok(!redact(pem).includes('MIIEvQIB'));
+  for (const s of ['authst=SECRET1234', 'sid_guard=SECRET5678', 'odin_tt=SECRET9999', '?k=1&t=abcdef12345678']) {
+    const out = redact(s);
+    assert.ok(!out.includes('SECRET') && !out.includes('abcdef12345678'), `${s} -> ${out}`);
+  }
+  const fb = redactForFeedback(
+    'path="C:\\\\Users\\\\SecretAlice\\\\AppData" mail=alice.dev@example.com tel=13812345678 lan=192.168.1.42 loop=127.0.0.1',
+  );
+  assert.ok(!fb.includes('SecretAlice'), fb);
+  assert.ok(!fb.includes('alice.dev@example.com'), fb);
+  assert.ok(!fb.includes('13812345678'), fb);
+  assert.ok(!fb.includes('192.168.1.42'), fb);
+  assert.ok(fb.includes('127.0.0.1'), '本地回环地址保留便于定位本地代理故障');
+});
+
+test('Linux 托盘：挂载原生上下文菜单并随播放状态同步播放/暂停项', () => {
+  const { createTrayShell } = require('../electron/tray.cjs');
+  let lastMenu = null;
+  class FakeTray {
+    setToolTip() {}
+    on() {}
+    setContextMenu(m) {
+      lastMenu = m;
+    }
+    destroy() {}
+  }
+  const FakeMenu = { buildFromTemplate: (tpl) => tpl };
+  const fakeImg = { createFromPath: () => ({ isEmpty: () => false }) };
+  const cmds = [];
+  const shell = createTrayShell({
+    Tray: FakeTray,
+    Menu: FakeMenu,
+    nativeImage: fakeImg,
+    iconPath: 'icon.png',
+    platform: 'linux',
+    onCommand: (c) => cmds.push(c),
+    onShowMain: () => cmds.push('show'),
+    onQuit: () => cmds.push('quit'),
+    info: () => {},
+    warn: () => {},
+  });
+  assert.ok(Array.isArray(lastMenu) && lastMenu.some((x) => x.label === '显示 Lyrae') && lastMenu.some((x) => x.label === '退出 Lyrae'));
+  shell.updatePlayback({ hasSong: true, playing: true, title: '晴天', artist: '周杰伦', cover: '' });
+  const pauseItem = lastMenu.find((x) => x.label === '暂停');
+  assert.ok(pauseItem && pauseItem.enabled === true);
+  pauseItem.click();
+  assert.deepEqual(cmds, ['toggle']);
+  shell.dispose();
+});
+
+test('CookieStore 加密落盘与旧明文原地无缝迁移 + IPC cookie:get 不回传明文且校验发送方', async () => {
+  const api = require('../dist-main/index.cjs');
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyrae-cookie-enc-'));
+  try {
+    const file = path.join(tmpDir, 'cookies.json');
+    const cipher = {
+      encrypt: (plain) => Buffer.from(`ENC:${plain}`, 'utf8').toString('base64'),
+      decrypt: (b64) => {
+        const s = Buffer.from(b64, 'base64').toString('utf8');
+        if (!s.startsWith('ENC:')) throw new Error('bad');
+        return s.slice(4);
+      },
+    };
+    // 1. 先写旧明文文件，再带 cipher 打开：自动升级为密文且内存正常可读
+    fs.writeFileSync(file, JSON.stringify({ netease: { cookies: 'MUSIC_U=LEGACY_SECRET', updatedAt: 1 } }), 'utf8');
+    const store = new api.CookieStore(file, cipher);
+    assert.equal(store.getHeader('netease'), 'MUSIC_U=LEGACY_SECRET');
+    const diskAfterUpgrade = fs.readFileSync(file, 'utf8');
+    assert.ok(!diskAfterUpgrade.includes('LEGACY_SECRET'), '升级后磁盘上不得再有明文凭据');
+    assert.ok(diskAfterUpgrade.includes('safeStorage-v1'));
+    // 重启重新解密读取
+    const store2 = new api.CookieStore(file, cipher);
+    assert.equal(store2.getHeader('netease'), 'MUSIC_U=LEGACY_SECRET');
+
+    // 2. IPC nebula:cookie:get 只返回脱敏态且 isAllowedSender 拦截非法来源
+    const handlers = new Map();
+    const ipcLike = { handle: (ch, fn) => handlers.set(ch, fn) };
+    api.registerIpcHandlers(ipcLike, {
+      adapters: { netease: {} },
+      resolver: {},
+      lyricService: {},
+      cookies: store2,
+      login: {},
+      loginAdapters: {},
+      audioProxy: { urlFor: (u) => u },
+      isAllowedSender: (ev) => ev?.ok === true,
+    });
+    const denied = await handlers.get('nebula:cookie:get')({ ok: false }, { platform: 'netease' });
+    assert.equal(denied.ok, false);
+    const masked = await handlers.get('nebula:cookie:get')({ ok: true }, { platform: 'netease' });
+    assert.equal(masked.ok, true);
+    assert.equal(masked.data.hasCookie, true);
+    assert.equal('cookies' in masked.data, false, '不得向渲染进程暴露原始 Cookie 明文');
+    const protoBypass = await handlers.get('nebula:artist-info')({ ok: true }, { platform: 'toString', artistId: '1' });
+    assert.equal(protoBypass.ok, false, '原型链属性名不得绕过平台校验');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 (async () => {
   let failed = 0;
   for (const [name, fn] of cases) {

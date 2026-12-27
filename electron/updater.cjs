@@ -6,7 +6,7 @@
 // 这里的 DEFAULT_FEED 只给 Mac 用（Mac 不加载 electron-updater，读不到 app-update.yml），回归脚本会核对两处一致。
 'use strict';
 
-const { UPDATE_PUBLIC_KEYS, verifyUpdateInfo } = require('./updateSignature.cjs');
+const { UPDATE_PUBLIC_KEYS, verifyUpdateInfo, verifyLatestJson } = require('./updateSignature.cjs');
 
 const DEFAULT_FEED = 'https://update.lyrae.top';
 /** 应用 ready 后第一次检查的延迟（不拖慢启动）、之后的间隔。 */
@@ -69,7 +69,7 @@ function feedArgFrom(argv) {
   return hit === undefined ? undefined : hit.slice(prefix.length);
 }
 
-/** 「去下载」能打开的地址：https，主机恰好是白名单里的一个，不带账号密码、不带端口。 */
+/** 「去下载」能打开的地址：https，主机恰好是白名单里的一个（github.com 进一步限定本仓库 releases 路径），不带账号密码、不带端口。 */
 function isAllowedDownloadUrl(raw) {
   if (typeof raw !== 'string' || !raw) return false;
   let u;
@@ -78,7 +78,9 @@ function isAllowedDownloadUrl(raw) {
   } catch {
     return false;
   }
-  return u.protocol === 'https:' && DOWNLOAD_HOSTS.has(u.hostname) && !u.username && !u.password && !u.port;
+  if (u.protocol !== 'https:' || !DOWNLOAD_HOSTS.has(u.hostname) || u.username || u.password || u.port) return false;
+  if (u.hostname === 'github.com' && !u.pathname.startsWith('/violetsnowl/Lyrae/releases/')) return false;
+  return true;
 }
 
 /**
@@ -124,6 +126,7 @@ function createUpdater(deps) {
     loadUpdater = () => require('electron-updater').autoUpdater,
     fetchFn = (...a) => fetch(...a),
     publicKeys = UPDATE_PUBLIC_KEYS,
+    allowFeedOverride = app.isPackaged !== true,
     now = Date.now,
     watchdogMs = WATCHDOG_MS,
     fetchTimeoutMs = FETCH_TIMEOUT_MS,
@@ -137,10 +140,11 @@ function createUpdater(deps) {
   const isMac = platform === 'darwin';
   let state = newState(enabled ? 'idle' : 'disabled');
 
-  // 测试开关：把更新地址换成本机模拟服务器；其他一律忽略并记日志
+  // 测试开关：仅允许开发版或带测试数据目录的验收包覆盖更新源；正式包一律禁用，防止被快捷方式参数劫持更新源
   const rawFeed = feedArgFrom(argv);
-  const feedOverride = rawFeed === undefined ? null : parseFeedOverride(rawFeed);
-  if (rawFeed !== undefined && !feedOverride) warn('忽略不合法的 --update-feed（只接受 http://127.0.0.1:<端口> 或 http://localhost:<端口>）');
+  const feedOverride = rawFeed === undefined || !allowFeedOverride ? null : parseFeedOverride(rawFeed);
+  if (rawFeed !== undefined && !allowFeedOverride) warn('正式包忽略 --update-feed 开关');
+  else if (rawFeed !== undefined && !feedOverride) warn('忽略不合法的 --update-feed（只接受 http://127.0.0.1:<端口> 或 http://localhost:<端口>）');
 
   const snapshot = () => ({ ...state });
   function setState(patch) {
@@ -214,8 +218,13 @@ function createUpdater(deps) {
       cache: 'no-store',
     });
     if (!res.ok) throw new Error(`latest.json 请求失败（HTTP ${res.status}）`);
-    const parsed = parseLatestJson(await res.json(), arch);
+    const rawJson = await res.json();
     if (token.expired) return;
+    if (publicKeys.length) {
+      const problem = verifyLatestJson(rawJson, publicKeys);
+      if (problem) throw new Error(`${problem}，不提示更新`);
+    }
+    const parsed = parseLatestJson(rawJson, arch);
     if (!parsed.ok) throw new Error(parsed.error);
     if (isNewerVersion(parsed.version, app.getVersion())) {
       setState({ status: 'manual', version: parsed.version, percent: 0, downloadUrl: parsed.downloadUrl, checkedAt: now() });
