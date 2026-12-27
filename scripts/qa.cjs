@@ -3334,11 +3334,7 @@ async function main() {
       normColor(a5.stageLyA) === blue && normColor(a5.stageAcc) === blue && normColor(a5.appLyA) === orange && normColor(a5.appAcc) === orange,
       a5,
     );
-    if (lyricsShown) {
-      recoCheck('A5b', '星流歌词层 --lc-a 取封面色', normColor(a5.lcA) === blue, a5);
-    } else {
-      log('推荐流转正 A5b 星流歌词层 --lc-a', 'SKIP（.flow-lyrics-stage 未渲染）');
-    }
+    recoCheck('A5b', '星流歌词层 --lc-a 取封面色', lyricsShown && normColor(a5.lcA) === blue, { lyricsShown, ...a5 });
 
     // A7（#376）听音空间 / 版面 / 穿行的根节点同样改读本曲那组颜色；.app（主舞台）仍是壁纸色
     const a7 = await rp.evaluate(() => {

@@ -37,8 +37,8 @@ const { platform, version: versionOverride, testUserDataDir, testNativeShell } =
 // 测试包输出到 lyrae-build/dist/test-builds/<版本>/，不和正式产物混在一起
 const outputDir = testUserDataDir || testNativeShell ? path.join(distRoot, 'test-builds', versionOverride) : distRoot;
 
-// ---- 下载缓存放 E 盘（C 盘只出不进）。只在本进程里设，子进程（npm、electron-builder）继承 ----
-const cacheRoot = process.env.LYRAE_CACHE_ROOT || (process.platform === 'win32' ? 'E:\\devtools' : '');
+// ---- 下载缓存放 E 盘（C 盘只出不进；若无 E 盘则沿用系统默认缓存）。只在本进程里设，子进程（npm、electron-builder）继承 ----
+const cacheRoot = process.env.LYRAE_CACHE_ROOT || (process.platform === 'win32' && fs.existsSync('E:\\') ? 'E:\\devtools' : '');
 if (cacheRoot) {
   process.env.ELECTRON_CACHE = path.join(cacheRoot, 'electron-cache', 'electron');
   process.env.ELECTRON_BUILDER_CACHE = path.join(cacheRoot, 'electron-cache', 'builder');
@@ -124,14 +124,14 @@ function pruneUnreachable(appDir) {
   return removed;
 }
 
-/** 裁剪 node-librespot：只留当前目标平台需要的预编译二进制，并删掉打包不需要的 Rust/TS 源码，避免每个包平白多带 40+ MB。 */
+/** 裁剪 node-librespot：只留当前目标平台与目标架构需要的预编译二进制，并删掉打包不需要的 Rust/TS 源码。 */
 function trimLibrespotForPlatform(appDir, targetPlatform) {
   const pkgDir = path.join(appDir, 'node_modules', '@lox-audioserver', 'node-librespot');
   if (!fs.existsSync(pkgDir)) return;
   const keepAbi = {
     win: new Set(['win32-x64-msvc']),
     mac: new Set(['darwin-arm64']), // darwin-x64 无预编译，Intel Mac 运行时优雅回落兜底
-    linux: new Set(['linux-x64-gnu', 'linux-arm64-gnu']),
+    linux: new Set(['linux-x64-gnu']), // Linux 仅打 x64 AppImage，裁掉未用的 arm64 预编译
   }[targetPlatform];
   const prebuilds = path.join(pkgDir, 'prebuilds');
   if (keepAbi && fs.existsSync(prebuilds)) {
@@ -144,6 +144,33 @@ function trimLibrespotForPlatform(appDir, targetPlatform) {
   for (const extra of ['src', 'native', 'scripts', 'Cargo.toml', 'Cargo.lock', 'tsconfig.build.json']) {
     fs.rmSync(path.join(pkgDir, extra), { recursive: true, force: true });
   }
+}
+
+/** 裁掉运行时永不读取的测试/静态演示目录（kuromoji/test ~22MB、api-enhanced/public ~13MB；保留 kuromoji/src 因 package.json main 指向 ./src/kuromoji.js）。 */
+function trimBloatInDeps(appDir) {
+  const targets = [
+    path.join(appDir, 'node_modules', 'kuromoji', 'test'),
+    path.join(appDir, 'node_modules', 'kuromoji', 'demo'),
+    path.join(appDir, 'node_modules', 'kuromoji', 'example'),
+    path.join(appDir, 'node_modules', '@neteasecloudmusicapienhanced', 'api', 'public'),
+    path.join(appDir, 'node_modules', '@neteasecloudmusicapienhanced', 'api', 'test'),
+    path.join(appDir, 'node_modules', '@neteasecloudmusicapienhanced', 'api', 'docs'),
+    path.join(appDir, 'node_modules', '@neteasecloudmusicapienhanced', 'api', 'interface.d.ts'),
+  ];
+  const measure = (p) => {
+    if (!fs.existsSync(p)) return 0;
+    const st = fs.lstatSync(p);
+    if (st.isFile()) return st.size;
+    if (!st.isDirectory()) return 0;
+    return fs.readdirSync(p).reduce((sum, n) => sum + measure(path.join(p, n)), 0);
+  };
+  let saved = 0;
+  for (const t of targets) {
+    if (!fs.existsSync(t)) continue;
+    saved += measure(t);
+    fs.rmSync(t, { recursive: true, force: true });
+  }
+  if (saved > 0) console.log(`[打包] 裁剪依赖冗余目录，减少 ${(saved / 1048576).toFixed(1)} MB`);
 }
 
 /** 硬检查：任何一条命中就让打包失败。别放宽——只放行白名单里登记的原生文件。 */
@@ -230,6 +257,7 @@ for (const p of ['@unblockneteasemusic', 'node-windows']) fs.rmSync(path.join(st
 const pruned = pruneUnreachable(staging);
 console.log(`[打包] 清掉 ${pruned.length} 个无人依赖的包：${pruned.join(', ')}`);
 trimLibrespotForPlatform(staging, platform);
+trimBloatInDeps(staging);
 assertCleanDeps(staging);
 
 // 3c) 许可证正文与第三方声明：放进安装目录的 resources/（electron-builder 的 extraResources），「关于 › 开源许可」打开的就是它

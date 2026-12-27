@@ -30,6 +30,7 @@ const optValue = (name) => {
 };
 const expectVersion = optValue('--expect-version');
 const expectUserData = optValue('--test-user-data-dir');
+const strict = argv.includes('--strict');
 const exe = argv.find((a, i) => !a.startsWith('--') && !argv[i - 1]?.startsWith('--'));
 if (!exe || !fs.existsSync(exe) || !/Lyrae\.exe$/i.test(exe)) {
   console.error('用法：node scripts/package-smoke.cjs <安装后 Lyrae.exe 的路径>');
@@ -37,8 +38,12 @@ if (!exe || !fs.existsSync(exe) || !/Lyrae\.exe$/i.test(exe)) {
 }
 const results = [];
 const rec = (name, ok, detail) => {
-  results.push({ name, ok });
+  results.push({ name, ok, skipped: false });
   console.log((ok ? 'PASS ' : 'FAIL ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail).slice(0, 400) : ''));
+};
+const skip = (name, detail) => {
+  results.push({ name, ok: !strict, skipped: true });
+  console.log((strict ? 'FAIL ' : 'SKIP ') + name + (detail !== undefined ? ' :: ' + JSON.stringify(detail).slice(0, 400) : ''));
 };
 const lyraeProcs = () => {
   try {
@@ -287,7 +292,11 @@ const nativeFiles = (dir) => {
     const markerAfter = await page.evaluate(() => window.__smokeMarker).catch(() => 'gone');
     const targets = await getJson(`http://127.0.0.1:${port}/json/list`);
     const devtools = targets.filter((t) => /devtools/i.test(t.url) || /devtools/i.test(t.type));
-    rec('正式包：F5 / Ctrl+R / Ctrl+Shift+R 不刷新，F12 / Ctrl+Shift+I 不开开发者工具', focused ? markerAfter === marker && devtools.length === 0 : true, { focused, markerAfter, devtools: devtools.map((t) => t.url).slice(0, 2) });
+    if (focused) {
+      rec('正式包：F5 / Ctrl+R / Ctrl+Shift+R 不刷新，F12 / Ctrl+Shift+I 不开开发者工具', markerAfter === marker && devtools.length === 0, { focused, markerAfter, devtools: devtools.map((t) => t.url).slice(0, 2) });
+    } else {
+      skip('正式包：F5 / Ctrl+R / Ctrl+Shift+R 不刷新，F12 / Ctrl+Shift+I 不开开发者工具（未抢到前台窗口）', { focused, markerAfter });
+    }
 
     // 8) 主进程日志：标准输出 + logs/main.log 里没有 Cannot find module / ENOENT
     const fileLog = fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '';
@@ -345,7 +354,8 @@ const nativeFiles = (dir) => {
     if (ud.startsWith(tmpRoot + path.sep)) fs.rmSync(ud, { recursive: true, force: true });
   }
   const failed = results.filter((r) => !r.ok);
-  console.log(failed.length ? `FAILED ${failed.length}` : 'ALL PASS');
+  const skipped = results.filter((r) => r.skipped && r.ok);
+  console.log(failed.length ? `FAILED ${failed.length}` : skipped.length ? `PASS WITH ${skipped.length} SKIP` : 'ALL PASS');
   process.exitCode = failed.length ? 1 : 0;
 })().catch((e) => {
   console.error('SMOKE ERROR', e.message);

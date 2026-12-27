@@ -7,7 +7,7 @@
 <p align="center">把散落在各个平台的歌，铺成一片可以漫游的封面星云。</p>
 
 <p align="center">
-  0.9.4 预发布 · Windows · macOS · Linux（实验性） · GPL-3.0 · <a href="README.en.md">English</a>
+  0.9.5 预发布 · Windows · macOS · Linux（实验性） · GPL-3.0-only · <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
@@ -81,11 +81,11 @@ pnpm build:desktop
 pnpm desktop
 ```
 
-打包、架构和设计规范在 [`docs/`](docs/README.md)。遇到问题可以在应用里的 设置 › 通用 › 帮助 › 反馈问题 直接发给我们，也欢迎在 [Issues](https://github.com/violetsnowl/Lyrae/issues) 里反馈，或发送邮件至 [feedback@lyrae.top](mailto:feedback@lyrae.top)。
+打包、架构和设计规范在 [`docs/`](docs/README.md)。遇到问题可以在应用里的 设置 › 通用 › 帮助 › 反馈问题 直接发给我，也欢迎在 [Issues](https://github.com/violetsnowl/Lyrae/issues) 里反馈，或发送邮件至 [feedback@lyrae.top](mailto:feedback@lyrae.top)。
 
 ## 许可证
 
-代码以 [GPL-3.0](LICENSE) 授权。依据 GPL-3.0 第 7 条 (e) 款，名称「Lyrae」与 Lyrae 图标不在代码授权范围内，详见 [TRADEMARKS.md](TRADEMARKS.md)：你可以自由使用、修改和分发代码，但发布修改版时请换一个名字和图标。
+代码以 [GPL-3.0-only](LICENSE) 授权。依据 GPL-3.0 第 7 条 (e) 款，名称「Lyrae」与 Lyrae 图标不在代码授权范围内，详见 [TRADEMARKS.md](TRADEMARKS.md)：你可以自由使用、修改和分发代码，但发布修改版时请换一个名字和图标。
 
 ## 致谢
 

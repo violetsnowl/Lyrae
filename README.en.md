@@ -7,7 +7,7 @@
 <p align="center">A desktop music player that unfolds your cross-platform library into an endless nebula of album covers.</p>
 
 <p align="center">
-  0.9.4 Pre-release · Windows · macOS · Linux (Experimental) · GPL-3.0 · <a href="README.md">中文</a>
+  0.9.5 Pre-release · Windows · macOS · Linux (Experimental) · GPL-3.0-only · <a href="README.md">中文</a>
 </p>
 
 <p align="center">
@@ -85,7 +85,7 @@ Packaging, architecture, and design system documentation live in [`docs/`](docs/
 
 ## License
 
-The source code is licensed under [GPL-3.0](LICENSE). Under Section 7(e) of the GPL-3.0, the name **Lyrae** and the Lyrae icon are excluded from the code license—see [TRADEMARKS.md](TRADEMARKS.md) for details. You are free to use, modify, and redistribute the code, provided modified builds use a distinct name and icon.
+The source code is licensed under [GPL-3.0-only](LICENSE). Under Section 7(e) of the GPL-3.0, the name **Lyrae** and the Lyrae icon are excluded from the code license—see [TRADEMARKS.md](TRADEMARKS.md) for details. You are free to use, modify, and redistribute the code, provided modified builds use a distinct name and icon.
 
 ## Acknowledgments
 

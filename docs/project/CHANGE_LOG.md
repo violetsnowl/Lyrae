@@ -6,6 +6,28 @@
 
 ---
 
+## #492 — 2026-12-27 — 1.0 收口批次 4：打包瘦身、依赖锁版、合规声明、Worker 加固与规范同步
+
+- 目标：完成 1.0 正式版四批次收口中的第 4 批（收尾批次），实现安装包冗余依赖裁剪瘦身、移除 `motion` 并精确锁死生产依赖版本、停打未使用的 Mac `.zip`、补全第三方合规声明与 GPL-3.0-only 正文展示、加固 Feedback Worker 错误脱敏与每日熔断、堵住测试假绿，并将全轮拍板与 5 处修缺陷字面差异完整同步至冻结规范与门面文档。
+- 改动点：
+  - **打包瘦身与供应链锁定**：
+    - `scripts/package-app.mjs`：新增 `trimBloatInDeps` 裁掉运行时永不读取的 `kuromoji/{test,demo,example}`（22.0 MB，保留 Node 入口 `src/` 与 `dict/`）与 `@neteasecloudmusicapienhanced/api/{public,test,docs,interface.d.ts}`（13.0 MB），单包立减 35.0 MB 冗余（隔离实测 `Lyrae-Setup-0.9.5.exe` `147.76 MB`、`app.asar` `46.14 MB`）；Linux `trimLibrespotForPlatform` 只留 `linux-x64-gnu`（再减 ~12 MB）；修复 Windows `E:\devtools` 硬编码，先判 `fs.existsSync('E:\\')`。
+    - `build/electron-builder.config.cjs`、`scripts/ci-guard.mjs`：未公证前 Mac 走 `latest.json` 引导下载 `.dmg`，停打未使用的 `.zip` 与 `latest-mac.yml`（每次发版省下 ~250 MB 构建与 R2 上传，同时 `r2-upload.mjs` 仍兼容旧标签补货）。
+    - `package.json`、`pnpm-lock.yaml`、`build/app-deps/package.json`、`build/app-deps/package-lock.json`：彻底卸载 `motion`，将生产依赖 `qrcode`（`1.5.4`）、`react`（`18.3.1`）、`react-dom`（`18.3.1`）锁定精确版本。
+    - `.github/workflows/check.yml`：补充 `pull_request: [main]` 触发。
+  - **合规门面与第三方声明**：
+    - `scripts/third-party-notices.mjs`、`src/components/AccountDock.tsx`：`node-librespot` 编入的 Rust crates 显式补充 **Symphonia（MPL-2.0）** 源码获取指引与 `ring`（ISC/MIT/OpenSSL）说明，并在 `THIRD-PARTY-NOTICES.txt` 末尾附带完整 `GPL-3.0-only` 正文附录，使「关于 › 开源许可」一键可同时查阅第三方清单与 GPL-3.0-only 全文（同目录独立 `LICENSE.txt` 照常保留）；小字同步为 `GPL-3.0-only`。
+    - `TRADEMARKS.md`、`README.md`、`README.en.md`：统一标注 `GPL-3.0-only`，更新版本号与 9 平台自绘单色矢量图标说明，统一「反馈给我」。
+  - **Feedback Worker 加固与测试假绿修复**：
+    - `infra/feedback-worker/index.js`、`infra/feedback-worker/test.mjs`：校验请求体必为 JSON 对象；502 错误响应脱敏（不向客户端透传上游异常原文）；新增每日全局投递配额熔断器 `createDailyQuota`（默认 200 封/天，支持 `FEEDBACK_DAILY_LIMIT` 覆盖）并补齐单测（未触碰线上 Cloudflare 部署）。
+    - `scripts/package-smoke.cjs`：前台抢焦点失败时不再静默标 PASS，改为显式 `SKIP`（`--strict` 模式判失败）；`scripts/qa.cjs`：消除星流 A5b `SKIP` 假绿，强制断言歌词层取色。
+    - `scripts/updater-regression.cjs`：补充 `MPL-2.0` / `Symphonia` 与 `GNU GENERAL PUBLIC LICENSE` 附录断言。
+  - **规范与规划同步**：
+    - `docs/design/NEBULA_UI_SYSTEM.md`：写入用户拍板的方案 A 液态玻璃参数（§3.1–3.3、§3.5、§9.1）、9 平台单色 B 素墨微染矢量符号（§9.2）、纯 CSS 搜索与键盘导航（§9.3）、极矮窗口 540p 听音空间防撞底条（§9.9）、Toast 与侧面板对齐 72px 播放条（§9.2、§9.6），以及此前挂起待落的 5 处修缺陷字面差异（§3.6 SVG 渐变贴图、§7.1b 版面旁注/回退与前奏歌名、§7.1c 穿行双行同线/断词/拐角纵深）。
+    - `docs/project/RELEASE_NATIVE.md`：记录 U6 自绘安装/卸载外壳正式延期至 1.x，1.0 沿用中文向导式 NSIS。
+- 验证：`pnpm build`、`pnpm build:desktop`、`pnpm qa:backend`（全 40+ 项）、`pnpm qa`（0 控制台错误）全绿；仓库外隔离目录 `LYRAE_DIST_DIR` Windows 真实试打包 + `ci-guard --check-staging` + `package-smoke.cjs`（24/24 ALL PASS，含包内 `kuromoji` 罗马音、安全熔断、单实例与原生外壳缩托盘）全绿，验毕已清空隔离目录。
+- 遗留：四批次 1.0 收口代码与规范已全部就位并推上 `origin/main`；待用户打开桌面端验收视觉改动（方案 A 液态玻璃 + 素墨微染 9 平台图标）后决定是否打 `0.9.6 RC` 或直接封 `v1.0.0`（若需更新线上 Feedback Worker 须另行征得同意）。
+
 ## #491 — 2026-12-27 — 1.0 收口批次 3：视觉抛光（方案 A 液态玻璃 + 素墨微染 9 平台图标）与 UX 闭环
 
 - 目标：完成 1.0 正式版四批次收口中的第 3 批「视觉抛光与 UX 闭环」，按拍板落地「方案 A（收边净羽）」液态玻璃与「单色 B（素墨微染）」9 平台自绘单色矢量图标，移除 `motion` 运行时与商业商标位图依赖，补齐键盘/Esc 逃生通道、多分辨率防重叠、死样式清理与架构守卫升级。

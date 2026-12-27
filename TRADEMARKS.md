@@ -1,6 +1,6 @@
 # 商标与品牌
 
-Lyrae 的源代码以 [GPL-3.0](LICENSE) 授权。依据 GPL-3.0 第 7 条 (e) 款，这份许可**不包括**「Lyrae」这个名称、字标、应用图标及相关品牌素材的使用权。
+Lyrae 的源代码以 [GPL-3.0-only](LICENSE) 授权。依据 GPL-3.0 第 7 条 (e) 款，这份许可**不包括**「Lyrae」这个名称、字标、应用图标及相关品牌素材的使用权。
 
 **你可以：**
 
@@ -10,13 +10,13 @@ Lyrae 的源代码以 [GPL-3.0](LICENSE) 授权。依据 GPL-3.0 第 7 条 (e) �
 
 **发布修改版（fork）时：** 请换一个项目名称，并替换应用图标和品牌标识，以免用户把它误认为 Lyrae 的官方版本。
 
-**第三方商标：** 本项目提到的网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、波点音乐、汽水音乐、Spotify、YouTube Music、Apple Music 等名称与商标，均归各自所有者所有。Lyrae 是独立的开源项目，与这些平台没有任何隶属或合作关系。
+**第三方商标：** 本项目提到的网易云音乐、QQ 音乐、酷狗音乐、酷我音乐、波点音乐、汽水音乐、Spotify、YouTube Music、Apple Music 等名称与商标，均归各自所有者所有。应用内上述九个音乐平台的入口均采用自绘单色矢量符号标识，不再随安装包分发第三方商业商标位图。Lyrae 是独立的开源项目，与这些平台没有任何隶属或合作关系。
 
 ---
 
 # Trademarks
 
-Lyrae's source code is licensed under the [GPL-3.0](LICENSE). Pursuant to Section 7(e) of the GPL-3.0, that license **does not grant** rights to use the **Lyrae** name, wordmark, application icon, or related brand assets.
+Lyrae's source code is licensed under the [GPL-3.0-only](LICENSE). Pursuant to Section 7(e) of the GPL-3.0, that license **does not grant** rights to use the **Lyrae** name, wordmark, application icon, or related brand assets.
 
 **You may:**
 
@@ -26,4 +26,4 @@ Lyrae's source code is licensed under the [GPL-3.0](LICENSE). Pursuant to Sectio
 
 **If you distribute a modified version (fork):** use a distinct project name and replace the application icon and brand marks, so your build is not mistaken for an official Lyrae release.
 
-**Third-party trademarks:** Spotify, Apple Music, YouTube Music, NetEase Cloud Music, QQ Music, Kugou, Kuwo, Bodian, Qishui, and all other service names and trademarks mentioned in this project belong to their respective owners. Lyrae is an independent open-source project, unaffiliated with any of these services.
+**Third-party trademarks:** Spotify, Apple Music, YouTube Music, NetEase Cloud Music, QQ Music, Kugou, Kuwo, Bodian, Qishui, and all other service names and trademarks mentioned in this project belong to their respective owners. In-app indicators for the nine music services use original monochrome vector symbols rather than redistributed commercial logo bitmaps. Lyrae is an independent open-source project, unaffiliated with any of these services.

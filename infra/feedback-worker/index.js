@@ -11,6 +11,7 @@ const MAX_LOG_CHARS = 160 * 1024;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const RATE_MAX_HITS = 5;
 const MAX_RATE_KEYS = 1000;
+const DEFAULT_DAILY_LIMIT = 200;
 
 const CORS_HEADERS = {
   'Access-Control-Allow-Origin': '*',
@@ -61,7 +62,27 @@ export function createRateLimiter({ windowMs = RATE_WINDOW_MS, maxHits = RATE_MA
   };
 }
 
+/** 单实例每日总投递上限（防异常洪峰耗尽免费邮件额度）。 */
+export function createDailyQuota({ defaultLimit = DEFAULT_DAILY_LIMIT, now = Date.now } = {}) {
+  let day = '';
+  let count = 0;
+  return {
+    consume(limitOverride) {
+      const limit = Number.isFinite(Number(limitOverride)) && Number(limitOverride) > 0 ? Math.floor(Number(limitOverride)) : defaultLimit;
+      const today = new Date(now()).toISOString().slice(0, 10);
+      if (today !== day) {
+        day = today;
+        count = 0;
+      }
+      if (count >= limit) return false;
+      count += 1;
+      return true;
+    },
+  };
+}
+
 const defaultLimiter = createRateLimiter();
+const defaultDailyQuota = createDailyQuota();
 
 export async function handleRequest(request, env = {}, _ctx = {}, deps = {}) {
   const url = new URL(request.url);
@@ -106,10 +127,18 @@ export async function handleRequest(request, env = {}, _ctx = {}, deps = {}) {
   } catch {
     return json(400, { ok: false, error: '请求格式不是有效 JSON' });
   }
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return json(400, { ok: false, error: '请求体必须是 JSON 对象' });
+  }
 
-  const message = String(body?.message ?? '').trim().slice(0, MAX_MESSAGE_CHARS);
+  const message = String(body.message ?? '').trim().slice(0, MAX_MESSAGE_CHARS);
   if (message.length < 2) {
     return json(400, { ok: false, error: '请写下具体遇到的问题或建议' });
+  }
+
+  const dailyQuota = deps.dailyQuota || defaultDailyQuota;
+  if (!dailyQuota.consume(env.FEEDBACK_DAILY_LIMIT)) {
+    return json(429, { ok: false, error: '今日反馈通道已达上限，请明天再试或通过邮件联系' });
   }
 
   const toEmail = singleLine(env.FEEDBACK_TO_EMAIL || '', 120);
@@ -174,8 +203,10 @@ export async function handleRequest(request, env = {}, _ctx = {}, deps = {}) {
     });
     return json(200, { ok: true, id: result?.messageId || '' });
   } catch (err) {
-    const detail = err && typeof err.message === 'string' ? err.message : '';
-    return json(502, { ok: false, error: detail ? `投递失败：${detail}` : '邮件投递失败' });
+    // 仅在服务端日志记录精简原因，不向客户端透传上游错误原文，防止泄露内部配置或域名细节
+    const detail = err && typeof err.message === 'string' ? singleLine(err.message, 160) : 'unknown';
+    console.error(`[feedback-worker] mail send failed: ${detail}`);
+    return json(502, { ok: false, error: '邮件投递暂时失败，请稍后重试或通过邮件联系' });
   }
 }
 

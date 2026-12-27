@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRateLimiter, handleRequest, singleLine } from './index.js';
+import { createDailyQuota, createRateLimiter, handleRequest, singleLine } from './index.js';
 
 function makePost(body, headers = {}) {
   return new Request('https://feedback.lyrae.top/', {
@@ -115,8 +115,34 @@ test('限流、空内容、超大包体与缺 Secret 保护', async () => {
   assert.equal(noSecret.status, 503);
 
   const limiter = createRateLimiter({ maxHits: 2, windowMs: 60_000 });
-  assert.equal((await handleRequest(makePost({ message: 'one' }), env, {}, { limiter })).status, 200);
-  assert.equal((await handleRequest(makePost({ message: 'two' }), env, {}, { limiter })).status, 200);
-  assert.equal((await handleRequest(makePost({ message: 'three' }), env, {}, { limiter })).status, 429);
+  assert.equal((await handleRequest(makePost({ message: 'one' }), env, {}, { limiter, dailyQuota: createDailyQuota() })).status, 200);
+  assert.equal((await handleRequest(makePost({ message: 'two' }), env, {}, { limiter, dailyQuota: createDailyQuota() })).status, 200);
+  assert.equal((await handleRequest(makePost({ message: 'three' }), env, {}, { limiter, dailyQuota: createDailyQuota() })).status, 429);
   assert.equal(singleLine('a\r\nb\n c '), 'a b c');
+});
+
+test('非对象 JSON、502 错误脱敏与每日总量熔断保护', async () => {
+  const env = {
+    FEEDBACK_TO_EMAIL: 'owner@example.com',
+    FEEDBACK_DAILY_LIMIT: '2',
+    EMAIL: { async send() { throw new Error('internal-secret-dsn://token-xyz'); } },
+  };
+  const arrRes = await handleRequest(makePost('[1,2,3]'), env, {}, { limiter: createRateLimiter(), dailyQuota: createDailyQuota() });
+  assert.equal(arrRes.status, 400);
+
+  const errRes = await handleRequest(makePost({ message: '触发投递异常' }), env, {}, { limiter: createRateLimiter(), dailyQuota: createDailyQuota() });
+  assert.equal(errRes.status, 502);
+  const errJson = await errRes.json();
+  assert.equal(errJson.ok, false);
+  assert.ok(!errJson.error.includes('internal-secret-dsn'), '502 错误不应泄露上游异常原文');
+
+  const okEnv = {
+    FEEDBACK_TO_EMAIL: 'owner@example.com',
+    FEEDBACK_DAILY_LIMIT: '2',
+    EMAIL: { async send() { return { messageId: 'ok' }; } },
+  };
+  const dailyQuota = createDailyQuota();
+  assert.equal((await handleRequest(makePost({ message: 'daily-1' }), okEnv, {}, { limiter: createRateLimiter(), dailyQuota })).status, 200);
+  assert.equal((await handleRequest(makePost({ message: 'daily-2' }), okEnv, {}, { limiter: createRateLimiter(), dailyQuota })).status, 200);
+  assert.equal((await handleRequest(makePost({ message: 'daily-3' }), okEnv, {}, { limiter: createRateLimiter(), dailyQuota })).status, 429);
 });

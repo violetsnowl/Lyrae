@@ -696,7 +696,9 @@ test('第三方声明：安装包里的依赖和打进 bundle 的依赖都有条
     dep('no-text', { license: 'MIT', author: 'Someone <a@b.c>' });
     fs.writeFileSync(path.join(staging, 'package.json'), JSON.stringify({ version: '1.2.3', dependencies: { kuromoji: '1', '@neteasecloudmusicapienhanced/api': '1', 'electron-updater': '1' } }));
     const text = buildNotices(staging);
-    assert.ok(text.includes('/tree/v1.2.3'), '写明对应版本的源码地址');
+    assert.equal(text.includes('/tree/v1.2.3'), true, '写明对应版本的源码地址');
+    assert.match(text, /Mozilla Public License 2\.0（MPL-2\.0）/, '原生模块编入的 Symphonia 必须明示 MPL-2.0 与源码来源');
+    assert.match(text, /Lyrae 主许可证正文（GNU General Public License v3\.0 only）[^]*GNU GENERAL PUBLIC LICENSE/, '第三方声明末尾附带完整 GPL-3.0-only 正文');
     assert.match(text, /^React 17\.\d+\.\d+（汽水音乐登录安全页[^]*?Copyright \(c\) Facebook/m, '随仓库的 React 不是 npm 依赖，要单独写');
     assert.ok(text.includes('某某的许可正文') && /no-text 1\.0\.0[^]*?Copyright \(c\) Someone\n/.test(text));
     // 主进程与界面两个 bundle 里实际出现的包，一个都不能少

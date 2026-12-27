@@ -708,7 +708,7 @@ function UpdateGroup({ version }: { version: string }) {
         </div>
         <RowButton onClick={() => void window.nebulaAPI?.openLicenses?.()}>
           <span className="lbl">
-            开源许可<small>GPL-3.0，以及用到的开源项目</small>
+            开源许可<small>GPL-3.0-only，以及用到的开源项目</small>
           </span>
           <span className="act">
             <IconExternal size={15} />

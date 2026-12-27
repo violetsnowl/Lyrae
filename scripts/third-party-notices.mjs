@@ -121,10 +121,23 @@ export function buildNotices(stagingDir, repoDir = root) {
   const lock = path.join(repoDir, 'node_modules', '@lox-audioserver', 'node-librespot', 'Cargo.lock');
   if (fs.existsSync(lock)) {
     const crates = [...fs.readFileSync(lock, 'utf8').matchAll(/\[\[package\]\]\r?\nname = "([^"]+)"\r?\nversion = "([^"]+)"/g)].map((m) => `${m[1]} ${m[2]}`);
+    const symphonia = crates.filter((c) => /^symphonia\b|^symphonia-/.test(c));
+    const ringCrates = crates.filter((c) => /^ring\b|^untrusted\b/.test(c));
     sections.push({
       title: 'librespot（编进 @lox-audioserver/node-librespot 的原生模块）',
       meta: 'MIT · https://github.com/librespot-org/librespot',
-      text: `MIT License\n\nCopyright (c) 2015 Paul Lietar\n\n${PERMISSION}\n\n这个原生模块还编入了下列 Rust 包，各自的许可证见 https://crates.io ：\n${crates.join(', ')}`,
+      text: [
+        `MIT License\n\nCopyright (c) 2015 Paul Lietar\n\n${PERMISSION}`,
+        symphonia.length
+          ? `其中编入的 Symphonia 音频解码库（${symphonia.join(', ')}）采用 Mozilla Public License 2.0（MPL-2.0）。\n对应版本源代码可在 https://github.com/pdeljanov/Symphonia 与 https://crates.io 获取；本项目未对上述 crate 做任何修改。`
+          : '',
+        ringCrates.length
+          ? `其中编入的加密库（${ringCrates.join(', ')}）采用 ISC / MIT / OpenSSL 复合许可，完整许可与源码见 https://github.com/briansmith/ring 。`
+          : '',
+        `该原生模块编入的全部 Rust crates（其余主要为 MIT / Apache-2.0 / BSD / ISC，详见 https://crates.io 及 node-librespot 上游源码 https://github.com/lox-audioserver/node-librespot）：\n${crates.join(', ')}`,
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     });
   }
   const react = fs.readFileSync(path.join(repoDir, 'src', 'main', 'login', 'qishui-sign-engine', 'react.js'), 'utf8');
@@ -136,8 +149,16 @@ export function buildNotices(stagingDir, repoDir = root) {
   sections.push({
     title: 'Mineradio（汽水音乐扫码登录的安全页与流程、酷狗歌单的字段整理）',
     meta: 'GPL-3.0 · https://github.com/XxHuberrr/Mineradio-paused',
-    text: 'src/main/login/qishui-sign-engine/security_host.html、src/main/login/qishuiLogin.ts 与 src/main/adapters/kugouAdapter.ts 里有改自 Mineradio 的代码，作者 XxHuberrr，按 GPL-3.0 使用；其中汽水扫码登录由 Mineradio 移植自 Wx2yZx 的 Mineradio-Qishui-QR-Login（GPL-3.0-only，https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login）。改动见各文件开头的说明与本仓库的提交记录。GPL-3.0 正文见随包的 LICENSE.txt。',
+    text: 'src/main/login/qishui-sign-engine/security_host.html、src/main/login/qishuiLogin.ts 与 src/main/adapters/kugouAdapter.ts 里有改自 Mineradio 的代码，作者 XxHuberrr，按 GPL-3.0 使用；其中汽水扫码登录由 Mineradio 移植自 Wx2yZx 的 Mineradio-Qishui-QR-Login（GPL-3.0-only，https://github.com/Wx2yZx/Mineradio-Qishui-QR-Login）。改动见各文件开头的说明与本仓库的提交记录。GPL-3.0-only 正文见随包的 LICENSE.txt 及本文末尾附录。',
   });
+  const gplPath = path.join(repoDir, 'LICENSE');
+  if (fs.existsSync(gplPath)) {
+    sections.push({
+      title: 'Lyrae 主许可证正文（GNU General Public License v3.0 only）',
+      meta: 'GPL-3.0-only · 与安装目录 resources/LICENSE.txt 相同',
+      text: fs.readFileSync(gplPath, 'utf8').replace(/\r\n/g, '\n').trim(),
+    });
+  }
 
   const line = '='.repeat(78);
   return [

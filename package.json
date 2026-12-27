@@ -38,12 +38,11 @@
     "@neteasecloudmusicapienhanced/api": "4.41.1",
     "electron-updater": "6.8.12",
     "kuromoji": "0.1.2",
-    "motion": "^13.1.0",
     "music-metadata": "11.16.1",
     "qrc-decoder": "1.0.2",
-    "qrcode": "^1.5.4",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "qrcode": "1.5.4",
+    "react": "18.3.1",
+    "react-dom": "18.3.1"
   },
   "optionalDependencies": {
     "@lox-audioserver/node-librespot": "0.5.1"

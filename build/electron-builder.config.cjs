@@ -95,9 +95,10 @@ module.exports = function createConfig({ electronVersion, electronDist, outputDi
     },
 
     mac: {
+      // 未买开发者证书公证前，Mac 走 latest.json 引导手工下载 .dmg，不启用 Squirrel.Mac 自动更新；
+      // 因此只打 dmg，不再生成未使用的 zip 与 latest-mac.yml（未来接入签名公证后按需加回）。
       target: [
         { target: 'dmg', arch: ['arm64', 'x64'] },
-        { target: 'zip', arch: ['arm64', 'x64'] },
       ],
       icon: 'build/icon.icns',
       category: 'public.app-category.music',
