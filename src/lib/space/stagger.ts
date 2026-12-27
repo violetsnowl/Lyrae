@@ -6,21 +6,44 @@ import { lensDelta } from './lens';
 import { buildGrid, wrapDelta, zoomFloor, type SpaceWorld } from './world';
 
 /**
- * 星云的第二层：封面怎么摆（均匀 / 错落）。
+ * 星云的第二层：封面怎么摆（均匀 / 错落，NEBULA_UI_SYSTEM §8.0，#485 正式落地）。
  *
  * 第一层（world.ts）管谁挨着谁：按颜色、按歌手、随机。这里拿它排好的结果再加工，管每张多大、隔多开：
- *   - 每一小片挑一张当门面放大，其余一样大。按歌手 = 每位歌手一张；按颜色 = 每片颜色一张；随机 = 只当节奏；
- *   - 放大以后周围的往外让，再把整片一点点收紧，收到刚好谁也不碰谁为止（连同封面下面的歌名）。
- * 每首歌还在原来那一带，位置的含义不变，换排法和换摆法互不相干。
+ *   1. 四阶黄金韵律（每档叠加极轻微 ±2–3% 有机微差，抹平断崖、去机械感）：
+ *      - L3 主峰（1.66 ± 0.04，约 8%）：一屏 2–6 张视觉锚点；
+ *      - L2 肩峰（1.24 ± 0.04，约 22%）：承接大与小的中声部桥梁；
+ *      - L1 基准（0.90 ± 0.03，约 48%）：稳住整片星云的丰盛密度；
+ *      - L0 伴星（0.72 ± 0.02，约 22%）：穿插在大/中卡脚下的精致小卡，破齐整、造空气。
+ *   2. 兼顾彩色魅力与黑白 / 深沉 / 极简低饱和美学；同专辑重复封面自动降阶陪衬；
+ *      按歌手时 ≥20 首大星团按规模配 2–4 张不同专辑主峰、2 首小歌手配一中一小；
+ *      按颜色时按粗色区均衡出峰并收轻小片切缝，保住彩虹连续流动。
+ *   3. 大疏小密：大卡四周呼吸略宽且更稳重（massPow = 2.4），中小卡灵动嵌合进大卡边角空隙，全程零重叠。
+ *   4. 支持一键重骰（seed > 0）：只重排大小格局，不打乱第一层位置记忆，且守住无封面不放大与零重叠。
+ *   5. 正在播放的那张经 Spotlight 长到主峰尺度（FRONT = 1.70），周围让开，换歌时平滑回落。
  *
  * 坐标：px / py 仍是卡片盒中心，卡片以盒中心缩放，所以一张倍率 m 的卡片占的地就是 172m × 218m 的矩形。
  */
 
-/** 门面 / 其余的倍率（均匀时每张都是 1） */
+/** 正在播放主角目标倍率与基准参考倍率（供 frontness / 展签字号换算） */
 export const FRONT = 1.7;
 export const BASE = 0.88;
-/** 排布的间距与密度参数（现版错落与新版韵律共用同一套物理求解器，各自传参） */
-export interface PackOptions {
+
+/** 四阶中心倍率（与基准面积接近守恒，同一视角封面数量几乎不缩水） */
+export const TIERS = {
+  L3: 1.66,
+  L2: 1.24,
+  L1: 0.9,
+  L0: 0.72,
+} as const;
+
+const TIER_JITTER = {
+  L3: 0.04,
+  L2: 0.04,
+  L1: 0.03,
+  L0: 0.02,
+} as const;
+
+interface PackOptions {
   gapX: number;
   gapY: number;
   gapK: number;
@@ -31,30 +54,30 @@ export interface PackOptions {
   cloudMax: number;
   cloudFill: number;
   cloudWide: number;
-  /** 质量指数：free = 1 / mag^massPow，越大则大卡越稳、小卡越主动往空隙里嵌 */
-  massPow?: number;
-  /** 求解器随机种子 */
+  massPow: number;
   seed?: number;
 }
 
-/** 现版错落的默认参数 */
-const STAGGER_PACK: PackOptions = {
-  gapX: 12,
-  gapY: 14,
-  gapK: 0.06,
-  padGroup: 40,
-  padPatch: 36,
-  pull: 0.1,
-  fill: 0.74,
+const FIELD_PACK: PackOptions = {
+  gapX: 11,
+  gapY: 13,
+  gapK: 0.075,
+  padGroup: 34,
+  padPatch: 12,
+  pull: 0.08,
+  fill: 0.73,
   cloudMax: 64,
-  cloudFill: 0.62,
-  cloudWide: 1.72,
-  massPow: 2,
+  cloudFill: 0.6,
+  cloudWide: 1.74,
+  massPow: 2.4,
 };
-/** 平均几首歌一张门面（按颜色 / 随机） */
-const PER_FRONT = 8;
-/** 一位歌手收了几首才给门面（按歌手） */
-const MIN_GROUP = 3;
+
+const CLUSTER_PACK: PackOptions = {
+  ...FIELD_PACK,
+  gapK: 0.068,
+  padGroup: 34,
+  fill: 0.76,
+};
 
 /** 卡片盒的半宽、半高（封面 172 + 标题区 46） */
 const HW = CARD_WIDTH / 2;
@@ -70,10 +93,19 @@ function mod(v: number, T: number): number {
   return ((v % T) + T) % T;
 }
 
+function hashStr(s: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
 /** 倍率 m 的卡片占的半宽、半高，已含一半留的空；air = 空留几成。 */
-const halfW = (m: number, air = 1, gapX = STAGGER_PACK.gapX, gapK = STAGGER_PACK.gapK): number =>
+const halfW = (m: number, air = 1, gapX = FIELD_PACK.gapX, gapK = FIELD_PACK.gapK): number =>
   HW * m + (HW * m * gapK + gapX / 2) * air;
-const halfH = (m: number, air = 1, gapY = STAGGER_PACK.gapY, gapK = STAGGER_PACK.gapK): number =>
+const halfH = (m: number, air = 1, gapY = FIELD_PACK.gapY, gapK = FIELD_PACK.gapK): number =>
   HH * m + (HW * m * gapK + gapY / 2) * air;
 
 /** 排布里的一块地：一张卡片，或一个歌手名。 */
@@ -83,14 +115,22 @@ interface Bodies {
   y: Float64Array;
   hw: Float64Array;
   hh: Float64Array;
-  /** 属于哪一片（歌手 / 门面），不同片之间多留 pad；-1 = 不属于任何一片 */
+  /** 属于哪一片（歌手 / 主峰），不同片之间多留 pad；-1 = 不属于任何一片 */
   g: Int32Array;
-  /** 被推时让多少：1 = 正常，0 = 不动 */
+  /** 被推时让多少：越大越灵活，0 = 不动 */
   free: Float64Array;
 }
 
 function bodies(n: number): Bodies {
-  return { n, x: new Float64Array(n), y: new Float64Array(n), hw: new Float64Array(n), hh: new Float64Array(n), g: new Int32Array(n).fill(-1), free: new Float64Array(n).fill(1) };
+  return {
+    n,
+    x: new Float64Array(n),
+    y: new Float64Array(n),
+    hw: new Float64Array(n),
+    hh: new Float64Array(n),
+    g: new Int32Array(n).fill(-1),
+    free: new Float64Array(n).fill(1),
+  };
 }
 
 /**
@@ -102,7 +142,6 @@ class Solver {
   private pa = new Int32Array(0);
   private pb = new Int32Array(0);
   private pairs = 0;
-  /** 上次建邻居表时的位置 */
   private readonly ox: Float64Array;
   private readonly oy: Float64Array;
   private readonly next: Int32Array;
@@ -159,7 +198,6 @@ class Solver {
     }
     this.pairs = 0;
     for (let i = 0; i < n; i++) {
-      // 只有 j 比 i 大的一对才收，所以两边都按最大的那块找
       const rx = Math.min(Math.ceil((hw[i]! + ex + this.pad + SKIN) / cw), T ? Math.floor((cols - 1) / 2) : cols);
       const ry = Math.min(Math.ceil((hh[i]! + ey + this.pad + SKIN) / ch), T ? Math.floor((rows - 1) / 2) : rows);
       const cx = gx(i);
@@ -239,67 +277,309 @@ class Solver {
   }
 }
 
-/** 一张封面撑不撑得住大尺寸：颜色鲜、明暗适中的高；大片纯白、纯黑、灰蒙蒙的低。 */
-function photogenic(track: Track): number {
+/** 封面策展评分：高饱和耐看封面得分高，同时尊重黑白 / 深沉电影感 / 极简亮调封面；无封面恒为 -1。 */
+function curateScore(track: Track, idx: number, seed: number): number {
+  if (!track.cover) return -1;
   const t = toneOf(track.cover);
-  if (!t) return track.cover ? 0.2 : -1;
-  const vivid = Math.min(1, chromaOf(t) / 0.12);
-  const mid = 1 - Math.min(1, Math.abs(t[0] - 0.52) / 0.42);
-  return 0.62 * vivid + 0.38 * mid;
+  const jitter = (hashStr(`${track.cover}#${idx}#${seed}`) % 10000) / 10000;
+  if (!t) return seed === 0 ? 0.34 + jitter * 0.18 : 0.24 + jitter * 0.66;
+  const L = t[0];
+  const C = chromaOf(t);
+  const vivid = Math.min(1, C / 0.11) * (1 - Math.min(1, Math.abs(L - 0.52) / 0.46) * 0.42);
+  const mono = C < 0.035 ? (L < 0.30 || L > 0.68 ? 0.76 : 0.52) : 0;
+  const aesthetic = Math.max(0.28 + 0.64 * vivid, mono);
+  return seed === 0 ? aesthetic * 0.82 + jitter * 0.18 : aesthetic * 0.34 + jitter * 0.66;
 }
 
-/** 谁当门面。返回每首歌属于哪张门面（g）和门面本身。seed > 0 时重骰大小，但仍守住无封面不当门面与间距约束。 */
-function pickFronts(w: SpaceWorld, songs: Track[], seed = 0): { fronts: number[]; g: Int32Array } {
+/** 同一档位内叠加 ±2%–3% 的有机微差，避免“死板套 4 个固定号”的机械感。 */
+function tierMag(tier: 0 | 1 | 2 | 3, idx: number, seed: number): number {
+  const u = ((hashStr(`mag:${idx}:${seed}`) % 10000) / 10000) * 2 - 1;
+  if (tier === 3) return TIERS.L3 + u * TIER_JITTER.L3;
+  if (tier === 2) return TIERS.L2 + u * TIER_JITTER.L2;
+  if (tier === 1) return TIERS.L1 + u * TIER_JITTER.L1;
+  return TIERS.L0 + u * TIER_JITTER.L0;
+}
+
+function distTorus(w: SpaceWorld, a: number, b: number): number {
+  return Math.hypot(wrapDelta(w.px[a]! - w.px[b]!, w.period), wrapDelta(w.py[a]! - w.py[b]!, w.period));
+}
+
+function albumKey(track: Track, idx: number): string {
+  return track.cover || track.album || `#${idx}`;
+}
+
+/** 按歌手星团分配四阶：大星团多主峰（上限 4），2 首小歌手一中一小，单曲点缀填隙。 */
+function assignClusterTiers(
+  w: SpaceWorld,
+  songs: Track[],
+  score: number[],
+  seed: number,
+): { tiers: Uint8Array; g: Int32Array; fronts: number[] } {
   const n = songs.length;
+  const tiers = new Uint8Array(n).fill(1);
   const g = new Int32Array(n).fill(-1);
-  const raw = songs.map(photogenic);
-  let score = raw;
-  if (seed > 0) {
-    const r = mulberry32(0x51a9e3 ^ Math.imul(seed, 2654435761));
-    score = raw.map((v) => (v < 0 ? -1 : v * 0.35 + r() * 0.65));
-  }
-  if (w.mode === 'cluster' && w.clusters.length) {
-    // 按歌手：每位歌手一张；只收了一两首的歌手不挑
-    const fronts: number[] = [];
-    const used = new Set<string>();
-    w.clusters.forEach((c, k) => {
-      if (c.ids.length < 2) return;
-      for (const id of c.ids) g[id] = k;
-      if (c.ids.length < MIN_GROUP) return;
-      const order = [...c.ids].sort((a, b) => score[b]! - score[a]! || a - b);
-      const best = order.find((id) => !used.has(songs[id]!.cover ?? '')) ?? order[0]!;
-      used.add(songs[best]!.cover ?? '');
-      fronts.push(best);
-    });
-    return { fronts, g };
-  }
-  // 按颜色 / 随机：分数高的先挑，挑中的周围一片都归它，直到每首歌都有归属
-  const D = 0.835 * Math.sqrt(((w.period * w.period) / Math.max(1, n)) * PER_FRONT);
   const fronts: number[] = [];
-  const order = Array.from({ length: n }, (_, i) => i).sort((a, b) => score[b]! - score[a]! || a - b);
-  for (const id of order) {
-    if (score[id]! < 0) break;
-    const ok = fronts.every((f) => {
-      const d = Math.hypot(wrapDelta(w.px[f]! - w.px[id]!, w.period), wrapDelta(w.py[f]! - w.py[id]!, w.period));
-      return d >= (songs[f]!.cover === songs[id]!.cover ? D * 2.4 : D);
-    });
-    if (ok) fronts.push(id);
+  const usedL3Cover = new Set<string>();
+  const usedL2Cover = new Set<string>();
+  const singleIds: number[] = [];
+
+  w.clusters.forEach((c, k) => {
+    const m = c.ids.length;
+    if (m === 1) {
+      singleIds.push(c.ids[0]!);
+      return;
+    }
+    for (const id of c.ids) g[id] = k;
+    const order = [...c.ids].sort((a, b) => score[b]! - score[a]! || a - b);
+    const valid = order.filter((id) => score[id]! >= 0);
+
+    if (m === 2) {
+      if (valid.length >= 1) {
+        tiers[valid[0]!] = 2;
+        usedL2Cover.add(albumKey(songs[valid[0]!]!, valid[0]!));
+      }
+      return;
+    }
+
+    // 主峰数量：3–19 首 1 张，20 首起按规模递增（20→2、32→3、44→4），上限 4 张
+    const heroGoal = m < 20 ? 1 : Math.min(4, 1 + Math.floor((m - 8) / 12));
+    const minHeroDist = heroGoal > 1 ? Math.max(260, (c.r * 0.72) / Math.sqrt(heroGoal)) : 0;
+    const pickedL3: number[] = [];
+    for (const id of valid) {
+      if (pickedL3.length >= heroGoal) break;
+      const ck = albumKey(songs[id]!, id);
+      if (usedL3Cover.has(ck) && pickedL3.length > 0) continue;
+      if (pickedL3.some((f) => distTorus(w, f, id) < minHeroDist)) continue;
+      pickedL3.push(id);
+      usedL3Cover.add(ck);
+    }
+    if (!pickedL3.length && valid.length) {
+      const best = valid.find((id) => !usedL3Cover.has(albumKey(songs[id]!, id))) ?? valid[0]!;
+      pickedL3.push(best);
+      usedL3Cover.add(albumKey(songs[best]!, best));
+    }
+    for (const id of pickedL3) {
+      tiers[id] = 3;
+      fronts.push(id);
+    }
+
+    // 肩峰中卡：约 19%，5 首以上至少 1 张，优先不同封面且远离主峰
+    const medGoal = m >= 5 ? Math.max(1, Math.round(m * 0.19)) : 0;
+    const pickedL2: number[] = [];
+    const medDist = Math.max(180, c.r * 0.36);
+    for (const id of valid) {
+      if (pickedL2.length >= medGoal) break;
+      if (tiers[id] === 3) continue;
+      const ck = albumKey(songs[id]!, id);
+      if (usedL3Cover.has(ck) || usedL2Cover.has(ck)) continue;
+      if (pickedL2.some((f) => distTorus(w, f, id) < medDist * 0.75)) continue;
+      tiers[id] = 2;
+      pickedL2.push(id);
+      usedL2Cover.add(ck);
+    }
+    if (pickedL2.length < medGoal) {
+      for (const id of valid) {
+        if (pickedL2.length >= medGoal) break;
+        if (tiers[id]! >= 2) continue;
+        if (pickedL2.some((f) => distTorus(w, f, id) < medDist * 0.6)) continue;
+        tiers[id] = 2;
+        pickedL2.push(id);
+      }
+    }
+
+    // 伴星小卡：约 20%，优先同专辑重复封面的陪衬曲
+    const smallGoal = m >= 4 ? Math.max(1, Math.round(m * 0.2)) : 0;
+    const l32Covers = new Set([...pickedL3, ...pickedL2].map((id) => albumKey(songs[id]!, id)));
+    const rest = order.filter((id) => tiers[id] === 1);
+    const smallCand = [
+      ...rest.filter((id) => score[id]! < 0 || l32Covers.has(albumKey(songs[id]!, id))),
+      ...rest.filter((id) => score[id]! >= 0 && !l32Covers.has(albumKey(songs[id]!, id))).reverse(),
+    ];
+    for (let i = 0; i < Math.min(smallGoal, smallCand.length); i++) tiers[smallCand[i]!] = 0;
+  });
+
+  // 单曲歌手：若整份歌单没有多曲星团产出主峰，按蓝噪声提拔约 8% 主峰避免合辑画面发平；其余约 18% 中卡、20% 伴星
+  if (singleIds.length) {
+    const unit = Math.sqrt((w.period * w.period) / Math.max(1, n));
+    const sOrder = [...singleIds].sort((a, b) => score[b]! - score[a]! || a - b);
+    if (!fronts.length && singleIds.length >= 4) {
+      const d3 = 0.84 * unit * Math.sqrt(12);
+      const heroGoal = Math.max(1, Math.round(singleIds.length * 0.08));
+      for (const id of sOrder) {
+        if (fronts.length >= heroGoal || score[id]! < 0) break;
+        if (fronts.some((f) => distTorus(w, f, id) < d3)) continue;
+        tiers[id] = 3;
+        fronts.push(id);
+      }
+    }
+    const d2 = 0.85 * unit * Math.sqrt(4.5);
+    const medGoal = Math.round(singleIds.length * 0.18);
+    const picked: number[] = [];
+    for (const id of sOrder) {
+      if (picked.length >= medGoal || score[id]! < 0) break;
+      if (tiers[id]! >= 2) continue;
+      if (picked.some((f) => distTorus(w, f, id) < d2)) continue;
+      if (fronts.some((f) => distTorus(w, f, id) < d2 * 0.8)) continue;
+      tiers[id] = 2;
+      picked.push(id);
+    }
+    const smallGoal = Math.round(singleIds.length * 0.2);
+    const rng = mulberry32(0x7c31 ^ seed * 131);
+    const sRest = sOrder.filter((id) => tiers[id] === 1).reverse();
+    let sc = 0;
+    for (const id of sRest) {
+      if (sc >= smallGoal) break;
+      if (score[id]! < 0 || rng() < 0.45) {
+        tiers[id] = 0;
+        sc++;
+      }
+    }
+    for (const id of sRest) {
+      if (sc >= smallGoal) break;
+      if (tiers[id] === 1) {
+        tiers[id] = 0;
+        sc++;
+      }
+    }
   }
+
+  return { tiers, g, fronts };
+}
+
+/** 按颜色 / 随机分配四阶：粗色区均衡挑主峰 → 肩峰中卡承接 → 同专与近邻伴星造呼吸 → 其余基准。 */
+function assignFieldTiers(
+  w: SpaceWorld,
+  songs: Track[],
+  score: number[],
+  seed: number,
+): { tiers: Uint8Array; g: Int32Array; fronts: number[] } {
+  const n = songs.length;
+  const tiers = new Uint8Array(n).fill(1);
+  const g = new Int32Array(n).fill(-1);
+  const unit = Math.sqrt((w.period * w.period) / Math.max(1, n));
+  const globalOrder = Array.from({ length: n }, (_, i) => i).sort((a, b) => score[b]! - score[a]! || a - b);
+
+  // 1) L3 主峰（约 8%）
+  const perHero = n < 16 ? Math.max(4, Math.ceil(n / 2)) : 12;
+  const D3 = 0.84 * unit * Math.sqrt(perHero);
+  const heroCap = n <= 3 ? 1 : Math.max(1, Math.round(n * 0.1));
+  const fronts: number[] = [];
+  const usedL3Cover = new Set<string>();
+
+  const candidateOrder: number[] = [];
+  if (w.mode === 'chroma' && n >= 24) {
+    const cells = Math.max(2, Math.min(8, Math.round(w.period / Math.max(1, D3 * 1.15))));
+    const buckets = new Map<number, number[]>();
+    for (const id of globalOrder) {
+      if (score[id]! < 0) break;
+      const cx = Math.min(cells - 1, Math.floor((w.px[id]! / w.period) * cells));
+      const cy = Math.min(cells - 1, Math.floor((w.py[id]! / w.period) * cells));
+      const key = cy * cells + cx;
+      const arr = buckets.get(key);
+      if (arr) arr.push(id);
+      else buckets.set(key, [id]);
+    }
+    const regionalTop = [...buckets.values()].map((arr) => arr[0]!).sort((a, b) => score[b]! - score[a]! || a - b);
+    const seen = new Set(regionalTop);
+    candidateOrder.push(...regionalTop);
+    for (const id of globalOrder) {
+      if (score[id]! < 0) break;
+      if (!seen.has(id)) candidateOrder.push(id);
+    }
+  } else {
+    for (const id of globalOrder) {
+      if (score[id]! < 0) break;
+      candidateOrder.push(id);
+    }
+  }
+
+  for (const id of candidateOrder) {
+    if (fronts.length >= heroCap) break;
+    const ck = albumKey(songs[id]!, id);
+    const sameCoverPenalty = usedL3Cover.has(ck) ? 2.6 : 1;
+    const ok = fronts.every((f) => {
+      const same = songs[f]!.cover && songs[f]!.cover === songs[id]!.cover;
+      return distTorus(w, f, id) >= D3 * (same ? 2.6 : sameCoverPenalty > 1 ? 1.5 : 1);
+    });
+    if (!ok) continue;
+    fronts.push(id);
+    tiers[id] = 3;
+    usedL3Cover.add(ck);
+  }
+  if (!fronts.length && candidateOrder.length) {
+    const id = candidateOrder[0]!;
+    fronts.push(id);
+    tiers[id] = 3;
+    usedL3Cover.add(albumKey(songs[id]!, id));
+  }
+
   for (let i = 0; i < n; i++) {
     let bd = Infinity;
     fronts.forEach((f, k) => {
-      const d = Math.hypot(wrapDelta(w.px[f]! - w.px[i]!, w.period), wrapDelta(w.py[f]! - w.py[i]!, w.period));
+      const d = distTorus(w, f, i);
       if (d < bd) {
         bd = d;
         g[i] = k;
       }
     });
   }
-  return { fronts, g };
+
+  // 2) L2 肩峰中卡（约 22%）
+  const medGoal = n <= 2 ? 0 : Math.max(n >= 4 ? 1 : 0, Math.round(n * 0.22));
+  const D2 = 0.74 * unit * Math.sqrt(3.6);
+  const meds: number[] = [];
+  const usedL2Cover = new Set<string>();
+  for (const pass of [0, 1]) {
+    for (const id of globalOrder) {
+      if (meds.length >= medGoal || score[id]! < 0) break;
+      if (tiers[id]! >= 2) continue;
+      const ck = albumKey(songs[id]!, id);
+      if (pass === 0 && (usedL3Cover.has(ck) || usedL2Cover.has(ck))) continue;
+      const minF = pass === 0 ? D2 * 0.58 : D2 * 0.48;
+      const minM = pass === 0 ? D2 * 0.94 : D2 * 0.72;
+      if (fronts.some((f) => distTorus(w, f, id) < minF)) continue;
+      if (meds.some((m) => distTorus(w, m, id) < minM)) continue;
+      tiers[id] = 2;
+      meds.push(id);
+      usedL2Cover.add(ck);
+    }
+  }
+
+  // 3) L0 伴星小卡（约 22%）
+  const smallGoal = n < 5 ? 0 : Math.round(n * 0.22);
+  if (smallGoal > 0) {
+    const D0 = 0.76 * unit * Math.sqrt(3.2);
+    const bigCovers = new Set([...fronts, ...meds].map((id) => albumKey(songs[id]!, id)));
+    const smalls: number[] = [];
+    const rest = globalOrder.filter((id) => tiers[id] === 1);
+    const rng = mulberry32(0x3b71 ^ Math.imul(seed + 1, 2246822519));
+    const nearBig = (id: number) => {
+      const f = fronts[g[id]!];
+      return f !== undefined ? distTorus(w, f, id) : Infinity;
+    };
+    const smallRank = rest.map((id) => {
+      const noCov = score[id]! < 0 ? 3 : 0;
+      const sameAlb = bigCovers.has(albumKey(songs[id]!, id)) ? 1.5 : 0;
+      const prox = Math.max(0, 1 - nearBig(id) / (D3 * 0.9)) * 0.8;
+      return { id, p: noCov + sameAlb + prox + rng() * 0.65 };
+    });
+    smallRank.sort((a, b) => b.p - a.p || a.id - b.id);
+    for (const pass of [0, 1]) {
+      for (const { id } of smallRank) {
+        if (smalls.length >= smallGoal) break;
+        if (tiers[id] === 0) continue;
+        if (pass === 0 && smalls.some((s) => distTorus(w, s, id) < D0 * 0.78)) continue;
+        tiers[id] = 0;
+        smalls.push(id);
+      }
+    }
+  }
+
+  return { tiers, g, fronts };
 }
 
-/** 共享物理排布：拿到每张卡的倍率 mag、归属组 g 与锚点 fronts，推开并收紧至零重叠。 */
-export function packSpace(
+/** 物理排布：推开重叠并收紧画布（小歌单聚拢为居中云团，大歌单收紧首尾相接画布）。 */
+function packSpace(
   w: SpaceWorld,
   mag: Float32Array,
   g: Int32Array,
@@ -313,14 +593,13 @@ export function packSpace(
   const labels = w.clusters.map((c, k) => ({ c, k })).filter((e) => e.c.label);
   const m = n + labels.length;
   const b = bodies(m);
-  const massPow = opt.massPow ?? 2;
   for (let i = 0; i < n; i++) {
     b.x[i] = w.px[i]!;
     b.y[i] = w.py[i]!;
     b.hw[i] = halfW(mag[i]!, 1, opt.gapX, opt.gapK);
     b.hh[i] = halfH(mag[i]!, 1, opt.gapY, opt.gapK);
     b.g[i] = g[i]!;
-    b.free[i] = 1 / Math.pow(mag[i]!, massPow);
+    b.free[i] = 1 / Math.pow(mag[i]!, opt.massPow);
   }
   labels.forEach(({ c, k }, i) => {
     const L = c.label!;
@@ -352,17 +631,13 @@ export function packSpace(
   const goal = Math.sqrt(need / opt.fill);
   let home: SpaceWorld['home'];
   if (cloud) {
-    // 歌少：以画布正中为心收成一小片，四周是空的
     const c = T / 2;
-    // 方 → 圆，再压成横的
     for (let i = 0; i < m; i++) {
       const u = (b.x[i]! - c) / c;
       const v = (b.y[i]! - c) / c;
       b.x[i] = u * Math.sqrt(Math.max(0, 1 - (v * v) / 2)) * c * 1.24;
       b.y[i] = (v * Math.sqrt(Math.max(0, 1 - (u * u) / 2)) * c) / 1.24;
     }
-    // 一次次往中间收，挤开，再收。目标是和屏幕差不多的横条：太高就压高、往两边让，太宽反过来。
-    // 看的是装进一屏要多大（fit），记下最好的一次，连着几次没有更好就停
     let fit = Infinity;
     let wide = opt.cloudWide;
     let best = { x: b.x.slice(), y: b.y.slice() };
@@ -390,7 +665,6 @@ export function packSpace(
     const box = bounds(b, n);
     const W = box.x1 - box.x0;
     const H = box.y1 - box.y0;
-    // 画布要大到整片收进一屏时还看不见接回来的另一份（见 world.zoomFloor）
     T = Math.max(2200, 1.65 * W, 3.2 * H);
     const ox = T / 2 - (box.x0 + box.x1) / 2;
     const oy = T / 2 - (box.y0 + box.y1) / 2;
@@ -431,7 +705,6 @@ export function packSpace(
       }
       if (q > 0.97) break;
     }
-    // 最后收干净；还有碰着的就把画布放大一点点
     for (let k = 0; k < 12 && solver.run(T, 200) > DONE && solver.run(T, 120, SLIP) > DONE && solver.run(T, 200) > DONE; k++) {
       T *= 1.012;
       for (let i = 0; i < m; i++) {
@@ -466,14 +739,20 @@ export function packSpace(
   return { ...w, cards, px, py, period: T, clusters, grid: buildGrid(px, py, T), mag, home, group: g };
 }
 
-/** 把第一层排好的星云改成错落的（现版二阶：门面 FRONT / 其余 BASE）。 */
+/** 把第一层排好的星云改成四阶黄金韵律的错落星云。seed = 0 为默认最优策展，seed > 0 为一键重骰。 */
 export function stagger(w: SpaceWorld, songs: Track[], seed = 0): SpaceWorld {
   const n = songs.length;
-  const mag = new Float32Array(n).fill(BASE);
+  const mag = new Float32Array(n).fill(TIERS.L1);
   if (!n) return { ...w, mag };
-  const { fronts, g } = pickFronts(w, songs, seed);
-  for (const f of fronts) mag[f] = FRONT;
-  return packSpace(w, mag, g, fronts, seed ? { ...STAGGER_PACK, seed } : STAGGER_PACK);
+  const score = songs.map((t, i) => curateScore(t, i, seed));
+  const grouped = w.mode === 'cluster' && w.clusters.length > 0;
+  const { tiers, g, fronts } = grouped
+    ? assignClusterTiers(w, songs, score, seed)
+    : assignFieldTiers(w, songs, score, seed);
+
+  for (let i = 0; i < n; i++) mag[i] = tierMag(tiers[i] as 0 | 1 | 2 | 3, i, seed);
+  const pack = grouped ? CLUSTER_PACK : FIELD_PACK;
+  return packSpace(w, mag, g, fronts, seed ? { ...pack, seed } : pack);
 }
 
 /** 以整片的中心为心收紧。成团的：团与团靠拢，团里也往团心收，收得慢一半，团的样子不散。 */
@@ -515,7 +794,6 @@ function shiftGroups(b: Bodies, G: number, q: number, t0: number): void {
     const k = b.g[i]!;
     if (k < 0) continue;
     if (first[k]! < 0) first[k] = i;
-    // 展开到第一张旁边，再求平均
     b.x[i] = b.x[first[k]!]! + wrapDelta(b.x[i]! - b.x[first[k]!]!, t0);
     b.y[i] = b.y[first[k]!]! + wrapDelta(b.y[i]! - b.y[first[k]!]!, t0);
     sx[k]! += b.x[i]!;
@@ -543,13 +821,12 @@ function bounds(b: Bodies, n: number): { x0: number; x1: number; y0: number; y1:
 
 /**
  * 镜头落在哪（打开、回到正在播放）。撒满整张画布时就对准那首歌；
- * 歌少、聚成一小片时，死盯着一首会让整片偏到一边、另一边空着，所以能整片放下就对准整片，放不下也不让镜头越过边。
+ * 歌少、聚成一小片时，能整片放下就对准整片，放不下也不让镜头越过边。
  */
 export function aim(w: SpaceWorld, id: number, zoom: number, vw: number, vh: number, lens: number): { x: number; y: number; zoom: number } {
   const on = id >= 0 && id < w.px.length;
   const at = on ? { x: w.px[id]!, y: w.py[id]! } : { x: w.home?.x ?? 0, y: w.home?.y ?? 0 };
   if (!w.home) return { ...at, zoom };
-  // 外框要把正在放的那张长大以后也算进去
   const c0 = w.home;
   const box = { x0: Infinity, x1: -Infinity, y0: Infinity, y1: -Infinity };
   for (let i = 0; i < w.px.length; i++) {
@@ -563,7 +840,6 @@ export function aim(w: SpaceWorld, id: number, zoom: number, vw: number, vh: num
   }
   const h = { x: c0.x + (box.x0 + box.x1) / 2, y: c0.y + (box.y0 + box.y1) / 2, hw: (box.x1 - box.x0) / 2, hh: (box.y1 - box.y0) / 2 };
   const rs = Math.hypot(vw, vh) / 2;
-  // 上下留出顶部按钮和播放条，左右留一点边
   const roomX = vw / 2 - 64;
   const roomY = vh / 2 - 92;
   const reach = (room: number, z: number) => {
@@ -578,19 +854,17 @@ export function aim(w: SpaceWorld, id: number, zoom: number, vw: number, vh: num
   const slackY = Math.max(0, h.hh - reach(roomY, z));
   return {
     x: h.x + Math.min(slackX, Math.max(-slackX, wrapDelta(at.x - h.x, w.period))),
-    // 播放条在下面，整片往上抬一点才是看着居中
     y: h.y + 34 / z + Math.min(slackY, Math.max(-slackY, wrapDelta(at.y - h.y, w.period))),
     zoom: z,
   };
 }
 
-/** 这张有多像门面：0 = 普通大小，1 = 门面（正在放的那张长大途中在两者之间）；均匀时没有门面，-1。 */
+/** 这张有多像主峰：0 = 基准及以下，~0.44 = 肩峰中卡，1 = 主峰；均匀时返回 -1。 */
 export function frontness(w: SpaceWorld, id: number): number {
   return w.mag ? Math.min(1, Math.max(0, (w.mag[id]! - BASE) / (FRONT - BASE))) : -1;
 }
 
 const GROW_MS = 900;
-/** 主角四周比别人多留的空、大家之间的空留几成；周围实在挤不开就退到下一档 */
 const STAR_ROOM = [
   [24, 1],
   [14, 1],
@@ -599,11 +873,8 @@ const STAR_ROOM = [
   [0, 0.35],
   [0, 0.1],
 ] as const;
-/** 推不开时换一种往侧面滑的幅度接着推（同一档里接着上次的位置） */
 const STAR_SLIPS = [0, 0.5, 1.5, 4, 0] as const;
-/** 腾位置每帧最多算多久（毫秒）：歌多、按颜色排时常要试七八种摆法，一口气算完会在换歌那一刻卡一下 */
 const PLAN_MS = 2;
-/** 主角长大时，多远以内的让位；再往外 WALL 这么宽的一圈不动 */
 const REACH = 1200;
 const WALL = 750;
 const ease = (t: number): number => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
@@ -612,11 +883,8 @@ type Room = { i: number; dx: number; dy: number }[];
 
 interface Spot {
   id: number;
-  /** 长到最大时谁挪多少：i < 歌数是歌，再往后是第几个歌手名 */
   room: Room;
-  /** 还没算完谁挪多少（分几帧算）；算完之前先不长大 */
   plan: Generator<void, Room> | null;
-  /** 0 = 原来大小，1 = 主角大小 */
   k: number;
   from: number;
   to: number;
@@ -624,8 +892,8 @@ interface Spot {
 }
 
 /**
- * 正在放的那张长到门面那么大，周围的让开；换歌时旧的缩回去、新的长出来，约一秒。
- * 它要是本来就是门面，谁也不用动。直接改 world 的 px / py / mag，读它们的地方（投影、画布、点击、搜索）不用知道这回事。
+ * 正在放的那张长到主峰大小，周围的让开；换歌时旧的缩回去、新的长出来，约一秒。
+ * 它要是本来就是主峰，谁也不用动。直接改 world 的 px / py / mag，读它们的地方不用知道这回事。
  */
 export class Spotlight {
   private readonly bx: Float64Array;
@@ -649,10 +917,6 @@ export class Spotlight {
     return this.spots.some((s) => s.id === id && s.k !== s.to);
   }
 
-  /**
-   * 每帧调用。返回 true = 还在变，请再来一帧。
-   * instant = 不要动画、当帧到位（减少动态效果）；unseen = 舞台正被穿行整个盖着：位置照样分帧算，算完直接到位，不为没人看的动画每帧重画。
-   */
   step(focus: number, now: number, instant: boolean, unseen = false): boolean {
     const cur = this.spots.find((s) => s.to === 1);
     let dirty = false;
@@ -671,7 +935,6 @@ export class Spotlight {
     let moving = false;
     for (const s of this.spots) {
       if (s.plan && s.to === 1) {
-        // 直接到位的（刚打开、减少动态效果）没有「慢慢长大」可等，一次算完
         const until = performance.now() + PLAN_MS;
         let r = s.plan.next();
         while (!r.done && (s.k === 1 || performance.now() < until)) r = s.plan.next();
@@ -693,13 +956,11 @@ export class Spotlight {
     return moving;
   }
 
-  /** 算出它长到最大时谁挪多少。每试一种摆法停一下，由 step 决定这一帧还接不接着算。 */
   private *roomFor(id: number): Generator<void, Room> {
     const { bx, by, bm, w } = this;
     if (bm[id]! >= FRONT - 0.01) return [];
     const T = w.period;
     const n = bx.length;
-    // 大画布：REACH 以内的能挪，再往外一圈只当墙。小画布放不下这堵墙，整张一起让（首尾相接，没有边）
     const whole = T / 2 < REACH + WALL;
     const R = whole ? T / 2 : REACH;
     const still = (d: number): boolean => !whole && d >= REACH;
@@ -718,7 +979,6 @@ export class Spotlight {
       const L = o.i >= n ? w.clusters[this.labels[o.i - n]!.k]!.label! : null;
       const m = L ? 0 : o.i === id ? FRONT : bm[o.i]!;
       const star = o.i === id;
-      // 先沿径向让出一截，越近让得越多；再一起推开
       const push = star || o.d >= R ? 1 : 1 + (grow / Math.max(1, Math.abs(o.x), Math.abs(o.y))) * (1 - o.d / R) ** 2;
       b.x[j] = o.x * push;
       b.y[j] = o.y * push;
@@ -729,7 +989,6 @@ export class Spotlight {
       b.g[j] = L ? this.labels[o.i - n]!.k : w.group![o.i]!;
       b.free[j] = star || still(o.d) ? 0 : 1 / (L ? 3 : m * m);
     });
-    // 只求不碰着，不再管片与片之间多留的缝，这样大家挪得最少；挤不开才往侧面滑
     const me = near.findIndex((o) => o.i === id);
     const x0 = b.x.slice();
     const y0 = b.y.slice();

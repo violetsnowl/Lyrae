@@ -1041,18 +1041,18 @@ html[data-tray-menu] #root {
   opacity: 1;
 }
 
-/* 错落（现版 stagger / 新版 rhythm 共用）：
+/* 错落（lib/space/stagger.ts，NEBULA_UI_SYSTEM §8.0）：
    卡片视觉缩放 --eff-s 由基础缩放（--card-scale × --near-s）与悬停目标（--hover-s）按 --hv（0↔1）实时混合；
    仅对 --hv 与 --near-s 做 0.45s 过渡，位移与 Spotlight 长大由帧循环直推，不与 CSS 过渡打架。
    凡显示歌名、悬停（含退场）、正在播放或动画中的卡片，.meta 由同一个 --eff-s 实时反算 --cap-k，
    使屏幕字号恒等于舞台 --cap-px、文字宽度恒等于封面实时宽度，悬停放大与切歌长大全程字号锁死零抖动。 */
-.stage-3d.is-bounded[data-spread-on] {
+.stage-3d.is-bounded[data-spread='stagger'] {
   perspective: none;
 }
-.stage-3d[data-spread-on] .space-plane {
+.stage-3d[data-spread='stagger'] .space-plane {
   transform-style: flat;
 }
-.stage-3d[data-spread-on] .music-card {
+.stage-3d[data-spread='stagger'] .music-card {
   --hv: 0;
   --base-s: calc(var(--card-scale, 1) * var(--near-s, 1));
   --eff-s: calc(var(--base-s) + (var(--hover-s, var(--base-s)) - var(--base-s)) * var(--hv));
@@ -1062,30 +1062,30 @@ html[data-tray-menu] #root {
     --near-s 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
     opacity 0.35s ease;
 }
-.stage-3d[data-spread-on] .music-card.is-hovered {
+.stage-3d[data-spread='stagger'] .music-card.is-hovered {
   --hv: 1;
   transform: translate3d(var(--card-x, 0px), var(--card-y, 0px), 0px) scale(var(--eff-s));
 }
-.app[data-lk] .stage-3d[data-spread-on] .music-card.is-hovered {
+.app[data-lk] .stage-3d[data-spread='stagger'] .music-card.is-hovered {
   --hv: 0;
   transform: translate3d(var(--card-x, 0px), var(--card-y, 0px), 0px) scale(var(--eff-s));
 }
-.stage-3d[data-spread-on].is-importing .music-card {
+.stage-3d[data-spread='stagger'].is-importing .music-card {
   transition:
     transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1),
     opacity 0.35s ease;
 }
-.stage-3d[data-spread-on] .music-card .meta {
+.stage-3d[data-spread='stagger'] .music-card .meta {
   padding: 7px 2px 3px; /* 字贴近封面一点；盒子总高不能变，缩放和对齐都按它算 */
   transform-origin: 0 0;
 }
-.stage-3d[data-spread-on] .music-card:is(.is-hovered, .is-current, [data-cap]) .meta {
+.stage-3d[data-spread='stagger'] .music-card:is(.is-hovered, .is-current, [data-cap]) .meta {
   --cap-k: calc(var(--cap-px, 13) / (13 * max(0.05, var(--eff-s, 1))));
   width: calc(100% / var(--cap-k));
   transform: scale(var(--cap-k));
 }
 /* 镜头停稳后按实际大小重画（lib/space/crisp.ts），一动就回到小贴图 */
-.stage-3d[data-spread-on] .music-card[data-crisp] {
+.stage-3d[data-spread='stagger'] .music-card[data-crisp] {
   will-change: auto;
 }
 
@@ -3127,7 +3127,7 @@ html[data-tray-menu] #root {
 
 @media (prefers-reduced-motion: reduce) {
   .music-card,
-  .stage-3d[data-spread-on] .music-card {
+  .stage-3d[data-spread='stagger'] .music-card {
     transition-duration: 0.01s;
   }
   .music-card.is-current .vinyl,

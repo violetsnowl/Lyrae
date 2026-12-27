@@ -6,6 +6,27 @@
 
 ---
 
+## #485 — 2026-12-27 — 错落布局正式转正：收敛为四阶黄金韵律、搬出舞台实验室、落地「设置 › 外观 › 星云」与换一批大小
+
+- 目标：用户验收 #484 通过并拍板三项落地决策：① 正式「错落」采用新版四阶黄金韵律并删掉旧版二阶；② 默认保持「均匀」；③「换一批封面大小（带还原默认）」一并放进正式设置，整个功能搬出舞台实验室。
+- 改动点：
+  - **收敛引擎（`lib/space/stagger.ts`、`lib/space/lab.ts`、`hooks/stage/useStage.ts`、`styles.css`）**：
+    - 将四阶黄金韵律（`TIERS: 1.66 / 1.24 / 0.90 / 0.72`）合并进唯一的 `lib/space/stagger.ts`，删除旧版二阶逻辑和临时对照文件 `lib/space/rhythm.ts`。
+    - `StageSpread` 收敛为 `'even' | 'stagger'`（默认 `'even'`），读取本地存储时将试用期存过的 `'rhythm'` 自动平滑迁移为 `'stagger'`；错落透镜系数定稿为 `0.48`；CSS 选择器收回为 `[data-spread='stagger']`（移除临时属性 `data-spread-on`）。
+    - 顺手修补：切换排法 / 切换「均匀 ↔ 错落」/ 重骰大小重建星云时，在 `useStage.ts` 自动调用 `clearProximity()` 清理旧位置卡片残留的 `--near-s / --near-z` 邻近上浮。
+  - **正式落地设置 & 撤出实验室（`components/AccountDock.tsx`、`components/dock/panel-kit.css`、`components/SpaceLabPanel.tsx`、`components/space-lab.css`）**：
+    - 在「设置 › 外观 › 星云」分组（`星云怎么排` 下方）新增等宽分段控件 **`封面怎么摆`（均匀 / 错落）** 与随选项变化的说明；在 `panel-kit.css` 补 `.row-hint + .row::before` 细分隔线。
+    - 选中「错落」时分组底部出现原地动作行 **`换一批封面大小`**（行尾刷新图标，点完短暂换勾并报已重新排布）；重骰过（`spreadSeed > 0`）时在分组外下方显示 `.hint-inline` 弱提示与纯文字 **`还原默认`**。
+    - 从 `SpaceLabPanel.tsx` 与 `space-lab.css` 彻底移除「封面怎么摆」与「重骰大小」。
+  - **规范与测试（`docs/design/NEBULA_UI_SYSTEM.md`、`scripts/stagger-regression.mjs`、`scripts/ui-races-regression.cjs`）**：
+    - 冻结真源 `NEBULA_UI_SYSTEM.md` §8.0 补入「第二层：封面怎么摆（均匀 / 错落）」正式条文。
+    - `stagger-regression.mjs` 更新为检验正式四阶引擎、`rhythm → stagger` 旧存盘迁移与重骰；`ui-races-regression.cjs` 改为经「设置 › 外观」正式界面操作并断言舞台实验室已无该开关。
+- 验证：
+  - `stagger-regression.mjs`：15 种歌单大小 × 3 种排法全绿（换 183 次主角，排一次最慢 174ms）。
+  - `ui-races-regression.cjs`：18/18 全绿（含外观设置切换、舞台实验室无开关、缩远悬停字号对齐、点播长大 14 帧锁死字号、换一批与还原默认、切回均匀一张不差）。
+  - `pnpm build`、`pnpm qa`（全部 11 套检查，0 控制台错误）、`pnpm build:desktop` 全绿。
+- 遗留：无。
+
 ## #484 — 2026-12-26 — 错落布局：锁死悬停与切歌字号、新增新版「四阶黄金韵律」对照与一键重骰、入口迁入舞台实验室
 
 - 目标：用户验收 #473 错落试用版时指出两处字号问题，并要求评估现版二元大小的审美局限、制作一版全新的错落候选留在 `Ctrl+Shift+M` 舞台实验室与现版对照（移除 `Ctrl+Shift+D`），同时评估并接入一键重骰大小。

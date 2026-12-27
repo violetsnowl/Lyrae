@@ -88,7 +88,9 @@
 .sd-panel .group > .row + .row::before,
 .sd-panel .group > .row + .row-col::before,
 .sd-panel .group > .row-col + .row::before,
-.sd-panel .group > .row-col + .row-col::before {
+.sd-panel .group > .row-col + .row-col::before,
+.sd-panel .group > .row-hint + .row::before,
+.sd-panel .group > .row-hint + .row-col::before {
   content: '';
   position: absolute;
   left: 12px;

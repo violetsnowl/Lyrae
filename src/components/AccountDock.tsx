@@ -16,7 +16,7 @@ import { IconCheck, IconChevronLeft, IconChevronRight, IconExternal, IconImage, 
 import { checkForUpdate, installUpdate, openUpdateDownload, updateNote, useUpdateState } from '../lib/updater';
 import { setListenSettings as setListenSpaceSettings, useListenSettings as useListenSpaceSettings } from '../lib/listen/settings';
 import { ListenPreview } from './listen/ListenPreview';
-import { setSpaceLab, useSpaceLab, type StageLayout, type StageMode } from '../lib/space/lab';
+import { rerollSpread, setSpaceLab, useSpaceLab, type StageLayout, type StageMode, type StageSpread } from '../lib/space/lab';
 import {
   FEEDBACK_EMAIL,
   GITHUB_ISSUES_URL,
@@ -290,6 +290,32 @@ function RefreshRow({ loading, onRefresh }: { loading: boolean; onRefresh: () =>
 
 /** 勾停留多久后变回刷新图标。 */
 const UPDATE_TICK_HOLD = 1500;
+
+/** 「换一批封面大小」（NEBULA_UI_SYSTEM §6 / §8.0）：原地动作行，点完图标短转并换勾 1.5 秒。 */
+function RerollSpreadRow({ seed }: { seed: number }) {
+  const [done, setDone] = useState(false);
+  const timerRef = useRef(0);
+  useEffect(() => () => window.clearTimeout(timerRef.current), []);
+  const click = () => {
+    rerollSpread();
+    setDone(true);
+    window.clearTimeout(timerRef.current);
+    timerRef.current = window.setTimeout(() => setDone(false), UPDATE_TICK_HOLD);
+  };
+  return (
+    <RowButton onClick={click}>
+      <span className="lbl">
+        换一批封面大小
+        <small role="status">
+          {done ? '已重新排布大小' : seed > 0 ? `已换过大小（第 ${seed} 批），不打乱星云位置` : '重新分配大小格局，不打乱星云位置'}
+        </small>
+      </span>
+      <span className={`act${done ? ' is-done' : ''}`}>
+        {done ? <IconCheck size={15} /> : <IconRefresh size={15} />}
+      </span>
+    </RowButton>
+  );
+}
 
 /** 面板内推入动画状态（列表 ↔ 二级页共用 280ms 滑动与定时器清理）。 */
 function usePushNav<T>() {
@@ -1595,6 +1621,12 @@ const LAYOUT_HINT: Record<StageLayout, string> = {
   random: '不按歌手也不按颜色。每次打开都重新撒一遍，这次用完之前位置不变。',
 };
 
+/** 封面怎么摆（NEBULA_UI_SYSTEM §8.0，#485）：均匀 / 错落，与「星云怎么排」互不相干。默认均匀。 */
+const SPREAD_HINT: Record<StageSpread, string> = {
+  even: '每张封面一样大，越靠中心越大。',
+  stagger: '按四档大小错落铺开，兼顾各色区与专辑代表封面；正在播放的那张也会放大。',
+};
+
 const BG_DESC: Record<BgChoice, string> = {
   env: '颜色取自封面，换歌时整个空间一起换色',
   fog: '在封面色调里隐约浮着一层放大、模糊的封面',
@@ -2537,7 +2569,29 @@ export const AccountDock = memo(function AccountDock({
           />
         </div>
         <span className="row-hint">{LAYOUT_HINT[stageLab.layout]}</span>
+        <div className="row">
+          <span className="lbl">封面怎么摆</span>
+          <Seg
+            label="封面怎么摆"
+            value={stageLab.spread}
+            options={[
+              { value: 'even', label: '均匀' },
+              { value: 'stagger', label: '错落' },
+            ]}
+            onChange={(v) => setSpaceLab({ spread: v })}
+          />
+        </div>
+        <span className="row-hint">{SPREAD_HINT[stageLab.spread]}</span>
+        {stageLab.spread === 'stagger' && <RerollSpreadRow seed={stageLab.spreadSeed} />}
       </div>
+      {stageLab.spread === 'stagger' && stageLab.spreadSeed > 0 && (
+        <div className="hint-inline">
+          <span>当前为重新排布的封面大小</span>
+          <button type="button" className="btn text" onClick={() => setSpaceLab({ spreadSeed: 0 })}>
+            还原默认
+          </button>
+        </div>
+      )}
       <div className="g-title">画面</div>
       <div className="group">
         <div className="row">

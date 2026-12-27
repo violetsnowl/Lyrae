@@ -27,7 +27,6 @@ import { getSpaceLab, registerSpaceCommand, setSpaceLab, stageLens, useSpaceLab,
 import { buildChroma, buildCluster, buildRandom, queryRect, zoomFloor, type SpaceWorld } from '../../lib/space/world';
 import { Crisper } from '../../lib/space/crisp';
 import { aim, BASE, frontness, Spotlight, stagger } from '../../lib/space/stagger';
-import { rhythm } from '../../lib/space/rhythm';
 import { applyXf, camCenter, lensDelta, project, sized, worldPerPixel, type Proj, type ScreenXf } from '../../lib/space/lens';
 import { ensureTones, oklabToRgb, toneOf, useToneProgress } from '../../lib/space/tone';
 import { airAlpha, captionK, frameAlphaBuffer, MIN_CARD_PX, onCardCoverReady, setActiveWorld, stageCapPx } from '../../lib/space/active';
@@ -171,9 +170,7 @@ export function useStage({
   hazeVersionRef.current = toneProgress.version;
   const world = useMemo<SpaceWorld>(() => {
     const w = lab.mode === 'cluster' ? buildCluster(songs) : lab.mode === 'random' ? buildRandom(songs) : buildChroma(songs);
-    if (lab.spread === 'rhythm') return rhythm(w, songs, lab.spreadSeed);
-    if (lab.spread === 'stagger') return stagger(w, songs, lab.spreadSeed);
-    return w;
+    return lab.spread === 'stagger' ? stagger(w, songs, lab.spreadSeed) : w;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [lab.mode, lab.spread, lab.spreadSeed, songs, toneVersion]);
   worldRef.current = world;
@@ -630,10 +627,7 @@ export function useStage({
     const stage = stageRef.current;
     if (!stage) return;
     stage.dataset.spread = lab.spread;
-    if (lab.spread !== 'even') {
-      stage.dataset.spreadOn = '';
-    } else {
-      delete stage.dataset.spreadOn;
+    if (lab.spread === 'even') {
       stage.style.removeProperty('--cap-px');
       lastCapPxRef.current = 0;
       for (const el of cardEls.current.values()) delete el.dataset.cap;
@@ -641,9 +635,9 @@ export function useStage({
     }
   }, [lab.spread]);
 
-  // 打开 / 换排法时整片淡入（#137）：只在这之后约 0.9s 内新挂上的卡片淡入，拖动时进来的卡片不淡入。
-  // 用 data 属性而不是 class：className 归 React 管，重渲染会冲掉手动加的 class
+  // 打开 / 换排法 / 换摆法时整片淡入（#137），顺手清掉旧布局位置残留的邻近上浮
   useEffect(() => {
+    clearProximity();
     const stage = stageRef.current;
     if (!stage) return;
     stage.dataset.arriving = '';

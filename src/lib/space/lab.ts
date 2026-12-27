@@ -9,13 +9,11 @@ import { useSyncExternalStore } from 'react';
  */
 export type StageLayout = 'cluster' | 'chroma' | 'random';
 /**
- * 第二层：封面怎么摆（2026-12-23 起试用，入口在舞台实验室 Ctrl+Shift+M）。
+ * 第二层：封面怎么摆（NEBULA_UI_SYSTEM §8.0，#485 正式落地，入口在「设置 › 外观 › 星云」）。
  *   - even：均匀，每张一样大（默认）
- *   - stagger：错落 · 现版（stagger.ts），门面 / 其余二阶大小
- *   - rhythm：错落 · 新版（rhythm.ts），四阶黄金韵律（主峰 / 肩峰 / 基准 / 伴星）
+ *   - stagger：错落（四阶黄金韵律：主峰 / 肩峰 / 基准 / 伴星）
  */
-export type StageSpread = 'even' | 'stagger' | 'rhythm';
-const SPREADS: StageSpread[] = ['even', 'stagger', 'rhythm'];
+export type StageSpread = 'even' | 'stagger';
 export type StageMode = 'roam' | 'page' | 'travel';
 const STAGE_MODES: StageMode[] = ['roam', 'page', 'travel'];
 
@@ -24,9 +22,9 @@ export interface SpaceLab {
   layout: StageLayout;
   /** 实际生效的排法（始终等于 layout；setSpaceLab({ mode }) 就是改 layout） */
   mode: StageLayout;
-  /** 封面怎么摆：均匀 / 错落（现版）/ 错落（新版）。和排法互不相干 */
+  /** 封面怎么摆：均匀 / 错落。和排法互不相干 */
   spread: StageSpread;
-  /** 错落重骰种子：0 = 默认最优策展；> 0 = 重骰后的另一套大小格局 */
+  /** 错落重骰种子：0 = 默认最优策展；> 0 = 重骰后的另一批大小格局 */
   spreadSeed: number;
   /** 透镜强度：中心放大 1 + lens 倍（只在放大到一定程度后生效，缩小看全貌时是平面地图）。 */
   lens: number;
@@ -60,9 +58,12 @@ function load(): SpaceLab {
     if (!raw) return DEFAULTS;
     const v = JSON.parse(raw) as Partial<SpaceLab>;
     const seed = typeof v.spreadSeed === 'number' && Number.isFinite(v.spreadSeed) && v.spreadSeed >= 0 ? Math.floor(v.spreadSeed) : 0;
+    const rawSpread = v.spread as string | undefined;
+    // 试用期曾存过 'rhythm'，转正后统一收敛到 'stagger'
+    const spread: StageSpread = rawSpread === 'stagger' || rawSpread === 'rhythm' ? 'stagger' : 'even';
     return withMode({
       layout: LAYOUTS.includes(v.layout as StageLayout) ? (v.layout as StageLayout) : DEFAULTS.layout,
-      spread: SPREADS.includes(v.spread as StageSpread) ? (v.spread as StageSpread) : 'even',
+      spread,
       spreadSeed: seed,
       lens: typeof v.lens === 'number' ? Math.min(1.5, Math.max(0, v.lens)) : DEFAULTS.lens,
       tilt: typeof v.tilt === 'number' ? Math.min(20, Math.max(0, v.tilt)) : DEFAULTS.tilt,
@@ -84,13 +85,11 @@ export function getSpaceLab(): SpaceLab {
   return state;
 }
 
-/** 错落时透镜收到这么多：大小由策展尺度主导，不再主要由离中心多远决定（新版四阶自身层次更丰富，透镜更克制） */
-const STAGGER_LENS = 0.56;
-const RHYTHM_LENS = 0.48;
+/** 错落时透镜收到这么多：四阶尺度自身层次丰富，大小由策展主导，不再主要由离中心多远决定 */
+const STAGGER_LENS = 0.48;
 
 /** 实际生效的透镜强度。 */
 export function stageLens(): number {
-  if (state.spread === 'rhythm') return state.lens * RHYTHM_LENS;
   return state.spread === 'stagger' ? state.lens * STAGGER_LENS : state.lens;
 }
 

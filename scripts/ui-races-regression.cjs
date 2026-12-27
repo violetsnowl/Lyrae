@@ -430,7 +430,7 @@ const { openHarness } = require('./ui-harness.cjs');
     } }),
   ]);
   // 上面几条掐着时间，这条要反复重排整片星云，放在后面单独跑
-  await test('封面错落（舞台实验室）：默认均匀，现版与新版切换零重叠，小卡悬停与点播长大全程锁死字号，重骰有效，切回均匀一张不差', async (page) => {
+  await test('封面错落（外观正式设置）：默认均匀，搬出舞台实验室，切错落零重叠，小卡悬停与点播长大全程锁死字号，换一批大小与还原有效，切回均匀一张不差', async (page) => {
     const read = () => page.evaluate(() => {
       const id = window.__nebula.player.getState().song?.id;
       const all = [...document.querySelectorAll('.stage-3d .music-card')].map((n) => {
@@ -445,12 +445,23 @@ const { openHarness } = require('./ui-harness.cjs');
       const saved = JSON.parse(localStorage.getItem('music-nebula.stage-space.v3') || '{}');
       return { all, pressed, mid: widths[widths.length >> 1], now: all.find((c) => c.id === id)?.w, spread: document.querySelector('.stage-3d').dataset.spread, saved: saved.spread, seed: saved.spreadSeed ?? 0 };
     });
-    /** 经 Ctrl+Shift+M 舞台实验室切换「封面怎么摆」并关闭面板，确保 Ctrl+Shift+D 不再占用。 */
+    const openLookSettings = async () => {
+      await page.mouse.move(1597, 450);
+      await page.locator('.sd-orb[aria-label="设置"]').click();
+      await page.locator('.sd-panel.is-open .rp-tabs button', { hasText: '外观' }).click();
+      await page.waitForTimeout(200);
+    };
+    const closeSettings = async () => {
+      await page.keyboard.press('Escape');
+      // 关面板后指针停在播放条空白处，不悬停任何星云卡片，也不触发边缘面板
+      await page.mouse.move(500, 868);
+      await page.waitForTimeout(300);
+    };
     const pickSpread = async (label) => {
-      await page.keyboard.press('Control+Shift+M');
-      await page.locator('.space-lab [aria-label="封面怎么摆"] button', { hasText: label }).click();
-      await page.keyboard.press('Control+Shift+M');
-      await page.waitForTimeout(1300);
+      await openLookSettings();
+      await page.locator('.sd-panel.is-open [aria-label="封面怎么摆"] button', { hasText: label }).click();
+      await closeSettings();
+      await page.waitForTimeout(1100);
     };
     const readTitleVisual = (id) => page.evaluate((sid) => {
       const card = document.querySelector(`.stage-3d .music-card[data-song-id="${sid}"]`);
@@ -465,25 +476,29 @@ const { openHarness } = require('./ui-harness.cjs');
       const x = r.x + r.width / 2, y = r.y + r.height / 2;
       return { id: Number(n.getAttribute('data-song-id')), x, y, w: r.width, hit: n.contains(document.elementFromPoint(x, y)) };
     }).filter((c) => c.hit && c.x > 250 && c.x < 1350 && c.y > 130 && c.y < 700));
-    // 指针附近的封面会微微抬起，只在指针动的时候重算：每次量之前都把指针挪到同一处，等它停稳
-    const settle = async () => { await page.mouse.move(690, 14); await page.mouse.move(700, 12); await page.waitForTimeout(900); };
+    const settle = async () => { await page.mouse.move(495, 868); await page.mouse.move(500, 868); await page.waitForTimeout(900); };
     await settle();
     const before = await read();
     assert.equal(before.spread, 'even', '没动过开关就是均匀');
-    // 确认 Ctrl+Shift+D 已解绑
+
+    // 确认已搬出舞台实验室，且 Ctrl+Shift+D 不再占用
+    await page.keyboard.press('Control+Shift+M');
+    await page.waitForTimeout(150);
+    assert.equal(await page.locator('.space-lab [aria-label="封面怎么摆"]').count(), 0, '舞台实验室已移除封面怎么摆');
+    await page.keyboard.press('Control+Shift+M');
     await page.keyboard.press('Control+Shift+D');
     await page.waitForTimeout(200);
     assert.equal((await read()).spread, 'even', 'Ctrl+Shift+D 不再切错落');
 
-    // 1) 切到现版错落，验证零重叠、停稳高清、缩小后小卡 hover 与点击长大字号锁死
-    await pickSpread('错落 · 现版');
+    // 1) 经「设置 › 外观」切到错落，验证零重叠、停稳高清、缩小后小卡 hover 与点击长大字号锁死
+    await pickSpread('错落');
     const on = await read();
     assert.deepEqual([on.spread, on.saved], ['stagger', 'stagger']);
-    assert.equal(on.pressed, 0, '现版错落时谁也不压谁');
-    assert.ok(on.now > on.mid * 1.6, `正在放的那张是大的（${on.now} / ${on.mid}）`);
+    assert.equal(on.pressed, 0, '错落时谁也不压谁');
+    assert.ok(on.now > on.mid * 1.5, `正在放的那张是大的（${on.now} / ${on.mid}）`);
     assert.ok(on.all.some((c) => c.crisp), '停稳后重画清楚');
 
-    // 缩远镜头后悬停一张小卡与一张大卡：两者文字渲染高度应几乎一致（正常约 15–20px），绝不爆成 30px+ 巨字
+    // 缩远镜头后悬停一张小卡与一张大卡：两者文字渲染高度应几乎一致，绝不爆成 30px+ 巨字
     await page.evaluate(() => {
       const s = window.__nebula.space();
       window.__nebula.lookAt(s.center.x, s.center.y, 0.5);
@@ -516,32 +531,28 @@ const { openHarness } = require('./ui-harness.cjs');
     const minH = Math.min(...samples);
     const maxH = Math.max(...samples);
     assert.ok(maxH - minH < 1.8, `点击放大过程中标题字号应锁死（波动 ${(maxH - minH).toFixed(2)}px: ${samples.map((v) => v.toFixed(1)).join(',')}）`);
-    await page.mouse.move(700, 12, { steps: 4 });
+    await page.mouse.move(500, 868, { steps: 4 });
     await page.waitForTimeout(1000);
     const next = await read();
     const grown = next.all.find((c) => c.id === smallHit.id);
     assert.ok(grown.w > next.mid * 1.5, `点的那张长大（${grown.w} / ${next.mid}）`);
     assert.equal(next.pressed, 0, '周围让开了');
 
-    // 2) 切到新版错落（四阶黄金韵律）并测试重骰大小与还原默认
-    await pickSpread('错落 · 新版');
-    const rhy = await read();
-    assert.deepEqual([rhy.spread, rhy.saved], ['rhythm', 'rhythm']);
-    assert.equal(rhy.pressed, 0, '新版错落零重叠');
-    const widthsBeforeReroll = new Map(rhy.all.map((c) => [c.id, Math.round(c.w)]));
-    await page.keyboard.press('Control+Shift+M');
-    await page.locator('.space-lab .sl-reroll button', { hasText: '重骰大小' }).click();
-    await page.keyboard.press('Control+Shift+M');
-    await page.waitForTimeout(1300);
+    // 2) 在正式设置里点「换一批封面大小」与「还原默认」
+    const widthsBeforeReroll = new Map(next.all.map((c) => [c.id, Math.round(c.w)]));
+    await openLookSettings();
+    await page.locator('.sd-panel.is-open .btn-row', { hasText: '换一批封面大小' }).click();
+    await closeSettings();
+    await page.waitForTimeout(1100);
     const rerolled = await read();
-    assert.equal(rerolled.seed, 1, '重骰后 seed 递增');
-    assert.equal(rerolled.pressed, 0, '重骰后依然零重叠');
+    assert.equal(rerolled.seed, 1, '换一批后 seed 递增');
+    assert.equal(rerolled.pressed, 0, '换一批后依然零重叠');
     const changed = rerolled.all.filter((c) => widthsBeforeReroll.has(c.id) && Math.abs(c.w - widthsBeforeReroll.get(c.id)) > 12).length;
-    assert.ok(changed >= 3, `重骰应切实改变封面大小分布（变了 ${changed} 张）`);
-    // 还原默认 seed
-    await page.keyboard.press('Control+Shift+M');
-    await page.locator('.space-lab .sl-reroll button', { hasText: '还原默认' }).click();
-    await page.keyboard.press('Control+Shift+M');
+    assert.ok(changed >= 3, `换一批应切实改变封面大小分布（变了 ${changed} 张）`);
+
+    await openLookSettings();
+    await page.locator('.sd-panel.is-open .hint-inline button', { hasText: '还原默认' }).click();
+    await closeSettings();
     await page.waitForTimeout(400);
     assert.equal((await read()).seed, 0, '还原默认后 seed 归 0');
 

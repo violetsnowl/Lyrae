@@ -1,5 +1,5 @@
 import { memo, useEffect } from 'react';
-import { rerollSpread, runSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout, type StageSpread } from '../lib/space/lab';
+import { runSpaceCommand, setSpaceLab, useSpaceLab, type StageLayout } from '../lib/space/lab';
 import { useToneProgress } from '../lib/space/tone';
 import { replayOnboarding, setOnboardingEnabled, useOnboarding } from '../lib/onboarding';
 import { previewWhatsNew } from '../lib/whatsNew';
@@ -7,19 +7,12 @@ import './space-lab.css';
 
 /**
  * 舞台实验室（#133 原型 → #134）：开发者面板，默认隐藏，Ctrl+Shift+M 开关。
- * 排法正式入口在「设置 › 外观 › 星云怎么排」；这里另外能调透镜和倾角。
- * 第二行「封面怎么摆」用于对照均匀 / 错落（现版）/ 错落（新版），并支持一键重骰大小格局。
+ * 排法与封面摆法的正式入口在「设置 › 外观 › 星云」；这里保留排法快捷切换以及透镜、倾角等调试项。
  */
 const MODES: { v: StageLayout; label: string; hint: string }[] = [
   { v: 'chroma', label: '按颜色', hint: '横向沿彩虹走，纵向由暗到鲜艳（默认）' },
   { v: 'cluster', label: '按歌手', hint: '同一位歌手的歌聚成一团，星团均匀散开；单曲歌手按颜色排在空隙里' },
   { v: 'random', label: '随机', hint: '不按歌手也不按颜色，每次打开重新撒一遍' },
-];
-
-const SPREADS: { v: StageSpread; label: string; hint: string }[] = [
-  { v: 'even', label: '均匀', hint: '每张一样大，越靠中心越大（默认）' },
-  { v: 'stagger', label: '错落 · 现版', hint: '二阶大小：每一小片挑一张当门面放大，其余统一基础尺寸；正在放的也会长大' },
-  { v: 'rhythm', label: '错落 · 新版', hint: '四阶黄金韵律：主峰 / 肩峰 / 基准 / 伴星递进，兼顾低饱和美学、大星团多主峰与大疏小密' },
 ];
 
 export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCount: number }) {
@@ -61,26 +54,6 @@ export const SpaceLabPanel = memo(function SpaceLabPanel({ songCount }: { songCo
         ))}
       </div>
       <p className="sl-hint">{hint}</p>
-      <div className="sl-seg" role="group" aria-label="封面怎么摆">
-        {SPREADS.map((m) => (
-          <button key={m.v} type="button" aria-pressed={lab.spread === m.v} onClick={() => setSpaceLab({ spread: m.v })}>
-            {m.label}
-          </button>
-        ))}
-      </div>
-      <p className="sl-hint">{SPREADS.find((m) => m.v === lab.spread)!.hint}</p>
-      {lab.spread !== 'even' && (
-        <div className="sl-reroll">
-          <button type="button" onClick={rerollSpread}>
-            重骰大小{lab.spreadSeed > 0 ? ` · #${lab.spreadSeed}` : ''}
-          </button>
-          {lab.spreadSeed > 0 && (
-            <button type="button" className="sl-reroll-reset" onClick={() => setSpaceLab({ spreadSeed: 0 })}>
-              还原默认
-            </button>
-          )}
-        </div>
-      )}
 
       <div className="sl-body">
         <label className="sl-row">
