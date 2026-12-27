@@ -8,6 +8,18 @@
 不加粗的条目只在这里和发布页显示。读取逻辑见 src/lib/whatsNew.ts。
 -->
 
+## 0.9.5 — 2026-12-27（预发布）
+
+- **主舞台新增「错落」摆法**：设置 › 外观 › 星云 › 封面怎么摆，可以在「均匀」之外切到四档大小错落的画廊摆法，正在播放的封面也会自动放大让位，并可随时「换一批封面大小」重新布展。
+- **封面更快、更准、断网也会自动补齐**：酷狗和 Apple 卡片不再拉取原图，YouTube 封面去掉黑边且缩小不压扁，穿行里近处和能连上的图床优先出图；封面偶然加载失败或断网重连后，都会自动重试补上。
+- **播放、曲库与流畅度全面修稳**：穿行切歌不再明显卡顿，修掉高刷屏静置时的显存泄漏；断网时停在当前位置等网络恢复不再连跳，连点歌曲或歌单停在最后点的那首，试听片段放完接着放下一首，本地音乐的内嵌封面也能正常显示。
+- **更新验签与安全底座升级**：这一版起软件只安装带官方签名的自动更新，本机音频代理加上一次性密钥且不留在线缓存，界面偶然出错时也有可操作的兜底恢复页，内核升至 Electron 45（macOS 需 13 及以上）。
+- 歌词与舞台画面细节修补：去掉没有译文时的「//」占位并找回缺失标点；版面译文不再越界压字、竖排长句不再伸进播放条；穿行长句双行不再叠字也不拆词；漫游第一句居中、大字号下三句不再压住，前奏大歌名平时不再垫在封面后面；悬停在封面上滚轮缩放时，这张封面会跟着一起放大缩小。
+- 酷狗取链与权限核对修正：歌单歌曲带上高音质信息、用对歌曲编号核对权限、切到酷狗时也会查看免费的专辑版本，付费歌照实提示不再误报「没有音源」。
+- 扫码登录收尾：四家扫码过期会明确提示并停止轮询，退出登录或码未返回就离开不再后台残留查询；汽水扫码组件改为登录时从官方地址现取、不再随安装包分发，退出时一并清干净登录分区。
+- 队列移除或插播不再打乱原曲库顺序。
+- 补全开源许可与署名：安装包附带 GPL-3.0 许可正文与第三方开源声明，设置 › 通用 › 关于新增「开源许可」与「源代码」入口。
+
 ## 0.9.4 — 2026-12-17（预发布）
 
 - **可以在设置里直接反馈问题**：设置 › 通用 › 帮助 › 反馈问题，写几句话就能发给我们。默认附上版本、系统和运行日志，方便定位问题；账号、歌单和电脑用户名都会先抹掉，发送前可以展开看一眼。也可以在 GitHub 提 Issue，或发邮件到 feedback@lyrae.top。
@@ -81,6 +93,18 @@
 ## English
 
 Release notes for people who use Lyrae.
+
+### 0.9.5 — 2026-12-27 (pre-release)
+
+- **New "Staggered" cover layout**: under Settings › Appearance › Nebula › Cover sizing, you can switch from Uniform to a four-tier gallery rhythm where the playing track also grows into focus, and re-roll cover sizes anytime without losing your color or artist positions.
+- **Faster, cleaner covers that recover on their own**: Kugou and Apple cards no longer download full-size originals, YouTube covers drop their black bars and stay square when zoomed out, and Spatial mode prioritizes nearby covers and reachable hosts; covers that fail to load or drop offline now retry automatically.
+- **Steadier playback, library and performance**: switching tracks in Spatial mode is noticeably smoother, and a GPU memory leak while idle on high-refresh displays is fixed; going offline now pauses in place instead of skipping through the queue, rapid clicks always land on the last song or playlist picked, previews advance to the next track when finished, and embedded local covers display cleanly.
+- **Signed updates and security hardening**: starting with this release, automatic updates require a valid signature, the local audio proxy uses a per-launch key without caching streamed audio to disk, unexpected UI crashes fall back to a recoverable error screen, and the runtime upgrades to Electron 45 (macOS 13+ required).
+- Lyrics and stage polish: stripped stray "//" placeholders from translations and recovered zero-duration punctuation; fixed Editorial translation overflow and vertical lines overlapping the player bar; fixed Spatial two-line wrapping overlap and mid-word splits; centered the first Roaming line, prevented overlap at large sizes, kept the intro title from sitting behind covers while drifting, and kept hovered covers scaling with the zoom wheel.
+- Kugou playback and rights fixes: playlist tracks now carry high-quality hashes, rights checks use the proper song ID, free album editions are checked on fallback, and paid tracks report accurately instead of showing "no source".
+- QR sign-in cleanup: expired QR codes now report clearly and stop polling, leaving early cancels late polls, Qishui's sign-in helper is fetched live from the official host rather than bundled, and signing out clears its storage partition cleanly.
+- Removing or inserting tracks in the queue no longer scrambles the underlying library order.
+- Complete open-source notices: installers now include the GPL-3.0 license and third-party notices, with "Open-source licenses" and "Source code" links added under Settings › General › About.
 
 ### 0.9.4 — 2026-12-17 (pre-release)
 
