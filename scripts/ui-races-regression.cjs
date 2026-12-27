@@ -268,6 +268,152 @@ const { openHarness } = require('./ui-harness.cjs');
       assert.match(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).playlist.name), /快歌单/);
       assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('music-nebula.session')).tracks.length), 12);
     }),
+    test('听音空间切歌慢取词与后台逐字热更新：is-arrive 不抹掉 lw、单词独行照常扫字、升级通知原地切逐字', async (page) => {
+      const readSweep = () => page.evaluate(() => {
+        const root = document.querySelector('.ls-lyrics.lc-root');
+        const cur = root?.querySelector('.ly-line.is-cur');
+        const painted = [...(cur?.querySelectorAll('.u.has-ch .ch, .u:not(.has-ch)') ?? [])];
+        const first = painted[0] ? getComputedStyle(painted[0]) : null;
+        return {
+          hasLw: !!root?.classList.contains('lw'),
+          arriving: !!root?.classList.contains('is-arrive'),
+          loading: !!document.querySelector('.ls-loading'),
+          whole: !!cur?.querySelector('.ly-whole'),
+          grad: !!cur?.classList.contains('is-grad'),
+          unitCount: cur?.querySelectorAll('.u').length ?? 0,
+          paintedCount: painted.length,
+          clip: first ? (first.backgroundClip || first.webkitBackgroundClip) : '',
+          color: first?.color ?? '',
+          bgImg: first?.backgroundImage ?? '',
+          text: cur?.textContent?.trim() ?? '',
+        };
+      });
+      const assertActiveSweep = (s, label) => {
+        assert.equal(s.hasLw, true, `${label}：.lc-root 必须保留 lw`);
+        assert.equal(s.whole, false, `${label}：不能退化成整句`);
+        assert.equal(s.grad, true, `${label}：当前句必须启用逐字渐变`);
+        assert.ok(s.unitCount >= 1 && s.paintedCount >= 1, `${label}：必须渲染逐字节点`);
+        assert.equal(s.clip, 'text', `${label}：必须命中 .lw 逐字裁剪（实测 ${JSON.stringify(s)}）`);
+        assert.equal(s.color, 'rgba(0, 0, 0, 0)', `${label}：文字自身透明以便透出扫光渐变`);
+        assert.notEqual(s.bgImg, 'none', `${label}：必须带有扫光渐变背景`);
+      };
+      const playAndSeek = async (idx, sec) => {
+        await page.evaluate(([i, t]) => {
+          const p = window.__nebula.player;
+          void p.playSong(window.__nebula.songsData()[i]);
+          window.__targetSeek = t;
+        }, [idx, sec]);
+        await page.waitForFunction((i) => {
+          const s = window.__nebula.player.getState();
+          return s.song?.id === i && s.playing;
+        }, idx, { timeout: 4000 });
+        await page.evaluate((t) => { window.__nebula.player.seek(t); }, sec);
+      };
+
+      // 打开听音空间，第 0 首立即返回逐字，作为基线
+      await page.locator('.bp-cover').click();
+      await page.waitForSelector('.ls-root.is-shown');
+      await playAndSeek(0, 1.5);
+      await page.waitForFunction(() => document.querySelectorAll('.ls-lyrics .ly-line.is-cur .u').length >= 2, null, { timeout: 4000 });
+      assertActiveSweep(await readSweep(), '首曲基线');
+
+      // 1) 切到第 1 首：手动闸门卡住取词，确保 100% 走过 .ls-loading.is-on → .is-arrive 切换 className
+      await page.evaluate(() => {
+        window.__sawArrive = false;
+        const root = document.querySelector('.ls-lyrics.lc-root');
+        const obs = new MutationObserver(() => {
+          if (root?.classList.contains('is-arrive')) window.__sawArrive = true;
+        });
+        if (root) obs.observe(root, { attributes: true, attributeFilter: ['class'] });
+        window.__arriveObs = obs;
+      });
+      await playAndSeek(1, 1.5);
+      await page.waitForSelector('.ls-loading.is-on', { timeout: 3000 });
+      await page.evaluate(() => { window.__releaseSong1?.(); });
+      await page.waitForFunction(() => document.querySelector('.ls-lyrics .ly-line')?.textContent?.includes('Tonight'), null, { timeout: 4000 });
+      assert.equal(await page.evaluate(() => { window.__arriveObs?.disconnect(); return window.__sawArrive; }), true, '慢取词到达必须确实触发过 .is-arrive 类名切换');
+      await page.evaluate(() => { window.__nebula.player.seek(1.2); });
+      await page.waitForTimeout(80);
+      // 动画途中与动画结束后，.lw 都必须保留；英文单词独行「Tonight」按逐字渲染（长音拆字母）
+      assertActiveSweep(await readSweep(), '慢取词刚到达（英文单词独行）');
+      await page.waitForFunction(() => !document.querySelector('.ls-lyrics.is-arrive'), null, { timeout: 2500 });
+      await page.evaluate(() => { window.__nebula.player.seek(5.5); });
+      await page.waitForFunction(() => document.querySelector('.ls-lyrics .ly-line.is-cur')?.textContent?.includes('星光'), null, { timeout: 2500 });
+      await page.waitForTimeout(80);
+      assertActiveSweep(await readSweep(), 'is-arrive 结束后的多字句');
+
+      // 2) 切到第 2 首：先给纯行级，再推送 onLyricUpdated 热更新为逐字
+      await playAndSeek(2, 1.5);
+      await page.waitForFunction(() => document.querySelector('.ls-lyrics .ly-line.is-cur .ly-whole')?.textContent?.includes('热更新测试'), null, { timeout: 4000 });
+      // 别的歌的通知必须忽略
+      await page.evaluate(() => { window.__emitLyricUpdated?.({ platform: 'netease', sourceId: '库999' }); });
+      await page.waitForTimeout(120);
+      assert.equal((await readSweep()).whole, true, '其他曲目的升级通知不得误触发');
+      assert.equal(await page.evaluate(() => window.__lyricHits['库2']), 1);
+      // 监听 .ls-loading.is-on，热更新期间不得清屏闪加载点
+      await page.evaluate(() => {
+        window.__sawLoadingOnHot = false;
+        const el = document.querySelector('.ls-loading');
+        const obs = new MutationObserver(() => {
+          if (document.querySelector('.ls-loading.is-on')) window.__sawLoadingOnHot = true;
+        });
+        if (el) obs.observe(el, { attributes: true, attributeFilter: ['class'] });
+        window.__hotObs = obs;
+        window.__emitLyricUpdated?.({ platform: 'netease', sourceId: '库2' });
+      });
+      await page.waitForFunction(() => document.querySelectorAll('.ls-lyrics .ly-line.is-cur .u').length >= 2, null, { timeout: 4000 });
+      await page.waitForTimeout(80);
+      const hot = await readSweep();
+      assertActiveSweep(hot, 'onLyricUpdated 原地热更新');
+      assert.equal(await page.evaluate(() => { window.__hotObs?.disconnect(); return window.__sawLoadingOnHot; }), false, '热更新不闪加载点');
+    }, { patch: () => {
+      const mkWord = (start, parts) => {
+        let t = start;
+        const body = parts.map(([w, d]) => { const seg = `(${t},${d},0)${w}`; t += d; return seg; }).join('');
+        return `[${start},${t - start}]${body}`;
+      };
+      const song0 = {
+        lines: [{ timeMs: 0, text: '第一首星河' }, { timeMs: 4000, text: '逐字流动正常' }],
+        yrc: [
+          mkWord(0, [['第', 600], ['一', 600], ['首', 600], ['星', 900], ['河', 900]]),
+          mkWord(4000, [['逐', 600], ['字', 600], ['流', 600], ['动', 600], ['正', 600], ['常', 600]]),
+        ].join('\n'),
+      };
+      const song1 = {
+        lines: [{ timeMs: 0, text: 'Tonight' }, { timeMs: 4000, text: '星光慢慢亮起' }],
+        yrc: [
+          mkWord(0, [['Tonight', 3000]]),
+          mkWord(4000, [['星', 500], ['光', 500], ['慢', 600], ['慢', 600], ['亮', 700], ['起', 700]]),
+        ].join('\n'),
+      };
+      const song2Plain = {
+        lines: [{ timeMs: 0, text: '热更新测试首句' }, { timeMs: 4000, text: '第二句等待逐字' }],
+      };
+      const song2Word = {
+        ...song2Plain,
+        yrc: [
+          mkWord(0, [['热', 500], ['更', 500], ['新', 500], ['测', 500], ['试', 500], ['首', 500], ['句', 500]]),
+          mkWord(4000, [['第', 500], ['二', 500], ['句', 500], ['等', 500], ['待', 500], ['逐', 500], ['字', 500]]),
+        ].join('\n'),
+      };
+      window.__lyricHits = {};
+      const listeners = new Set();
+      window.__emitLyricUpdated = (info) => listeners.forEach((fn) => fn(info));
+      window.nebulaAPI.onLyricUpdated = (cb) => { listeners.add(cb); return () => listeners.delete(cb); };
+      window.nebulaAPI.fetchLyric = async (t) => {
+        window.__lyricHits[t.sourceId] = (window.__lyricHits[t.sourceId] ?? 0) + 1;
+        if (t.sourceId === '库0') return { ok: true, data: song0 };
+        if (t.sourceId === '库1') {
+          return new Promise((resolve) => {
+            window.__releaseSong1 = () => resolve({ ok: true, data: song1 });
+          });
+        }
+        if (t.sourceId === '库2') {
+          return { ok: true, data: window.__lyricHits['库2'] === 1 ? song2Plain : song2Word };
+        }
+        return { ok: false, error: 'not-found' };
+      };
+    } }),
   ]);
 
   // 封面这几条另起一批：页面一起开得太多，机器太忙，别的检查会等超时

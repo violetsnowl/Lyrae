@@ -149,5 +149,5 @@ export function LyricColumn({ lines, settings, compact, demo, className, onAnima
     sync();
   }, [lines, settings.scheme, settings.font, settings.translation, settings.roman, settings.jaRoman, settings.jaKana]);
 
-  return <div ref={hostRef} className={className ? `lc-root ${className}` : 'lc-root'} onAnimationEnd={onAnimationEnd} />;
+  return <div ref={hostRef} className={className ? `lc-root lw ${className}` : 'lc-root lw'} onAnimationEnd={onAnimationEnd} />;
 }

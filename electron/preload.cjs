@@ -42,6 +42,7 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   fetchLyric: (track, options) => ipcRenderer.invoke('nebula:lyric', { track, ...options }),
   lyricVersions: (track, options) => ipcRenderer.invoke('nebula:lyric-versions', { track, ...options }),
   chooseLyric: (track, choice) => ipcRenderer.invoke('nebula:lyric-choose', { track, ...choice }),
+  onLyricUpdated: (cb) => sub('nebula:lyric-updated', cb),
   fetchComments: (track, page) => ipcRenderer.invoke('nebula:comments', { track, page }),
   coverInfo: (track) => ipcRenderer.invoke('nebula:cover-info', { track }),
   songDetail: (track, opts) => ipcRenderer.invoke('nebula:song-detail', { track, withCredits: !!opts?.withCredits }),

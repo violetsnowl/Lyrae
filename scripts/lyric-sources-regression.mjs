@@ -478,6 +478,74 @@ await test('自动补查：Apple 与 AMLL 歌名补查卡住时正文先返回�
   }
 });
 
+await test('#487 后台补查带来更多逐字行时升级缓存并触发 onUpgrade；仅补和声对唱、重复命中或手动换源取消时不触发', async () => {
+  // 1) LyricCache.upgrade 返回布尔值：匹配且合法才返回 true
+  const cache = new api.LyricCache(path.join(tmp, 'upgrade-notify'));
+  const lrc0 = { ...baseLyric(), incomplete: true };
+  const full = fromTtml(ttmlDoc(), 'amll');
+  cache.set('netease', 'u0', lrc0);
+  assert.equal(cache.upgrade('netease', 'u0', { ...baseLyric() }, full), false, 'expected 不匹配时不写入');
+  assert.equal(cache.upgrade('netease', 'u0', lrc0, null), false, '非法歌词不写入');
+  assert.equal(cache.upgrade('netease', 'u0', lrc0, full), true, '匹配且合法才返回 true');
+
+  // 2) 首包只有行级歌词，AMLL 歌名补查迟到补上逐字：触发一次 onUpgrade，前端重拉命中升级后的逐字且不再二次触发
+  const upgrades = [];
+  let releaseName;
+  const amll = { ...fakeAmll(() => null), search: async () => new Promise(r => { releaseName = r; }) };
+  const track1 = song({ platform: 'netease', sourceId: '51' });
+  const svc1 = new LyricService({ netease: { fetchLyric: async () => baseLyric() } }, cache, { amll, onUpgrade: (info) => upgrades.push(info) });
+  const first1 = await svc1.fetchLyric(track1);
+  assert.equal(first1.coverage.wordLines, 0, '首包只有行级');
+  assert.equal(upgrades.length, 0);
+  releaseName([{ id: '77', needsAlignment: false, lyric: fromTtml(ttmlDoc(), 'amll') }]);
+  for (let i = 0; i < 60 && upgrades.length === 0; i++) await sleep(10);
+  assert.deepEqual(upgrades, [{ platform: 'netease', sourceId: '51' }], '逐字补齐后主动通知前端');
+  const reloaded1 = await svc1.fetchLyric(track1);
+  assert.equal(reloaded1.coverage.wordLines, 4, '重拉立即拿到逐字');
+  await sleep(50);
+  assert.equal(upgrades.length, 1, '已满逐字后不再重复通知');
+
+  // 3) 首包已满逐字，迟到结果只补和声 / 对唱：升级缓存但不触发 onUpgrade（避免主舞台清重动画）
+  upgrades.length = 0;
+  let releaseDuet;
+  const amllDuet = { ...fakeAmll(() => null), search: async () => new Promise(r => { releaseDuet = r; }) };
+  const track2 = song({ platform: 'netease', sourceId: '52' });
+  const svc2 = new LyricService({ netease: { fetchLyric: async () => fromTtml(ttmlDoc(), 'amll') } }, cache, { amll: amllDuet, onUpgrade: (info) => upgrades.push(info) });
+  const first2 = await svc2.fetchLyric(track2);
+  assert.equal(first2.coverage.wordLines, 4);
+  releaseDuet([{ id: '78', needsAlignment: true, lyric: fromTtml(duetDoc(), 'amll') }]);
+  for (let i = 0; i < 60 && !cache.get('netease', '52')?.coverage?.agentLines; i++) await sleep(10);
+  assert.equal(cache.get('netease', '52')?.coverage?.agentLines, 4, '和声对唱照常写入缓存');
+  assert.equal(upgrades.length, 0, '未新增逐字行不通知前端重载');
+
+  // 4) 命中不完整行级缓存后，Apple 迟到补上逐字：也能并入并触发 onUpgrade
+  upgrades.length = 0;
+  let releaseApple;
+  const appleLate = fakeApple(() => new Promise(r => { releaseApple = r; }));
+  const track3 = song({ platform: 'netease', sourceId: '53' });
+  cache.set('netease', '53', { ...baseLyric(), incomplete: true });
+  const svc3 = new LyricService({ netease: { fetchLyric: async () => baseLyric() } }, cache, { appleMusic: appleLate, onUpgrade: (info) => upgrades.push(info) });
+  const first3 = await svc3.fetchLyric(track3);
+  assert.equal(lyricCoverage(first3).wordLines, 0);
+  releaseApple(appleHit(ttmlDoc()));
+  for (let i = 0; i < 60 && upgrades.length === 0; i++) await sleep(10);
+  assert.deepEqual(upgrades, [{ platform: 'netease', sourceId: '53' }]);
+  assert.equal((await svc3.fetchLyric(track3)).coverage.wordLines, 4);
+
+  // 5) 补查进行中用户手动换歌词（chooseLyric）：取消后台补查且不触发 onUpgrade
+  upgrades.length = 0;
+  let releaseAborted;
+  const overrides = new api.LyricOverrides(path.join(tmp, 'upgrade-ov'));
+  const amllAbort = { ...fakeAmll(() => null), search: async () => new Promise(r => { releaseAborted = r; }) };
+  const track4 = song({ platform: 'netease', sourceId: '54' });
+  const svc4 = new LyricService({ netease: { fetchLyric: async () => baseLyric() } }, cache, { amll: amllAbort, onUpgrade: (info) => upgrades.push(info) }, overrides);
+  await svc4.fetchLyric(track4);
+  svc4.chooseLyric(track4, { pick: { platform: 'netease', sourceId: '54' } });
+  releaseAborted([{ id: '79', needsAlignment: false, lyric: fromTtml(ttmlDoc(), 'amll') }]);
+  await sleep(60);
+  assert.equal(upgrades.length, 0, '手动换源取消后不触发升级通知');
+});
+
 await test('LyricService：主歌词够好时 AMLL 没命中 / 抛错 / 卡住（1.2 秒预算）：照旧返回主歌词，没带来和声', async () => {
   const full = fromTtml(ttmlDoc({ trans: true }), 'amll');
   const run = async (impl) => {

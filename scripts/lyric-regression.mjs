@@ -499,5 +499,17 @@ await test('QRC / KRC / YRC / LRCX 独立空白词块与前置空格还原：英
   const jsonUi=ui.normalizeLyricLines({lines:[],yrc:jsonYrc});
   assert.equal(joinUnits(jsonUi[0]),'Hold on tight');
 });
+await test('#487 英文单字词独行保留真实逐字，整句假词（含空格或多字中日韩单块）仍回落整句',()=>{
+  const mk=(text,dur=1200)=>({timeMs:1000,text,words:[{text,startMs:1000,duration:dur}]});
+  for(const word of ['Tonight','Hallelujah','Oh...','Yeah!','愛','爱。']){
+    const e=model.toEngineLine(mk(word));
+    assert.ok(e.units && e.units.length===1,`「${word}」应保留逐字单位`);
+    assert.equal(e.units[0].t,word);
+  }
+  for(const fake of ['I love you','Hello world','这是一整句','你好','夢ならば','사랑해','Hello 世界','   ']){
+    const e=model.toEngineLine(mk(fake));
+    assert.equal(e.units,null,`「${fake}」单块整句仍应判定为假逐字`);
+  }
+});
 console.log(`歌词回归 ${count}/${count}`);
 }finally{fs.rmSync(temp,{recursive:true,force:true})}

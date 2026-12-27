@@ -6,6 +6,21 @@
 
 ---
 
+## #487 — 2026-12-27 — 修复听音空间切歌后逐字扫字失效、后台补查热更新与英文单词独行降级
+
+- 目标：修复用户反馈的「切歌后听音空间歌词滚动退化成纯逐行、但右键『歌词版本』显示已有 100% 逐字，切模式或来回切歌后又恢复」问题。
+- 改动点：
+  - **主因修复（`src/components/listen/LyricColumn.tsx`）**：`LyricEngine` 仅在挂载时命令式执行 `host.classList.add('lc-root', 'lw')`，而 `LyricColumn` 是全仓库唯一未把 `lw` 写进 JSX `className` 的歌词组件；当切歌冷取词超过 250ms 触发 `ListenSpace` 切换 `.is-arrive`（`#271/#272`）时，React 覆盖 `div.className` 永久抹掉 `lw`，导致 `lyric-words.css` 全部 `.lw .is-grad .u` 扫光规则失效、退化成纯白整行高亮（直到卸载重挂听音空间才恢复）。现将 `lw` 写进 `LyricColumn` JSX `className`。
+  - **次因修复（`src/main/services/lyricCache.ts`、`src/main/services/lyricService.ts`、`electron/main.cjs`、`electron/preload.cjs`、`src/lib/playlist/ipcClient.ts`、`src/hooks/lyrics/useLyrics.ts`）**：
+    - `composeAutomaticLyric` 在未满逐字时允许迟到的 `amll` / `apple` / `named` 补查结果一并参与 `mergeLyricHits`；
+    - `LyricCache.upgrade` 返回是否真正写入；`backfillLyric` 升级缓存且实际新增逐字行（或从无词补出正文）时触发 `onUpgrade`，经主进程 IPC `nebula:lyric-updated` 推给前端 `useLyrics`，若仍为当前播放曲目则以 `keepOld = true` 无缝热重载（不清屏、不闪加载三点）；仅补和声 / 对唱不打断正在唱的主旋律。
+  - **三因修复（`src/lib/listen/model.ts`）**：细化 `fakeWords`，不再把英文 / 拉丁歌里不含空格的单词独行（如 `Tonight`、`Hallelujah`）当成整句假词降级为 `.ly-whole`，多词单块与多字中日韩单块仍按假逐字回落。
+  - **回归测试与文档（`scripts/lyric-regression.mjs`、`scripts/lyric-sources-regression.mjs`、`scripts/ui-races-regression.cjs`、`docs/project/NOTES.md`、`docs/project/ARCHITECTURE.md`）**：补齐单字词判定、后台补查 `onUpgrade` 通知 / 防抖 / 手动换源取消、听音空间慢取词 `.ls-loading.is-on → .is-arrive` 与 `onLyricUpdated` 热更新浏览器回归。
+- 验证：
+  - Electron 45 实机像素采样复核：首曲、900ms 慢取词（走完 `.ls-loading.is-on → .is-arrive`）与 `nebula:lyric-updated` 热更新三场景均保留 `lw`、`background-clip: text` 且已唱字 / 未唱字呈现明显扫光色差。
+  - `pnpm build`、`pnpm qa:backend`、`pnpm qa`、`pnpm build:desktop` 全绿。
+- 遗留：无。
+
 ## #486 — 2026-12-27 — 发布 0.9.5：升级版本号、中英文更新说明与发版前整包验证
 
 - 目标：按老流程打包发布 `0.9.5`（含 `#452` 酷狗取链修正、1.0 审查四批修缮 `#454–#483`、汽水扫码脚本现取 `#474` 与正式落地的「错落」摆法 `#485`），并首次在真实发版流程中启用更新清单签名校验。

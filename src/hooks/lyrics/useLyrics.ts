@@ -200,9 +200,16 @@ export function useLyrics() {
       if (s) void load(s, true);
     };
     window.addEventListener(LYRIC_RELOAD_EVENT, reload);
+    // 后台补查带来更多逐字行并升级缓存后（如 AMLL 歌名补查迟到）：仍是当前播放曲目时无缝热重载，不清屏不闪加载点
+    const unsubscribeLyricUpdated = window.nebulaAPI?.onLyricUpdated?.((info) => {
+      const s = audioPlayer.getState().song;
+      if (!s || !info) return;
+      const st = streamTrack(s);
+      if (st.platform === info.platform && st.sourceId === info.sourceId) void load(s, true);
+    });
     const unsubscribe=audioPlayer.subscribe(check);
     const unsubscribeUpcoming=audioPlayer.onUpcomingResolved(warmUp);
-    return ()=>{window.removeEventListener(LYRIC_RELOAD_EVENT, reload);loadSeqRef.current++;songRef.current='';cancel();clearTimeout(warmTimer);clearTimeout(loadDelayTimer);unsubscribe();unsubscribeUpcoming();};
+    return ()=>{window.removeEventListener(LYRIC_RELOAD_EVENT, reload);unsubscribeLyricUpdated?.();loadSeqRef.current++;songRef.current='';cancel();clearTimeout(warmTimer);clearTimeout(loadDelayTimer);unsubscribe();unsubscribeUpcoming();};
   }, []);
 
   const persistLyricSettings = useCallback((next: LyricVisualSettings) => {

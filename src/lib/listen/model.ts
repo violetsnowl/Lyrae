@@ -111,10 +111,18 @@ const DEFAULT_PACE = 1 / 3;
 
 const voiced = (t: string) => [...t.replace(/[^\p{L}\p{N}]/gu, '')].length;
 
-/** parseYrcText 对没有逐字数据的行会把整行塞成「一个词」：这不是真的逐字。 */
+/**
+ * parseYrcText / 平台逐字偶尔会把整句塞成「一个词」：这不是真的逐字。
+ * 但英文 / 拉丁歌里一个单词独占一行（如「Tonight」「Hallelujah」）本来就只有一个词，
+ * 不含空格且非多字中日韩词块时保留为真实逐字（含长音按字母扫光）。
+ */
 const fakeWords = (l: LyricLineUI) => {
   const ws = l.words ?? [];
-  return ws.length === 0 || (ws.length === 1 && [...ws[0]!.text.trim()].length > 1);
+  if (ws.length === 0) return true;
+  if (ws.length > 1) return false;
+  const t = (ws[0]!.text ?? '').trim();
+  if (!t) return true;
+  return /\s/.test(t) || (CJK.test(t) && voiced(t) > 1);
 };
 
 /**

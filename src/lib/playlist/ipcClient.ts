@@ -346,6 +346,8 @@ export interface DesktopApi {
   lyricVersions: (track: DesktopTrack, options?: {requestId?:string; origin?: DesktopTrack}) => IpcResult<DesktopLyricVersions>;
   /** 手动换歌词：pick = null 恢复自动合并；offsetMs 缺省 = 保持原来的微调（范围 ±5000，0.1 秒一档）。 */
   chooseLyric: (track: DesktopTrack, choice: {pick: DesktopLyricPick | null; offsetMs?: number}) => IpcResult<boolean>;
+  /** 后台补查带来更多逐字行并升级缓存后的通知（供 useLyrics 无缝热更新当前曲目歌词）。 */
+  onLyricUpdated?: (cb: (info: { platform: string; sourceId: string }) => void) => () => void;
   coverInfo?: (track:DesktopTrack) => IpcResult<DesktopCoverInfo|null>;
   fetchComments: (track: DesktopTrack, page?: number) => IpcResult<DesktopCommentResult | null>;
   songDetail: (track: DesktopTrack, opts?: { withCredits?: boolean }) => IpcResult<DesktopSongDetail | null>;

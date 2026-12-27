@@ -86,6 +86,8 @@ export interface LyricExtraSources {
   amll?: AmllSource;
   /** Apple Music 逐字歌词（需要用户登录过 Apple Music）。 */
   appleMusic?: AppleLyricsSource;
+  /** 后台补查带来更多逐字行并升级缓存后的通知，便于前端热更新当前曲目歌词。 */
+  onUpgrade?: (info: { platform: Platform; sourceId: string }) => void;
 }
 
 /** 新来源各自的预算（毫秒）：AMLL 第一轮与搜索并行；第二轮在搜索结束后，只用剩下的时间。 */
@@ -290,8 +292,11 @@ export class LyricService {
     const available = [...hits, extras.amll, extras.apple];
     const named = available.some(hit => hit?.lyric.identity?.platform === 'amll') ? null : namedAmllHit(extras.named ?? [], base);
     let lyric = base;
-    if (named && (!base || !hasFullWordTiming(lyricCoverage(base)))) {
-      lyric = mergeLyricHits(base, [named], track.duration, false);
+    if (!base || !hasFullWordTiming(lyricCoverage(base))) {
+      const sameHit = (a: LyricHit, b: LyricHit | null) =>
+        !!b && a.lyric.identity?.platform === b.lyric.identity?.platform && a.lyric.identity?.sourceId === b.lyric.identity?.sourceId;
+      const late = [extras.amll, extras.apple, named].filter((h): h is LyricHit => !!h && !hits.some(x => sameHit(h, x)));
+      if (late.length) lyric = mergeLyricHits(base, late, track.duration, false);
     }
     if (!lyric) return null;
     const seen = new Set<Lyric>();
@@ -326,7 +331,13 @@ export class LyricService {
       const upgraded = this.composeAutomaticLyric(track, base, hits, latest);
       if (!upgraded || upgraded === base || upgraded === result) return;
       const finished = await this.finalizeLyric(track, upgraded, false);
-      if (!control.signal.aborted) this.cache?.upgrade?.(track.platform, track.sourceId, result, finished);
+      if (control.signal.aborted) return;
+      const written = this.cache?.upgrade?.(track.platform, track.sourceId, result, finished);
+      const beforeWords = result ? (result.coverage?.wordLines ?? lyricCoverage(result).wordLines) : 0;
+      const afterWords = finished.coverage?.wordLines ?? 0;
+      if (written && (afterWords > beforeWords || (!result && (finished.coverage?.textLines ?? 0) > 0))) {
+        this.extra.onUpgrade?.({ platform: track.platform, sourceId: track.sourceId });
+      }
     }).catch(() => {}).finally(() => {
       if (this.lyricBackfills.get(key) === control) this.lyricBackfills.delete(key);
     });

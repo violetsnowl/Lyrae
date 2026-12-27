@@ -889,6 +889,11 @@ app.whenReady().then(async () => {
   const lyricService = new LyricService(adapters, lyricCache, {
     amll: new AmllLyrics(http),
     appleMusic: new AppleMusicLyrics(adapters.applemusic.client, cookies),
+    onUpgrade: (info) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('nebula:lyric-updated', info);
+      }
+    },
   }, new LyricOverrides(app.getPath('userData')));
   // 壁纸库网格的低分辨率预览小片缓存在 userData/wallpaper-previews（原视频换了按版本号自动作废）
   // 场景壁纸的高清静帧缓存在 userData/wallpaper-stills

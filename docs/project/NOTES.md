@@ -2,6 +2,8 @@
 
 ## 已知坑（遇事优先查这里）
 
+- **挂载 DOM 引擎的容器 JSX `className` 必须写齐引擎命令式添加的类名（2026-12-27，#487）**：`LyricEngine` 构造时只调一次 `host.classList.add('lc-root', 'lw')`，`LyricColumn.tsx` 此前 JSX 只写了 `lc-root ${className}` 漏了 `lw`。只要切歌冷取词超过 250ms，`ListenSpace` 动态增删 `.is-arrive` 就会触发 React 重写整串 `div.className`，永久冲掉 `lw`，令 `lyric-words.css` 扫光规则全部失配、歌词退化成纯白逐行直到卸载重挂。以后凡是同时由 React 控制动态 `className` 与由纯 DOM 引擎挂类的宿主节点，所有静态基类必须一并写进 JSX。
+
 - **Cloudflare Email Sending（`env.EMAIL.send`）投递踩坑（2026-12-17，#444–#445）**：
   - **`EmailAddress` 对象必须带字符串 `name`**：`infra/feedback-worker/index.js` 传 `to: [{ email: toEmail }]` 时未写 `name`，Cloudflare 运行时报错 `Incorrect type for the 'name' field on 'EmailAddress': the provided value is not of type 'string'`。传 `{ email, name: 'Lyrae' }`（非空字符串）即可。
   - **文本附件不要传 Base64 字符串**：Cloudflare Email Sending 会对 `string` 类型的 `attachment.content` 再做一层 Base64 编码；预先编码后收件人下载 `lyrae-main.log` 会变成一整行 Base64 文本（`4oCm4oCm...`）。改为直接传 `new TextEncoder().encode(logText)`（UTF-8 `Uint8Array`），收件人下载即直接可读。
