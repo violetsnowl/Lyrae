@@ -250,11 +250,16 @@ export class CoverTextures {
       if (e && e.q < u.q) e.st[u.q] = 0;
     }
     this.uploads.length = 0;
-    // 新歌 frameNo 从 0 重新计数：把旧歌的 used 归位到 -10，确保 allocLayer(frame) 的 `e.used < frame - 2` 立即生效
-    for (const e of this.map.values()) {
-      e.used = -10;
+    // 新歌 frameNo 从 0 重新计数：把旧歌的 used 归位到 -10，确保 allocLayer(frame) 的 `e.used < frame - 2` 立即生效；
+    // 同时清理不再占层且无在途下载的陈旧条目，避免长时间切歌 map 无限膨胀
+    for (const [url, e] of this.map) {
       e.unwait?.();
       e.unwait = undefined;
+      if (e.layer < 0 && e.st[1] !== 1 && e.st[2] !== 1) {
+        this.map.delete(url);
+        continue;
+      }
+      e.used = -10;
       this.forgive(e);
     }
   }

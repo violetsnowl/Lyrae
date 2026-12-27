@@ -6,6 +6,30 @@
 
 ---
 
+## #489 — 2026-12-27 — 1.0 收口批次 1：性能泄漏、缓存上限、分片持久化与串歌止血
+
+- 目标：完成 1.0 正式版四批次收口中的第 1 批「静默止血」，消除长期使用导致的 DOM / 显存 / 缓存泄漏、4Hz 无效重渲染、大歌单同步写盘卡顿、详情弹层异步串歌与退出未落盘问题。
+- 改动点：
+  - **DOM / 显存 / 缓存泄漏修复**：
+    - `src/hooks/stage/useStage.ts`：`registerEl(id, null)` 卸载前先取出旧节点调用 `unregisterProximity(prev)`，消除卡片滚动进出时的 5× 悬停感应残留；删除未使用 `revealedCount` 状态；右键菜单 hover 清理 `useEffect` 补齐 `[menuOpen, hoveredId]` 依赖。
+    - `src/hooks/background/useBackground.ts`：删除已被 `lib/environment.ts` 取代的 480×480 封面 Canvas 重算管道，改为常量导出维持接口兼容；切背景与卸载时释放 `blob:` URL；视频壁纸 3 秒取样在 `document.hidden` 时跳过。
+    - `src/components/WallpaperPicker.tsx`：记录未落盘预览小片的 `blob:` URL，卸载时统一 `URL.revokeObjectURL`。
+    - `src/lib/space/tone.ts` / `thumbs.ts` / `active.ts`、`src/lib/coverLarge.ts`、`src/components/travel/coverTex.ts`：分别加 LRU 上限（3500 / 1600 / 2000 / 1000）、淘汰时归零临时与缩略图 canvas 释放显存、`tone` 配额满缩半重试、`useLargeCover` 卸载清理回调、`CoverTextures.resetForSong()` 回收陈旧无层条目。
+  - **消除 4Hz 高频空转与后台耗电**：
+    - `src/components/LyricPage.tsx`、`TravelSpace.tsx`、`TravelStage.tsx`、`listen/ListenSpace.tsx`、`LyricsLayer.tsx`：由高频 `useAudioPlayer()` 改为低频 `usePlayback()`；`LyricsLayer` 前奏标题改为进出前奏翻转状态；四大歌词/舞台帧循环在 `document.hidden` 时跳过重绘；`LyricPage` 消除 `layoutAll()` 读写交错并补齐卸载清理 `__nebulaLyricPage` 与按条件清理 `stageMode`；`ListenSpace` 将 `hasTranslation/hasRoman/hasJa` 收进 `useMemo`。
+    - `src/App.tsx`：`effectiveBgSetting` 包 `useMemo`；`songQualities` 返回空或失败时主动清空旧音质列表；`cycleModeWithToast` 补齐 `[setModeToast]` 依赖。
+  - **防弹层串歌/乱序 & 会话/持久化加固**：
+    - `src/components/InfoModals.tsx`、`src/components/listen/ListenSpace.tsx`、`src/hooks/overlays/useOverlays.ts`：为评论/详情/歌手/专辑面板补齐含曲目与平台的唯一 `key`，`CommentsPanel.loadMore` 校验挂载与当前曲，`useOverlays` 引入请求序号守卫防连点乱序覆盖。
+    - `src/lib/session.ts`：独立隔离 `SPOT_KEY` 解析，避免播放位置坏值拖垮整张歌单恢复；超大单平台歌单落盘支持去冗余字段与 1500 首含当前曲窗口降级。
+    - `src/main/services/mergedPlaylistStore.ts`：升级为 v2 分片持久化（轻量索引 `merged-playlists.json` + 单歌单分片 `merged-playlists/<id>.json`），向后兼容 v1 旧文件并在修改时平滑迁移，`rename()` 不再重写全部曲目大文件。
+    - `src/main/cookieStore.ts`：`load()` 校验非 null 普通对象兜底。
+    - `src/main/services/lyricService.ts`：缓存命中后的补充层回查加 30 分钟 / 512 条冷却，手动换源清冷却；`commentSources` 全路径补 256 上限。
+    - `src/lib/audio/AudioPlayer.ts`：`repeat-one` 循环重播启用 `loading` 与 `armStallTimer()`；`switchSource()` 保留 `pendingSeek/state.currentTime` 并在跨平台切源时清空旧音质档位。
+    - `electron/main.cjs`：补 `unhandledRejection` 日志监听；统一 `before-quit` 防重入异步收尾（上限 1.5s），确保 `wallpaperLive.stop()`、`lyricCache.flush()` 与 `lyricOverrides.flush()` 落完再退出。
+  - **回归测试**：在 `scripts/playlist-merge-regression.mjs`、`scripts/player-regression.mjs`、`scripts/lyric-sources-regression.mjs` 补齐分片持久化、v1 迁移、`switchSource` 进度与跨平台清空音质、`repeat-one` 防挂死、歌词补充回查冷却与 `CookieStore` null 兜底断言。
+- 验证：`pnpm build`、`pnpm build:desktop`、`pnpm qa:backend`（全 40+ 项）、`pnpm qa`（含 0 控制台错误全场景实机回归）全绿。
+- 遗留：下一批（`#490`）推进安全加固与跨平台底座。
+
 ## #488 — 2026-12-27 — 结项：记录 #487 歌词逐字修复桌面验收通过并同步 PLATFORM_MATRIX（纯文档）
 
 - 目标：记录 `#487` 用户桌面验收通过结论，补齐平台能力矩阵说明并刷新本地交接快照，结束本窗口任务。只改文档，不改代码。

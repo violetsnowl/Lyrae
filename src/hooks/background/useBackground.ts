@@ -3,14 +3,7 @@ import { loadBackground, saveBackground, wallpaperIdOf, type BackgroundSetting }
 import { hasDesktopAPI } from '../../lib/playlist/ipcClient';
 import type { CoverBgMode } from '../../lib/backgrounds';
 import { DEFAULT_AMBIENT, PRESET_AMBIENT, applyAmbient, sampleMedia } from '../../lib/bgSampler';
-import {
-  SILVER_BLUE,
-  paletteFromSample,
-  sampleCover,
-  sampleMediaElement,
-  type CoverSample,
-  type LyricPalette,
-} from '../../lib/coverColors';
+import { SILVER_BLUE } from '../../lib/coverColors';
 import { pictureOf } from '../../lib/coverBitmap';
 import { waitForCover } from '../../lib/coverRetry';
 import type { DesktopWallpaperSetResult } from '../../lib/playlist/ipcClient';
@@ -25,6 +18,7 @@ import {
 } from '../../lib/environment';
 
 const COVER_MODE_KEY = 'music-nebula.bg-cover-mode.v2';
+const DEFAULT_ATMOS: VisualAtmosphere = { palette: SILVER_BLUE, sample: null };
 
 function settingFromWallpaper(result: DesktopWallpaperSetResult): BackgroundSetting | null {
   if (!('url' in result)) return null;
@@ -81,7 +75,6 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     }
     return m === 'blend' ? 'blend' : 'nebula';
   });
-  const [atmosphere, setAtmosphere] = useState<VisualAtmosphere>({ palette: null, sample: null });
 
   const handleSelectBg = useCallback((s: BackgroundSetting) => {
     userPicked.current = true;
@@ -107,24 +100,50 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     }
   }, []);
 
+  const blobUrlRef = useRef<string | null>(null);
+  const revokeOldBlob = useCallback((nextUrl?: string) => {
+    if (blobUrlRef.current && blobUrlRef.current !== nextUrl) {
+      try {
+        URL.revokeObjectURL(blobUrlRef.current);
+      } catch {
+        /* ignore */
+      }
+      blobUrlRef.current = null;
+    }
+  }, []);
+  useEffect(() => () => revokeOldBlob(), [revokeOldBlob]);
+
+  // 切到其他背景时顺带释放之前通过 URL.createObjectURL 创建的本地大图/视频内存
+  useEffect(() => {
+    const curUrl = 'url' in bgSetting ? bgSetting.url : undefined;
+    if (blobUrlRef.current && curUrl !== blobUrlRef.current) revokeOldBlob(curUrl);
+  }, [bgSetting, revokeOldBlob]);
+
   const handleBgFile = useCallback((file: File) => {
     userPicked.current = true;
     if (file.type.startsWith('video/')) {
-      setBgSetting({ type: 'video', url: URL.createObjectURL(file) });
+      const url = URL.createObjectURL(file);
+      revokeOldBlob(url);
+      blobUrlRef.current = url;
+      setBgSetting({ type: 'video', url });
       return;
     }
     if (file.size <= 2.5 * 1024 * 1024) {
       const reader = new FileReader();
       reader.onload = () => {
         const url = String(reader.result);
+        revokeOldBlob();
         setBgSetting({ type: 'image', url });
         saveBackground({ type: 'image', url });
       };
       reader.readAsDataURL(file);
     } else {
-      setBgSetting({ type: 'image', url: URL.createObjectURL(file) });
+      const url = URL.createObjectURL(file);
+      revokeOldBlob(url);
+      blobUrlRef.current = url;
+      setBgSetting({ type: 'image', url });
     }
-  }, []);
+  }, [revokeOldBlob]);
 
   // 环境光和雾中封面都以环境光为底（雾中封面只是在环境光里多一层封面残影）
   const envMode = bgSetting.type === 'cover';
@@ -226,6 +245,7 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
       return;
     }
     const trySample = () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const s = sampleMedia(media);
       if (s) applyAmbient(s);
     };
@@ -240,52 +260,8 @@ export function useBackground({ coverKey, deferWallpaperRestore }: UseBackground
     };
   }, [bgSetting, coverKey, envMode]);
 
-  // 歌词色板采样：只产出 atmosphere 数据，不写任何歌词 CSS 变量
-  useEffect(() => {
-    let cancelled = false;
-    const done = (palette: LyricPalette, sample: CoverSample | null) => {
-      if (!cancelled) setAtmosphere({ palette, sample });
-    };
-    const media = document.querySelector<HTMLImageElement | HTMLVideoElement>('.bg-media');
-    const trySample = (): void => {
-      if (cancelled) return;
-      if (
-        media &&
-        (media instanceof HTMLImageElement
-          ? media.complete && media.naturalWidth > 0
-          : media.readyState >= 1)
-      ) {
-        sampleMediaElement(media)
-          .then((s) => done(s ? paletteFromSample(s) : SILVER_BLUE, s))
-          .catch(() => done(SILVER_BLUE, null));
-      } else {
-        done(SILVER_BLUE, null);
-      }
-    };
-    if (!media) {
-      const src = coverKey;
-      if (!src) {
-        done(SILVER_BLUE, null);
-      } else {
-        sampleCover(src)
-          .then((s) => done(s ? paletteFromSample(s) : SILVER_BLUE, s))
-          .catch(() => done(SILVER_BLUE, null));
-      }
-    } else {
-      trySample();
-      media.addEventListener('load', trySample);
-      media.addEventListener('loadeddata', trySample);
-      return () => {
-        cancelled = true;
-        media.removeEventListener('load', trySample);
-        media.removeEventListener('loadeddata', trySample);
-      };
-    }
-    return () => {
-      cancelled = true;
-    };
-  }, [bgSetting, coverKey, coverBack]);
-
-  return { bgSetting, bgCoverMode, atmosphere, handleSelectBg, handleCoverMode, applyWallpaperResult, handleBgFile,
+  // 旧的 480×480 Canvas sampleCover() 调色板管道已被 lib/environment.ts（--e1..e3 / --acc / --ly-a）完全取代，
+  // 保留 atmosphere 常量返回以维持 VisualAtmosphere 接口向后兼容，避免每次切歌白算大图像素。
+  return { bgSetting, bgCoverMode, atmosphere: DEFAULT_ATMOS, handleSelectBg, handleCoverMode, applyWallpaperResult, handleBgFile,
     wallpaperReady: restored || userPicked.current };
 }

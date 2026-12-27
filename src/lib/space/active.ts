@@ -19,6 +19,7 @@ const tmp: Proj = { sx: 0, sy: 0, s: 0, u: 0 };
 /** 屏幕上小于这个尺寸（px）的卡片不挂 DOM，由画布画缩略图。 */
 export const MIN_CARD_PX = 56;
 
+const MAX_LOADED_COVERS = 2000;
 const loadedCovers = new Set<string>();
 const coverListeners = new Set<() => void>();
 let coverTimer = 0;
@@ -50,7 +51,15 @@ export function scheduleCardCoverRefresh(): void {
 }
 
 export function markCoverLoaded(url: string | undefined): void {
-  if (url) loadedCovers.add(url);
+  if (url) {
+    if (loadedCovers.has(url)) loadedCovers.delete(url);
+    loadedCovers.add(url);
+    while (loadedCovers.size > MAX_LOADED_COVERS) {
+      const oldest = loadedCovers.keys().next().value;
+      if (oldest === undefined) break;
+      loadedCovers.delete(oldest);
+    }
+  }
   scheduleCardCoverRefresh();
 }
 

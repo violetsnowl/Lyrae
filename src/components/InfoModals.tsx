@@ -318,13 +318,26 @@ function CommentsPanel({ track, onClose }: { track: Track; onClose: () => void }
     };
   }, [track]);
 
+  const mountedRef = useRef(true);
+  const trackKey = `${track.source}:${track.sourceId ?? track.id}`;
+  const trackKeyRef = useRef(trackKey);
+  trackKeyRef.current = trackKey;
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const loadMore = useCallback(() => {
     if (loadingMore || !hasDesktopAPI()) return;
     setLoadingMore(true);
     const next = page + 1;
+    const reqKey = trackKeyRef.current;
     window.nebulaAPI!
       .fetchComments(toBackendTrack(track), next)
       .then((res) => {
+        if (!mountedRef.current || trackKeyRef.current !== reqKey) return;
         const d = res.ok ? (res.data as DesktopCommentResult | null) : null;
         if (!d) {
           setHasMore(false);
@@ -335,8 +348,12 @@ function CommentsPanel({ track, onClose }: { track: Track; onClose: () => void }
         setHasMore(!!d.hasMoreLatest);
         setPage(next);
       })
-      .catch(() => setHasMore(false))
-      .finally(() => setLoadingMore(false));
+      .catch(() => {
+        if (mountedRef.current && trackKeyRef.current === reqKey) setHasMore(false);
+      })
+      .finally(() => {
+        if (mountedRef.current && trackKeyRef.current === reqKey) setLoadingMore(false);
+      });
   }, [track, page, loadingMore]);
 
   const head = (
@@ -834,11 +851,13 @@ export function InfoPane({
   lyricInfo: LyricSourceSummary | null;
   onPlayArtistTrack: (track: DesktopTrack) => void;
 }) {
+  const trackIdKey = pane.track ? `${pane.track.source}:${pane.track.sourceId ?? pane.track.id}` : '';
   let body: ReactNode = null;
-  if (pane.kind === 'comments' && pane.track) body = <CommentsPanel track={pane.track} onClose={onBack} />;
+  if (pane.kind === 'comments' && pane.track) body = <CommentsPanel key={`c:${trackIdKey}`} track={pane.track} onClose={onBack} />;
   else if (pane.kind === 'song' && pane.track)
     body = (
       <SongDetailPanel
+        key={`s:${trackIdKey}`}
         track={pane.track}
         onOpenArtist={onOpenArtist}
         onOpenAlbum={onOpenAlbum}
@@ -848,12 +867,23 @@ export function InfoPane({
         onClose={onBack}
       />
     );
-  else if (pane.kind === 'lyrics') body = <LyricVersionsPanel lyricInfo={lyricInfo} onClose={onBack} />;
+  else if (pane.kind === 'lyrics') body = <LyricVersionsPanel key={`l:${trackIdKey}`} lyricInfo={lyricInfo} onClose={onBack} />;
   else if (pane.kind === 'artist' && pane.platform && pane.artistId)
-    body = <ArtistPanel platform={pane.platform} artistId={pane.artistId} artistName={pane.artistName ?? ''} onOpenAlbum={onOpenAlbum} onPlayTrack={onPlayArtistTrack} onClose={onBack} />;
+    body = (
+      <ArtistPanel
+        key={`ar:${pane.platform}:${pane.artistId}`}
+        platform={pane.platform}
+        artistId={pane.artistId}
+        artistName={pane.artistName ?? ''}
+        onOpenAlbum={onOpenAlbum}
+        onPlayTrack={onPlayArtistTrack}
+        onClose={onBack}
+      />
+    );
   else if (pane.kind === 'album' && pane.platform && pane.albumId)
     body = (
       <AlbumPanel
+        key={`al:${pane.platform}:${pane.albumId}:${pane.albumName ?? ''}`}
         platform={pane.platform}
         albumId={pane.albumId}
         albumName={pane.albumName ?? ''}
@@ -882,12 +912,14 @@ export function InfoModals({
   onPlayArtistTrack: (track: DesktopTrack) => void;
 }) {
   if (!modal) return null;
+  const trackIdKey = modal.track ? `${modal.track.source}:${modal.track.sourceId ?? modal.track.id}` : '';
   if (modal.kind === 'comments' && modal.track) {
-    return <CommentsPanel track={modal.track} onClose={onClose} />;
+    return <CommentsPanel key={`c:${trackIdKey}`} track={modal.track} onClose={onClose} />;
   }
   if (modal.kind === 'song' && modal.track) {
     return (
       <SongDetailPanel
+        key={`s:${trackIdKey}`}
         track={modal.track}
         onOpenArtist={onOpenArtist}
         onOpenAlbum={onOpenAlbum}
@@ -899,6 +931,7 @@ export function InfoModals({
   if (modal.kind === 'artist' && modal.platform && modal.artistId) {
     return (
       <ArtistPanel
+        key={`ar:${modal.platform}:${modal.artistId}`}
         platform={modal.platform}
         artistId={modal.artistId}
         artistName={modal.artistName ?? ''}
@@ -914,6 +947,7 @@ export function InfoModals({
   if (modal.kind === 'album' && modal.platform && modal.albumId) {
     return (
       <AlbumPanel
+        key={`al:${modal.platform}:${modal.albumId}:${modal.albumName ?? ''}`}
         platform={modal.platform}
         albumId={modal.albumId}
         albumName={modal.albumName ?? ''}

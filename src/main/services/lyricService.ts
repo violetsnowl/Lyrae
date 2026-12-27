@@ -316,6 +316,28 @@ export class LyricService {
   }
 
   private lyricBackfills = new Map<string, AbortController>();
+  /** 缓存命中后的补充层回查冷却表：同一首歌 30 分钟内不重复打 AMLL / Apple，最多保留 512 条。 */
+  private backfillCheckedAt = new Map<string, number>();
+  private static readonly BACKFILL_COOLDOWN_MS = 30 * 60_000;
+  private static readonly BACKFILL_COOLDOWN_MAX = 512;
+
+  private markBackfillChecked(key: string): void {
+    this.backfillCheckedAt.delete(key);
+    this.backfillCheckedAt.set(key, Date.now());
+    while (this.backfillCheckedAt.size > LyricService.BACKFILL_COOLDOWN_MAX) {
+      this.backfillCheckedAt.delete(this.backfillCheckedAt.keys().next().value!);
+    }
+  }
+
+  private canBackfillCached(key: string, cached: Lyric): boolean {
+    // 已有完整逐字且已标记完整的歌不反复打外网；未完整或旧缓存受 30 分钟冷却约束
+    if (cached.incomplete === false) {
+      const cov = cached.coverage ?? lyricCoverage(cached);
+      if (cov.textLines > 0 && cov.wordLines === cov.textLines && ((cov.bgLines ?? 0) > 0 || (cov.agentLines ?? 0) > 0)) return false;
+    }
+    const last = this.backfillCheckedAt.get(key);
+    return !last || Date.now() - last >= LyricService.BACKFILL_COOLDOWN_MS;
+  }
 
   /** 慢结果只更新仍然对应首包的缓存，不参与切歌等待。 */
   private backfillLyric(track: Track, base: Lyric | null, result: Lyric | null, hits: Array<LyricHit | null>,
@@ -413,8 +435,9 @@ export class LyricService {
     const hasExtras=!!(this.extra.amll || this.extra.appleMusic);
     const cached=this.cache?.get(track.platform,track.sourceId);
     if(cached){
-      // 兼容已经缓存的歌词。先返回，再查补充层，保留原缓存的正文过期时间。
-      if(!chosen && hasExtras && !this.lyricBackfills.has(key)){
+      // 兼容已经缓存的歌词。先返回，再按冷却节流查补充层，保留原缓存的正文过期时间。
+      if(!chosen && hasExtras && !this.lyricBackfills.has(key) && this.canBackfillCached(key, cached)){
+        this.markBackfillChecked(key);
         const control=new AbortController();
         const lookups=this.startExtraLookups(track,origin,control.signal);
         this.backfillLyric(track,cached,cached,[],lookups,control);
@@ -611,6 +634,7 @@ export class LyricService {
     if(job){job.control.abort();this.lyricJobs.delete(key);}
     this.lyricBackfills.get(key)?.abort();
     this.lyricBackfills.delete(key);
+    this.backfillCheckedAt.delete(key);
   }
 
   private consumeLyric(job:{control:AbortController;users:number;done:boolean;promise:Promise<Lyric|null>},signal?:AbortSignal):Promise<Lyric|null> {
@@ -674,7 +698,9 @@ export class LyricService {
     }
     const own = await this.ownComments(track, 0);
     if (filled(own)) {
+      this.commentSources.delete(key);
       this.commentSources.set(key, null);
+      if (this.commentSources.size > 256) this.commentSources.delete(this.commentSources.keys().next().value!);
       return { ...own!, source: { platform: track.platform, sourceId: track.sourceId, fallback: false } };
     }
     // 本平台没有评论接口、取失败或为空：按同一录音去网易云 → QQ 取。

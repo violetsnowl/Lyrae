@@ -65,7 +65,14 @@ export function readStartupSessionOnce(): SavedSession | null {
     if (!raw) return null;
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-    const spot = JSON.parse(localStorage.getItem(SPOT_KEY) || 'null') as PlaybackSpot | null;
+    // SPOT_KEY 独立 try：防止仅 spot 损坏连带丢弃完好的整份歌单
+    let spot: PlaybackSpot | null = null;
+    try {
+      const parsedSpot = JSON.parse(localStorage.getItem(SPOT_KEY) || 'null');
+      if (parsedSpot && typeof parsedSpot === 'object' && !Array.isArray(parsedSpot)) spot = parsedSpot as PlaybackSpot;
+    } catch {
+      spot = null;
+    }
     // 写的时候 undefined 的字段不落盘，所以三个字段整组换掉，不能只盖有的
     cachedSession = spot ? { ...parsed, currentId: undefined, currentTrack: undefined, resumeAfter: undefined, ...spot } : (parsed as SavedSession);
   } catch {
@@ -74,9 +81,27 @@ export function readStartupSessionOnce(): SavedSession | null {
   return cachedSession;
 }
 
+/** 精简超大单平台曲目（剥离非必需重字段 coverInfo / altSources / 冗余空值），降低 localStorage 溢出概率。 */
+function slimTrack(t: DesktopTrack): DesktopTrack {
+  const out: DesktopTrack = {
+    id: t.id,
+    title: t.title,
+    artist: t.artist,
+    album: t.album,
+    cover: t.cover,
+    duration: t.duration,
+    platform: t.platform,
+    sourceId: t.sourceId,
+    originalUrl: '',
+    fallbackUrl: '',
+  };
+  if (t.extra) out.extra = t.extra;
+  return out;
+}
+
 /**
  * 记下歌单和当前歌，退出后重开自动恢复。歌单没变时只写「放到哪」：一千多首的歌单整份重写要占主线程六七毫秒，每换一首歌卡一下。
- * 超大整合歌单写不下时降级，只存它的 id。
+ * 超大整合歌单写不下时降级只存 id；超大单平台歌单写不下时自动精简冗余字段，避免整份会话静默丢失。
  */
 export function saveSession(songs: Track[], playlist: PlaylistMeta | null, spot: PlaybackSpot): void {
   try {
@@ -85,11 +110,28 @@ export function saveSession(songs: Track[], playlist: PlaylistMeta | null, spot:
       return;
     }
     const rest = { ...spot, playlist };
+    const full = songs.map((s) => toBackendTrack(s));
     try {
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ tracks: songs.map((s) => toBackendTrack(s)), ...rest }));
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ tracks: full, ...rest }));
     } catch (err) {
-      if (playlist?.platform !== 'merged' || !playlist.id) throw err;
-      localStorage.setItem(SESSION_KEY, JSON.stringify({ mergedId: playlist.id, ...rest }));
+      if (playlist?.platform === 'merged' && playlist.id) {
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ mergedId: playlist.id, ...rest }));
+      } else {
+        // 单平台超大歌单降级：先剥离非必需重字段重试，仍超配额则保留含当前曲在内的窗口保底
+        const slim = full.map(slimTrack);
+        try {
+          localStorage.setItem(SESSION_KEY, JSON.stringify({ tracks: slim, ...rest }));
+        } catch {
+          const curIdx = typeof spot.currentId === 'number' && spot.currentId >= 0 && spot.currentId < slim.length ? spot.currentId : 0;
+          const cap = Math.min(slim.length, 1500);
+          const start = Math.max(0, Math.min(slim.length - cap, curIdx - Math.floor(cap / 2)));
+          const sliced = slim.slice(start, start + cap);
+          const nextSpot: PlaybackSpot = typeof spot.currentId === 'number'
+            ? { ...spot, currentId: Math.max(0, curIdx - start) }
+            : spot;
+          localStorage.setItem(SESSION_KEY, JSON.stringify({ tracks: sliced, ...nextSpot, playlist }));
+        }
+      }
     }
     localStorage.removeItem(SPOT_KEY);
     written = { songs, playlist };

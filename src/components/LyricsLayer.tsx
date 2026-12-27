@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { audioPlayer } from '../lib/audio/AudioPlayer';
-import { useAudioPlayer } from '../lib/audio/useAudioPlayer';
+import { usePlayback } from '../hooks/playback/PlaybackContext';
 import { useInterfaceSettingsContext } from '../hooks/interfaceSettings/InterfaceSettingsContext';
 import { currentLyricIndex, type LyricLineUI } from '../lib/lyrics';
 import { stageLyricWeight } from '../lib/lyricSettings';
@@ -316,8 +316,7 @@ function applyRows(d: LineDom, want: 1 | 2): void {
  * - 前奏/纯音乐居中展示歌曲信息。
  */
 export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, overCovers = false, lsOpen = false }: LyricsLayerProps) {
-  const playState = useAudioPlayer();
-  const currentTime = playState.currentTime;
+  const playState = usePlayback();
   const playing = playState.playing;
   const lsOpenRef = useRef(lsOpen);
   lsOpenRef.current = lsOpen;
@@ -402,8 +401,18 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, o
   // 改了就重新折行、量布局盒（折不折行按当前句放大和开合上限定，所以升级开关也算）
   const relayoutKey = `${settings.currentScale}|${settings.lyricLayout}|${settings.fontSize}|${listen.font}|${settings.bold}|${lab.lyricShape}`;
   const relayoutKeyRef = useRef(relayoutKey);
-  // 前奏/纯音乐：正文（可用行）未开始时居中展示歌曲信息
-  const introVisible = !uiHideLyrics && !!songTitle && (lines.length === 0 || usableCurrent(lines, currentTime * 1000) === -1);
+  // 前奏/纯音乐：正文（可用行）未开始时居中展示歌曲信息（只在进出前奏时翻转状态，避免每 250ms 触发重渲染）
+  const [inIntro, setInIntro] = useState(() => lines.length === 0 || usableCurrent(lines, audioPlayer.position() * 1000) === -1);
+  const inIntroRef = useRef(inIntro);
+  inIntroRef.current = inIntro;
+  useLayoutEffect(() => {
+    const next = lines.length === 0 || usableCurrent(lines, audioPlayer.position() * 1000) === -1;
+    if (next !== inIntroRef.current) {
+      inIntroRef.current = next;
+      setInIntro(next);
+    }
+  }, [lines, songKey]);
+  const introVisible = !uiHideLyrics && !!songTitle && inIntro;
 
   // 稳态 k=1 下切歌新挂载 .lyrics-intro 时同步当前 --lk，避免按 initial-value: 0 闪显
   useLayoutEffect(() => {
@@ -959,6 +968,11 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, o
     };
 
     const frame = (now: number): void => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        last = now;
+        raf = requestAnimationFrame(frame);
+        return;
+      }
       const dt = clamp((now - last) / 1000, 0.001, 0.05);
       last = now;
       dtRef = dt;
@@ -1060,6 +1074,11 @@ export function LyricsLayer({ lines, frameBus, songKey, songTitle, songArtist, o
 
       // 三身份：current / next / nextNext（跳过不可用行）
       const cur = usableCurrent(lines, t);
+      const nextInIntro = lines.length === 0 || cur === -1;
+      if (nextInIntro !== inIntroRef.current) {
+        inIntroRef.current = nextInIntro;
+        setInIntro(nextInIntro);
+      }
       const next = cur >= 0 ? usableNext(lines, cur) : -1;
       const nextNext = next >= 0 ? usableNext(lines, next) : -1;
       const wanted: Array<{ idx: number; role: Role }> = [];

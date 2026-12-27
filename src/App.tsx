@@ -421,7 +421,10 @@ export default function App() {
   // 音质档位：随当前歌曲变化拉取可用列表（桌面版）。兜底到别的平台供流时，列的是那个平台的档位
   useEffect(() => {
     const song = playerState.song;
-    if (!song || !hasDesktopAPI() || !song.sourceId) return;
+    if (!song || !hasDesktopAPI() || !song.sourceId) {
+      audioPlayer.setQualities([]);
+      return;
+    }
     let cancelled = false;
     window.nebulaAPI!
       .songQualities(streamTrack(song))
@@ -436,10 +439,12 @@ export default function App() {
               /* ignore */
             }
           }
+        } else {
+          audioPlayer.setQualities([]);
         }
       })
       .catch(() => {
-        /* 无音质列表时隐藏切换入口 */
+        if (!cancelled) audioPlayer.setQualities([]);
       });
     return () => {
       cancelled = true;
@@ -522,7 +527,7 @@ export default function App() {
     const m = audioPlayer.getState().mode;
     const label = m === 'sequential' ? '顺序播放' : m === 'repeat-one' ? '单曲循环' : '随机播放';
     setModeToast(label); // 停留时长由 useOverlays 统一计时（2.4s）
-  }, []);
+  }, [setModeToast]);
 
   /** 组合层接线：壁纸应用结果 → useBackground 设背景（壁纸库自己播完退出动画后关闭）。 */
   const handleWallpaperApply = useCallback(
@@ -645,12 +650,16 @@ export default function App() {
 
   const handleClearCurrentPlaylist = useCallback(() => playlist.setCurrent(null), [playlist.setCurrent]);
 
-  const effectiveBgSetting: BackgroundSetting =
-    bgSetting.type === 'cover'
-      ? playerState.song?.cover
-        ? { type: 'image', url: playerState.song.cover }
-        : { type: 'preset', id: 'midnight' }
-      : bgSetting;
+  const coverUrl = playerState.song?.cover;
+  const effectiveBgSetting: BackgroundSetting = useMemo(
+    () =>
+      bgSetting.type === 'cover'
+        ? coverUrl
+          ? { type: 'image', url: coverUrl }
+          : { type: 'preset', id: 'midnight' }
+        : bgSetting,
+    [bgSetting, coverUrl],
+  );
 
   // 界面设置 context（低频；App 组合层持有状态与 setter）
   const interfaceSettingsValue = useMemo(

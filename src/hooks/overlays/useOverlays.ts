@@ -40,13 +40,27 @@ export function useOverlays() {
   const [listenPane, setListenPane] = useState<InfoModalState | null>(null);
   const listenOpenRef = useRef(false);
   listenOpenRef.current = nowPlayingOpen;
+  // 异步路由序号：快速连续点开多个歌手/专辑时，晚到的旧请求不再把已打开的新面板顶掉
+  const reqSeqRef = useRef(0);
   const showInfo = useCallback((s: InfoModalState) => {
+    reqSeqRef.current++;
     if (listenOpenRef.current) setListenPane(s);
     else setInfoModal(s);
   }, []);
+  const setInfoModalGuarded = useCallback((next: InfoModalState | null) => {
+    reqSeqRef.current++;
+    setInfoModal(next);
+  }, []);
+  const setListenPaneGuarded = useCallback((next: InfoModalState | null) => {
+    reqSeqRef.current++;
+    setListenPane(next);
+  }, []);
   // 收起听音空间时右栏回到歌词
   useEffect(() => {
-    if (!nowPlayingOpen) setListenPane(null);
+    if (!nowPlayingOpen) {
+      reqSeqRef.current++;
+      setListenPane(null);
+    }
   }, [nowPlayingOpen]);
   const [modeToast, setModeToast] = useState('');
   // Toast 自动消失（NEBULA_UI_SYSTEM §9.6）：短提示 2.4s，较长的说明提示 4.2s 方便看完；文字变了就重新计时
@@ -128,21 +142,29 @@ export function useOverlays() {
   const openArtistByName = useCallback((name: string, track?: Track) => {
     const song = track ?? audioPlayer.getState().song;
     if (!song || !hasDesktopAPI()) return;
+    const seq = ++reqSeqRef.current;
+    const commit = (s: InfoModalState) => {
+      if (seq !== reqSeqRef.current) return;
+      if (listenOpenRef.current) setListenPane(s);
+      else setInfoModal(s);
+    };
     const fallbackToNameRoute = () => {
+      if (seq !== reqSeqRef.current) return;
       window.nebulaAPI!
         .resolveArtistByName(name)
         .then((r) => {
           if (r.ok && r.data) {
-            showInfo({ kind: 'artist', platform: r.data.platform, artistId: r.data.id, artistName: r.data.name });
+            commit({ kind: 'artist', platform: r.data.platform, artistId: r.data.id, artistName: r.data.name });
           } else {
-            showInfo({ kind: 'song', track: song });
+            commit({ kind: 'song', track: song });
           }
         })
-        .catch(() => showInfo({ kind: 'song', track: song }));
+        .catch(() => commit({ kind: 'song', track: song }));
     };
     window.nebulaAPI!
       .songDetail(toBackendTrack(song))
       .then((res) => {
+        if (seq !== reqSeqRef.current) return;
         if (!res.ok || !res.data) {
           fallbackToNameRoute();
           return;
@@ -155,7 +177,7 @@ export function useOverlays() {
           parts.some((p) => p === a.name || p.includes(a.name) || a.name.includes(p)),
         );
         if (match.length === 1) {
-          showInfo({
+          commit({
             kind: 'artist',
             platform: res.data.platform,
             artistId: match[0]!.id,
@@ -166,7 +188,7 @@ export function useOverlays() {
         }
       })
       .catch(fallbackToNameRoute);
-  }, [showInfo]);
+  }, []);
 
   /**
    * 专辑点击 → 专辑详情弹层。netease/qq 带 id 直接打开；其他平台（酷狗/汽水/Spotify）
@@ -180,22 +202,28 @@ export function useOverlays() {
       return;
     }
     if (!hasDesktopAPI()) return;
+    const seq = ++reqSeqRef.current;
     window.nebulaAPI!
       .resolveAlbumByTitle(albumName, artistName)
       .then((res) => {
+        if (seq !== reqSeqRef.current) return;
         if (res.ok && res.data) {
-          showInfo({
+          const next: InfoModalState = {
             kind: 'album',
             platform: res.data.platform,
             albumId: res.data.id,
             albumName: res.data.name,
             albumArtist: res.data.artist,
-          });
+          };
+          if (listenOpenRef.current) setListenPane(next);
+          else setInfoModal(next);
         } else {
           setModeToast(`未找到专辑《${albumName}》`);
         }
       })
-      .catch(() => setModeToast(`未找到专辑《${albumName}》`));
+      .catch(() => {
+        if (seq === reqSeqRef.current) setModeToast(`未找到专辑《${albumName}》`);
+      });
   }, [showInfo]);
 
   /**
@@ -208,21 +236,27 @@ export function useOverlays() {
       return;
     }
     if (!hasDesktopAPI()) return;
+    const seq = ++reqSeqRef.current;
     window.nebulaAPI!
       .resolveArtistByName(name)
       .then((res) => {
+        if (seq !== reqSeqRef.current) return;
         if (res.ok && res.data) {
-          showInfo({
+          const next: InfoModalState = {
             kind: 'artist',
             platform: res.data.platform,
             artistId: res.data.id,
             artistName: res.data.name,
-          });
+          };
+          if (listenOpenRef.current) setListenPane(next);
+          else setInfoModal(next);
         } else {
           setModeToast(`未找到歌手「${name}」`);
         }
       })
-      .catch(() => setModeToast(`未找到歌手「${name}」`));
+      .catch(() => {
+        if (seq === reqSeqRef.current) setModeToast(`未找到歌手「${name}」`);
+      });
   }, [showInfo]);
 
   /** 歌手页点播：追加到当前曲库队列播放（不打断歌单本身）。听音空间里点播时听音空间保持打开，只换歌。 */
@@ -237,7 +271,7 @@ export function useOverlays() {
     contextMenuRef,
     infoModal,
     listenPane,
-    setListenPane,
+    setListenPane: setListenPaneGuarded,
     nowPlayingOpen,
     modeToast,
     openContextMenu,
@@ -253,6 +287,6 @@ export function useOverlays() {
     playArtistTrack,
     setNowPlayingOpen,
     setModeToast,
-    setInfoModal,
+    setInfoModal: setInfoModalGuarded,
   };
 }

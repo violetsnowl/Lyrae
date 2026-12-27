@@ -139,7 +139,6 @@ export function useStage({
   const hoveredIdRef = useRef<number | null>(null);
   hoveredIdRef.current = hoveredId;
   const [visibleIds, setVisibleIds] = useState<number[]>([]);
-  const [revealedCount, setRevealedCount] = useState(() => songs.length);
   const [failedIds, setFailedIds] = useState<ReadonlySet<number>>(new Set());
   const [likedIds, setLikedIds] = useState<ReadonlySet<number>>(new Set());
   const [importing, setImporting] = useState(false);
@@ -147,7 +146,7 @@ export function useStage({
   const stageRef = useRef<HTMLDivElement>(null);
   const cardEls = useRef(new Map<number, HTMLElement>());
   const visibleRef = useRef(new Set<number>());
-  const revealedRef = useRef(revealedCount);
+  const revealedRef = useRef(songs.length);
   const songsRef = useRef(songs);
   songsRef.current = songs;
   const revealTimerRef = useRef<number | null>(null);
@@ -246,11 +245,14 @@ export function useStage({
 
   const registerEl = useCallback((id: number, el: HTMLElement | null) => {
     if (el) {
+      const prev = cardEls.current.get(id);
+      if (prev && prev !== el) unregisterProximity(prev);
       cardEls.current.set(id, el);
       registerProximity(el);
     } else {
+      const prev = cardEls.current.get(id);
       cardEls.current.delete(id);
-      unregisterProximity(el);
+      if (prev) unregisterProximity(prev);
     }
   }, []);
 
@@ -320,7 +322,7 @@ export function useStage({
     const hit = p ? document.elementFromPoint(p.x, p.y) : null;
     const card = cardEls.current.get(hoveredId);
     if (!card || !hit || !card.contains(hit)) setHoveredId(null);
-  });
+  }, [menuOpen, hoveredId]);
 
   /**
    * 星云的一帧（#133）：查镜头周围的卡片 → 过透镜投影 → 太小 / 超出上限的画成星，其余挂成卡片；
@@ -869,7 +871,6 @@ export function useStage({
       }
       restoreAudioAndRecordBaseline(restored, s, recordBaseline);
       libraryService.restoreSongs(restored);
-      setRevealedCount(restored.length);
       revealedRef.current = restored.length;
       visibleRef.current = new Set();
       setVisibleIds([]);
@@ -907,11 +908,9 @@ export function useStage({
   const startProgressiveReveal = useCallback((total: number, onDone?: () => void) => {
     if (revealTimerRef.current !== null) window.clearInterval(revealTimerRef.current);
     revealedRef.current = 0;
-    setRevealedCount(0);
     const batch = Math.max(1, Math.ceil(total / 40));
     const timer = window.setInterval(() => {
       revealedRef.current = Math.min(total, revealedRef.current + batch);
-      setRevealedCount(revealedRef.current);
       controllerRef.current?.refresh();
       if (revealedRef.current >= total) {
         window.clearInterval(timer);

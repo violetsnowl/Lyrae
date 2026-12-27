@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
-import { useAudioPlayer } from '../../lib/audio/useAudioPlayer';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { usePlayback } from '../../hooks/playback/PlaybackContext';
 import type { Track } from '../../lib/catalog';
 import type { LyricLineUI } from '../../lib/lyrics';
 import type { DesktopTrack } from '../../lib/playlist/ipcClient';
@@ -247,7 +247,7 @@ export const ListenSpace = memo(function ListenSpace({
   onOpenComments,
   onPlayArtistTrack,
 }: ListenSpaceProps) {
-  const state = useAudioPlayer();
+  const state = usePlayback();
   const settings = useListenSettings();
   const song = state.song;
   const [phase, setPhase] = useState<Phase>('closed');
@@ -266,11 +266,18 @@ export const ListenSpace = memo(function ListenSpace({
       : { key: `ph-${song?.hue1 ?? ''}-${song?.hue2 ?? ''}`, url: '', style: { background: placeholderBg(song?.hue1, song?.hue2) } },
     onLost,
   );
-  const hasTranslation = lines.some((l) => !!l.translation);
-  // 有读音（罗马音或假名注音，#172）才出现读音开关
-  const hasRoman = lines.some((l) => !!l.roman || !!l.ruby?.length);
-  // 日语歌（#173）：读音按钮带一个悬停 / 右键小面板，选罗马音、汉字注音
-  const hasJa = lines.some((l) => !!l.ja);
+  const { hasTranslation, hasRoman, hasJa } = useMemo(() => {
+    let tr = false;
+    let rom = false;
+    let ja = false;
+    for (const l of lines) {
+      if (l.translation) tr = true;
+      if (l.roman || l.ruby?.length) rom = true;
+      if (l.ja) ja = true;
+      if (tr && rom && ja) break;
+    }
+    return { hasTranslation: tr, hasRoman: rom, hasJa: ja };
+  }, [lines]);
 
   // 切歌取词加载三点：用 useLayoutEffect 在浏览器绘制前同步挂上 .is-arrive，杜绝首帧满显后突然拉黑再淡入的闪跳
   const shown = phase === 'in' || phase === 'open';
@@ -492,7 +499,7 @@ export const ListenSpace = memo(function ListenSpace({
         <div className="ls-pane-host">
           {pane && (
             <InfoPane
-              key={`${pane.kind}-${pane.artistId ?? ''}-${pane.albumId ?? ''}-${pane.albumName ?? ''}`}
+              key={`${pane.kind}-${pane.platform ?? ''}-${pane.track?.source ?? ''}:${pane.track?.sourceId ?? pane.track?.id ?? ''}-${pane.artistId ?? ''}-${pane.albumId ?? ''}-${pane.albumName ?? ''}`}
               pane={pane}
               onBack={onPaneBack}
               onOpenArtist={onOpenArtist}

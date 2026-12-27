@@ -16,6 +16,8 @@ export type Tone = [number, number, number];
 const CACHE_KEY = 'music-nebula.cover-tones.v1';
 const CONCURRENCY = 8;
 const SIZE = 24;
+/** 本地持久化与内存缓存 LRU 上限：防止换多张大歌单后把同源 localStorage 配额吃爆（每条约 120–180B，3500 条约 0.5MB）。 */
+const MAX_TONES = 3500;
 
 // ---------------------------------------------------------------- 色彩换算
 
@@ -116,6 +118,16 @@ let saveTimer = 0;
 let snapshot = { done: 0, total: 0, version: 0 };
 const subs = new Set<() => void>();
 
+function touchTone(url: string, value: Cached): void {
+  if (tones.has(url)) tones.delete(url);
+  tones.set(url, value);
+  while (tones.size > MAX_TONES) {
+    const oldest = tones.keys().next().value;
+    if (oldest === undefined) break;
+    tones.delete(oldest);
+  }
+}
+
 function loadCache(): void {
   if (loaded) return;
   loaded = true;
@@ -123,12 +135,24 @@ function loadCache(): void {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return;
     const obj = JSON.parse(raw) as Record<string, number[] | 0>;
+    const entries = Object.entries(obj);
+    let trimmed = false;
     // 以前没取到也会存成 0，分不出是哪一种：都当没取过。以前存的可能是别的尺寸的地址（#481），颜色一样，换成现在的写法接着用
-    for (const [k, v] of Object.entries(obj)) {
+    for (const [k, v] of entries) {
       const url = coverAt(k, 'card');
       // YouTube 换图以前的颜色混进了黑边，要重算（#482）
-      if (v && (url === k || !k.includes('.ytimg.com/'))) tones.set(url, [v[0]!, v[1]!, v[2]!]);
+      if (v && (url === k || !k.includes('.ytimg.com/'))) {
+        if (tones.has(url)) tones.delete(url);
+        tones.set(url, [v[0]!, v[1]!, v[2]!]);
+      }
     }
+    while (tones.size > MAX_TONES) {
+      const oldest = tones.keys().next().value;
+      if (oldest === undefined) break;
+      tones.delete(oldest);
+      trimmed = true;
+    }
+    if (trimmed) saveSoon();
   } catch {
     /* 缓存坏了就重新取 */
   }
@@ -143,7 +167,19 @@ function saveSoon(): void {
       for (const [k, v] of tones) if (v) obj[k] = v.map((n) => Math.round(n * 1000) / 1000);
       localStorage.setItem(CACHE_KEY, JSON.stringify(obj));
     } catch {
-      /* 存不下就只在这次有效 */
+      /* 存不下就缩半后再试一次，避免写爆配额波及同源其他设置 */
+      try {
+        while (tones.size > Math.floor(MAX_TONES / 2)) {
+          const oldest = tones.keys().next().value;
+          if (oldest === undefined) break;
+          tones.delete(oldest);
+        }
+        const obj: Record<string, number[]> = {};
+        for (const [k, v] of tones) if (v) obj[k] = v.map((n) => Math.round(n * 1000) / 1000);
+        localStorage.setItem(CACHE_KEY, JSON.stringify(obj));
+      } catch {
+        /* 仍存不下就只在这次有效 */
+      }
     }
   }, 1500);
 }
@@ -198,7 +234,7 @@ function keepTone(url: string, img: HTMLImageElement): void {
   } catch {
     /* 跨域被拦（画布被污染）时拿不到像素 */
   }
-  tones.set(url, tone ?? 0);
+  touchTone(url, tone ?? 0);
   if (tone) saveSoon();
   if (!missing.delete(url) || !tone) return;
   owed += want.get(url)!;
@@ -242,7 +278,11 @@ export function toneOf(url: string | undefined): Tone | null {
   if (!url) return null;
   loadCache();
   const v = tones.get(url);
-  return v ? v : null;
+  if (!v) return null;
+  // LRU 命中保鲜：正在用的封面留在最近位置，不被淘汰
+  tones.delete(url);
+  tones.set(url, v);
+  return v;
 }
 
 function subscribe(f: () => void): () => void {

@@ -176,7 +176,11 @@ export class CookieStore {
   private load(): void {
     try {
       const raw = fs.readFileSync(this.file, 'utf-8');
-      this.data = JSON.parse(raw) as Partial<Record<CookieKey, CookieRecord>>;
+      const parsed = JSON.parse(raw) as unknown;
+      this.data =
+        parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+          ? (parsed as Partial<Record<CookieKey, CookieRecord>>)
+          : {};
     } catch {
       this.data = {};
     }

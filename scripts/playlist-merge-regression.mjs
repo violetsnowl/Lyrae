@@ -515,6 +515,68 @@ try {
     durationSec: 210,
   });
 
+  // 12. v2 分片持久化：轻量索引不含 tracks、单歌单独立分片、rename 不重写分片、兼容 v1 旧文件迁移
+  const shardDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nebula-merged-shard-'));
+  try {
+    const sharded = new api.MergedPlaylistStore(shardDir);
+    sharded.save({
+      id: 'sh-1',
+      name: 'Sharded Mix',
+      covers: merged.covers,
+      sources: [{ platform: 'qq', id: 'pl-qq', name: 'QQ' }],
+      trackCount: merged.tracks.length,
+      dedupCount: 0,
+      createdAt: 1000,
+      updatedAt: 2000,
+      tracks: merged.tracks,
+    });
+    const idxRaw = JSON.parse(fs.readFileSync(path.join(shardDir, 'merged-playlists.json'), 'utf8'));
+    assert.equal(idxRaw.version, 2, '新落盘索引应为 v2 分片格式');
+    assert.equal('tracks' in idxRaw.items[0], false, 'v2 轻量索引不应内联 tracks');
+    const shardFile = path.join(shardDir, 'merged-playlists', 'sh-1.json');
+    assert.equal(fs.existsSync(shardFile), true, '应生成独立曲目分片文件');
+    const beforeMtime = fs.statSync(shardFile).mtimeMs;
+    sharded.rename('sh-1', 'Sharded Mix v2');
+    assert.equal(fs.statSync(shardFile).mtimeMs, beforeMtime, 'rename 只改轻量索引，不得重写分片大文件');
+    assert.equal(new api.MergedPlaylistStore(shardDir).get('sh-1').tracks.length, merged.tracks.length);
+
+    // 模拟旧版 v1 单文件无缝读取与迁移
+    const legacyDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nebula-merged-v1-'));
+    try {
+      fs.writeFileSync(
+        path.join(legacyDir, 'merged-playlists.json'),
+        JSON.stringify({
+          version: 1,
+          items: [
+            {
+              id: 'leg-1',
+              name: 'Legacy Mix',
+              covers: [],
+              sources: [{ platform: 'qq', id: 'p1', name: 'P1' }],
+              trackCount: 1,
+              dedupCount: 0,
+              createdAt: 100,
+              updatedAt: 200,
+              tracks: [makeTrack({ platform: 'qq', sourceId: 'leg-t1' })],
+            },
+          ],
+        }),
+        'utf8',
+      );
+      const legStore = new api.MergedPlaylistStore(legacyDir);
+      assert.equal(legStore.list().length, 1);
+      assert.equal(legStore.get('leg-1').tracks[0].sourceId, 'leg-t1');
+      legStore.rename('leg-1', 'Legacy Migrated');
+      const migratedIdx = JSON.parse(fs.readFileSync(path.join(legacyDir, 'merged-playlists.json'), 'utf8'));
+      assert.equal(migratedIdx.version, 2);
+      assert.equal(new api.MergedPlaylistStore(legacyDir).get('leg-1').tracks[0].sourceId, 'leg-t1');
+    } finally {
+      fs.rmSync(legacyDir, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(shardDir, { recursive: true, force: true });
+  }
+
   console.log(`✔ playlist-merge-regression passed (2000 tracks merged in ${elapsed}ms)`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

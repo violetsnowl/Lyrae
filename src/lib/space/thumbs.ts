@@ -10,6 +10,8 @@ import { smallCovers } from './smallCovers';
 const BIG = 72;
 const SMALL = 18;
 const CONCURRENCY = 6;
+/** 缩略图画布 LRU 上限：每条占 72px + 18px 两块画布，切多个大歌单时及时释放旧画布避免渲染/GPU 内存无限涨。 */
+const MAX_THUMBS = 1600;
 
 export interface ThumbPair {
   big: CanvasImageSource;
@@ -20,6 +22,26 @@ export interface ThumbPair {
 const cache = new Map<string, ThumbPair | null>();
 const listeners = new Set<() => void>();
 let notifyTimer = 0;
+
+function releaseThumb(pair: ThumbPair | null | undefined): void {
+  if (!pair) return;
+  if (pair.big instanceof HTMLCanvasElement) pair.big.width = pair.big.height = 0;
+  if (pair.small instanceof HTMLCanvasElement) pair.small.width = pair.small.height = 0;
+}
+
+function putThumb(url: string, val: ThumbPair | null): void {
+  if (cache.has(url)) {
+    releaseThumb(cache.get(url));
+    cache.delete(url);
+  }
+  cache.set(url, val);
+  while (cache.size > MAX_THUMBS) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    releaseThumb(cache.get(oldest));
+    cache.delete(oldest);
+  }
+}
 
 function notify(): void {
   if (notifyTimer) return;
@@ -50,7 +72,8 @@ const covers = smallCovers(CONCURRENCY, (url, img) => {
   // 分两步缩到 18px（72 → 36 → 18），比一步缩清楚
   const mid = big && roundedCanvas(BIG / 2, (ctx) => ctx.drawImage(big, 0, 0, BIG / 2, BIG / 2));
   const small = mid && roundedCanvas(SMALL, (ctx) => ctx.drawImage(mid, 0, 0, SMALL, SMALL));
-  cache.set(url, big && small ? { big, small } : null);
+  if (mid) mid.width = mid.height = 0;
+  putThumb(url, big && small ? { big, small } : null);
   notify();
 });
 
@@ -63,7 +86,11 @@ export function keepThumbs(urls: string[]): void {
 export function thumbOf(url: string | undefined, px: number): CanvasImageSource | null {
   if (!url) return null;
   const e = cache.get(url);
-  if (e) return px < 26 ? e.small : e.big;
+  if (e) {
+    cache.delete(url);
+    cache.set(url, e);
+    return px < 26 ? e.small : e.big;
+  }
   if (e === undefined && !covers.has(url)) covers.ask([url]);
   return null;
 }

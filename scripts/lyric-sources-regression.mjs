@@ -1259,4 +1259,33 @@ await test('原曲是汽水（#216）：实际出声那首没歌词、别家也�
   await new LyricService(map).fetchLyric(song({ platform: 'qishui', sourceId: '700', id: 'qishui:700' }));
   assert.equal(asked, 1, '本平台出声：只作为主歌词取一次');
 });
+await test('缓存命中补充层回查受 30 分钟冷却约束，不每次切回都重复打 AMLL；CookieStore 读到 null 文件不崩', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lyrae-backfill-cd-'));
+  try {
+    const cache = new api.LyricCache(dir);
+    let amllCalls = 0;
+    const amll = { lookup: async () => { amllCalls++; return null; } };
+    const qq = { fetchLyric: async () => ({ raw: '[00:01.00]hello', lines: [{ timeMs: 1000, text: 'hello' }], source: 'qq' }) };
+    const svc = new LyricService({ qq, netease: { searchSongs: async () => [], fetchLyric: async () => null }, kugou: {} }, cache, { amll });
+    const t = song({ platform: 'qq', sourceId: 'cd1', extra: { songId: 12345 } });
+    await svc.fetchLyric(t);
+    await sleep(30);
+    const afterFirst = amllCalls;
+    // 连续两次命中缓存：冷却期内不得反复打 AMLL
+    await svc.fetchLyric(t);
+    await sleep(30);
+    await svc.fetchLyric(t);
+    await sleep(30);
+    assert.ok(amllCalls <= afterFirst + 1, `缓存命中后不应每次切歌都重打 AMLL（afterFirst=${afterFirst}, now=${amllCalls}）`);
+
+    // CookieStore 面对 null / 非对象 JSON 文件应安全回落为空对象且可继续 set
+    const badCookieFile = path.join(dir, 'null-cookies.json');
+    fs.writeFileSync(badCookieFile, 'null', 'utf8');
+    const cs = new api.CookieStore(badCookieFile);
+    cs.set('netease', 'MUSIC_U=ok123');
+    assert.equal(cs.has('netease'), true);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
 say(`歌词新来源回归 ${passed}/${passed}`);

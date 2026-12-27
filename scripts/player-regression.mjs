@@ -321,6 +321,24 @@ test('同一首放过一段后再次断流仍会重取，原地反复断才跳�
  p.el.currentTime=150;p.el.fail();await tick();assert.equal(p.state.song.id,1);assert.equal(p.el.currentTime,150);
  p.el.currentTime=152;p.el.fail();await wait(450);assert.equal(p.state.song.id,2);
 });
+test('switchSource 在媒体未就绪时保留 state.currentTime，跨平台切源清空旧音质列表',async p=>{
+ const t=track(1,'https://audio.test/a.mp3');
+ p.playSong(t,[t]);await tick();
+ p.setQualities([{level:'flac',label:'无损'}]);
+ p.state.currentTime=77;p.el.currentTime=0;
+ p.switchSource('https://audio.test/b.mp3',{quality:'320k',via:{platform:'qq',sourceId:'q1'}});
+ assert.equal(p.el.currentTime,77,'el.currentTime 为 0 时应沿用 state.currentTime 落位');
+ assert.deepEqual(p.state.qualities,[],'跨平台切源后旧平台音质档位应清空');
+});
+test('repeat-one 循环重播进入 loading 并启动 stall 保护',async p=>{
+ const t=track(1,'https://audio.test/loop.mp3');
+ p.setMode('repeat-one');
+ p.playSong(t,[t]);await tick();
+ p.el.play=()=>new Promise(()=>{});
+ p.el.ended=true;p.el.dispatchEvent(new Event('ended'));
+ assert.equal(p.state.loading,true,'单曲循环重播缓冲期间应标记 loading');
+ assert.equal(p.stallTimer!==null,true,'单曲循环重播必须启动 stallTimer 防网络挂死');
+});
 let failed=0;
 for (const c of cases) { const p=make(); try { await c.run(p); console.log(`通过 ${c.name}`); } catch(e) { failed++; console.log(`失败 ${c.name}: ${e.message}`); } finally { p.stop(); } }
 audioPlayer.stop();

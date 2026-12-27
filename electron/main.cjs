@@ -71,6 +71,10 @@ if (!app.requestSingleInstanceLock()) {
 const logger = createFileLogger({ dir: path.join(app.getPath('userData'), 'logs'), name: 'main.log' });
 mirrorConsole(logger);
 process.on('uncaughtExceptionMonitor', (err, origin) => logger.write('ERROR', `[主进程] 未捕获异常（${origin}）：${err && err.stack ? err.stack : err}`));
+process.on('unhandledRejection', (reason) => {
+  const detail = reason instanceof Error && reason.stack ? reason.stack : String(reason);
+  logger.write('ERROR', `[主进程] 未处理的 Promise 拒绝：${detail}`);
+});
 console.log(
   `[启动] Lyrae ${app.getVersion()} electron=${process.versions.electron} ${process.platform}-${process.arch} packaged=${app.isPackaged} userData=${app.getPath('userData')}`,
 );
@@ -885,6 +889,7 @@ app.whenReady().then(async () => {
   );
   // 歌词磁盘缓存 + 自定义覆盖（存 userData，跨重启保留）
   const lyricCache = new LyricCache(app.getPath('userData'));
+  const lyricOverrides = new LyricOverrides(app.getPath('userData'));
   // 逐字歌词的额外来源：AMLL 社区库（只带歌曲 id，不带 Cookie）、Apple Music（没有登录标记时不碰页面引擎）
   const lyricService = new LyricService(adapters, lyricCache, {
     amll: new AmllLyrics(http),
@@ -894,7 +899,7 @@ app.whenReady().then(async () => {
         mainWindow.webContents.send('nebula:lyric-updated', info);
       }
     },
-  }, new LyricOverrides(app.getPath('userData')));
+  }, lyricOverrides);
   // 壁纸库网格的低分辨率预览小片缓存在 userData/wallpaper-previews（原视频换了按版本号自动作废）
   // 场景壁纸的高清静帧缓存在 userData/wallpaper-stills
   // 场景壁纸实时运行：本机 WE 在屏幕外的无边框窗口里跑，渲染进程采集该窗口当背景
@@ -922,9 +927,6 @@ app.whenReady().then(async () => {
     },
   });
   void wallpaperLive.closeStale();
-  app.on('before-quit', () => {
-    void wallpaperLive.stop();
-  });
   const wallpaperLibrary = new WallpaperLibrary(
     path.join(app.getPath('userData'), 'wallpaper-previews'),
     path.join(app.getPath('userData'), 'wallpaper-stills'),
@@ -1170,10 +1172,23 @@ app.whenReady().then(async () => {
     return updater.quitAndInstall();
   });
   ipcMain.handle('nebula:update:open-download', (event) => fromMainWindow(event) && updater.openDownload());
-  app.once('before-quit', () => {
+  let asyncCleanupState = 'idle'; // 'idle' | 'running' | 'done'
+  app.on('before-quit', (event) => {
     isQuitting = true;
     updater.dispose();
     trayShell?.dispose();
+    if (asyncCleanupState === 'done') return;
+    event.preventDefault();
+    if (asyncCleanupState === 'running') return;
+    asyncCleanupState = 'running';
+    // 给实时壁纸停机与歌词缓存落盘最多 1.5s，超时直接退出不卡住关机/重启
+    Promise.race([
+      Promise.allSettled([wallpaperLive.stop(), lyricCache.flush(), lyricOverrides.flush()]),
+      new Promise((resolve) => setTimeout(resolve, 1500)),
+    ]).finally(() => {
+      asyncCleanupState = 'done';
+      app.quit();
+    });
   });
   // 只放行 http / https / mailto（file: / ms-settings: / search-ms: 等会让系统直接打开本机的东西）
   ipcMain.handle('nebula:open-external', (_event, payload) => {

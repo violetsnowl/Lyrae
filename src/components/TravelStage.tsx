@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { TravelSpace } from './TravelSpace';
 import { hasWebGL2 } from './travel/glCore';
 import { audioPlayer } from '../lib/audio/AudioPlayer';
-import { useAudioPlayer } from '../lib/audio/useAudioPlayer';
+import { usePlayback } from '../hooks/playback/PlaybackContext';
 import { useInterfaceSettingsContext } from '../hooks/interfaceSettings/InterfaceSettingsContext';
 import type { LyricLineUI } from '../lib/lyrics';
 import type { Track } from '../lib/catalog';
@@ -110,7 +110,7 @@ function TravelStageFlat({ lines, songKey, lsOpen, song, cards, onNotice }: Trav
   const active = lab.stageMode === 'travel';
   const listen = useListenSettings();
   const { lyricSettings: settings } = useInterfaceSettingsContext();
-  const playState = useAudioPlayer();
+  const playState = usePlayback();
   const playingRef = useRef(playState.playing);
   playingRef.current = playState.playing;
   const lsOpenRef = useRef(lsOpen);
@@ -313,6 +313,10 @@ function TravelStageFlat({ lines, songKey, lsOpen, song, cards, onNotice }: Trav
     const reduceMotion = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
     const tick = (now: number) => {
       raf = requestAnimationFrame(tick);
+      if (typeof document !== 'undefined' && document.hidden) {
+        last = now;
+        return;
+      }
       const dt = clamp((now - last) / 1000, 0.001, 0.05);
       last = now;
       const playing = playingRef.current;

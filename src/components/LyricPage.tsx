@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { audioPlayer } from '../lib/audio/AudioPlayer';
-import { useAudioPlayer } from '../lib/audio/useAudioPlayer';
+import { usePlayback } from '../hooks/playback/PlaybackContext';
 import { useInterfaceSettingsContext } from '../hooks/interfaceSettings/InterfaceSettingsContext';
 import type { LyricLineUI } from '../lib/lyrics';
 import { listenBus } from '../lib/listenMode';
@@ -225,7 +225,7 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
   const listen = useListenSettings();
   const showTranslation = listen.translation;
   const { lyricSettings: settings } = useInterfaceSettingsContext();
-  const playState = useAudioPlayer();
+  const playState = usePlayback();
   const playingRef = useRef(playState.playing);
   playingRef.current = playState.playing;
   const rootRef = useRef<HTMLDivElement>(null);
@@ -261,7 +261,7 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
     const d = document.documentElement.dataset;
     d.stageMode = 'page';
     return () => {
-      delete d.stageMode;
+      if (d.stageMode === 'page') delete d.stageMode;
     };
   }, [active]);
 
@@ -442,11 +442,14 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
           l.el.classList.toggle('is-vert', l.vert);
           measureLine(l, S0);
           // 浮起量按字号封顶（lyric-page.css 的 --lfk）：相当于不超过 52px 的字，粗大写（满版齐行 / 书脊）再乘 .7
+          // 先集中读取计算字号、再集中写入样式变量，避免逐字读写交错触发多次回流
           const heavy = l.el.classList.contains('lt-heavy') ? 0.7 : 1;
-          for (const u of l.units) {
+          const lfkVals = l.units.map((u) => {
+            if (u.classList.contains('lp-still')) return '0.000';
             const fpx = parseFloat(getComputedStyle(u).fontSize) || 40;
-            u.style.setProperty('--lfk', (u.classList.contains('lp-still') ? 0 : Math.min(1, 52 / fpx) * heavy).toFixed(3));
-          }
+            return (Math.min(1, 52 / fpx) * heavy).toFixed(3);
+          });
+          l.units.forEach((u, idx) => u.style.setProperty('--lfk', lfkVals[idx]!));
         }
         pg.el.classList.remove('is-measuring');
         pg.hooks = pg.tpl.finish?.(pg.ctx) || null;
@@ -1137,6 +1140,11 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
     };
 
     const tick = (now: number) => {
+      if (typeof document !== 'undefined' && document.hidden) {
+        last = now;
+        raf = requestAnimationFrame(tick);
+        return;
+      }
       const dt = clamp((now - last) / 1000, 0.001, 0.05);
       last = now;
       const playing = playingRef.current;
@@ -1271,6 +1279,7 @@ export function LyricPage({ lines, loading = false, songKey, lsOpen = false, tit
       root.style.opacity = '0';
       endMorph();
       lsFly?.end();
+      delete probeWin.__nebulaLyricPage;
     };
   }, [active, model, vert, showTranslation, listen.font, songKey, rev]);
 

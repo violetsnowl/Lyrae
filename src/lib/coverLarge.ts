@@ -7,17 +7,28 @@ export function isBlank(img: HTMLImageElement): boolean {
 }
 
 /** 问过的封面有没有高清版（已经下好了才算有）；null = 正在问 */
+const MAX_KNOWN = 1000;
 const known = new Map<string, boolean | null>();
 const waiting = new Map<string, Set<() => void>>();
+
+function remember(cover: string, val: boolean | null): void {
+  if (known.has(cover)) known.delete(cover);
+  known.set(cover, val);
+  while (known.size > MAX_KNOWN) {
+    const oldest = known.keys().next().value;
+    if (oldest === undefined) break;
+    known.delete(oldest);
+  }
+}
 
 function ask(cover: string, large: string, ready: () => void): void {
   const queue = waiting.get(cover) ?? new Set();
   waiting.set(cover, queue.add(ready));
   if (known.has(cover)) return;
-  known.set(cover, null);
+  remember(cover, null);
   const img = new Image();
   img.onload = () => {
-    known.set(cover, !isBlank(img));
+    remember(cover, !isBlank(img));
     waiting.delete(cover);
     queue.forEach((f) => f());
   };
@@ -40,6 +51,15 @@ export function useLargeCover(cover = '', lost = false): { src: string; sharpen:
   useEffect(() => {
     if (lost && known.get(cover)) known.delete(cover);
   }, [lost, cover]);
+  // 卸载或换封面时撤销回调，避免对已卸载组件触发空 redraw
+  useEffect(() => () => {
+    if (!cover) return;
+    const q = waiting.get(cover);
+    if (q) {
+      q.delete(redraw);
+      if (!q.size) waiting.delete(cover);
+    }
+  }, [cover]);
   return {
     src: known.get(cover) ? large : cover,
     sharpen: () => {

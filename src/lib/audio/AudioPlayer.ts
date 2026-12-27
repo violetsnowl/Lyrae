@@ -852,14 +852,18 @@ class AudioPlayer {
   /** 不中断播放地切换音源（音质切换用），保留当前进度与播放状态。 */
   switchSource(url: string, opts?: { quality?: string; keepTime?: boolean; via?: Track['via']; resolvedAt?:number; expiresAt?: number }): void {
     if (!this.state.song) return;
-    const keep = opts?.keepTime !== false ? this.el.currentTime || 0 : 0;
+    const prevPlatform = this.state.song.via?.platform ?? this.state.song.source;
+    const keep = opts?.keepTime !== false ? this.el.currentTime || this.pendingSeek || this.state.currentTime || 0 : 0;
     const wasPlaying = this.wantsPlay;
+    const nextVia = opts && 'via' in opts ? opts.via : this.state.song.via;
+    const nextPlatform = nextVia?.platform ?? this.state.song.source;
     this.state.song = {
       ...this.state.song,
       audio: url,
       quality: opts?.quality ?? this.state.song.quality,
-      via: opts && 'via' in opts ? opts.via : this.state.song.via,
+      via: nextVia,
     };
+    if (nextPlatform !== prevPlatform) this.state.qualities = [];
     const track = this.state.song;
     (track as Track & {resolvedAt?:number}).resolvedAt=opts?.resolvedAt ?? Date.now();
     (track as Track & {expiresAt?:number}).expiresAt=opts?.expiresAt;
@@ -1125,7 +1129,12 @@ class AudioPlayer {
     this.emit();
     if (this.flowNavigation) { this.flowNavigation(1, true); return; }
     if (loop) {
-      if (this.state.song && !this.expired(this.state.song)) { this.el.currentTime=0;this.playCurrent(this.generation); }
+      if (this.state.song && !this.expired(this.state.song)) {
+        this.el.currentTime = 0;
+        this.state.loading = true;
+        this.armStallTimer();
+        this.playCurrent(this.generation);
+      }
       else if (this.state.song) this.loadTrack(this.state.song);
       return;
     }

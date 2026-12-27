@@ -109,6 +109,7 @@ export function WallpaperPicker({ onClose, onApply }: WallpaperPickerProps) {
   const [broken, setBroken] = useState<Record<string, true>>({});
   const jobs = useRef(new Map<string, ClipJob>());
   const tried = useRef(new Set<string>());
+  const blobUrls = useRef(new Set<string>());
 
   const canPlay = useCallback(
     (item: DesktopWallpaperItem): boolean =>
@@ -167,11 +168,19 @@ export function WallpaperPicker({ onClose, onApply }: WallpaperPickerProps) {
     };
   }, []);
 
-  // 关闭时丢弃没录完的小片
+  // 关闭时丢弃没录完的小片，并释放未落盘的预览 blob URL
   useEffect(
     () => () => {
       for (const job of jobs.current.values()) job.cancel();
       jobs.current.clear();
+      for (const url of blobUrls.current) {
+        try {
+          URL.revokeObjectURL(url);
+        } catch {
+          /* ignore */
+        }
+      }
+      blobUrls.current.clear();
     },
     [],
   );
@@ -224,8 +233,9 @@ export function WallpaperPicker({ onClose, onApply }: WallpaperPickerProps) {
         .then(async (blob) => {
           if (!blob || jobs.current.get(id) !== job) return;
           const res = await window.nebulaAPI!.wallpaperSaveClip(id, new Uint8Array(await blob.arrayBuffer()));
-          // 存不下来（超限等）就这次先用内存里的小片
+          // 存不下来（超限等）就这次先用内存里的小片，卸载时统一释放
           const url = res.ok && res.data.saved ? res.data.clipUrl : URL.createObjectURL(blob);
+          if (url.startsWith('blob:')) blobUrls.current.add(url);
           setClipUrls((prev) => ({ ...prev, [id]: url }));
         })
         .catch((e) => {
