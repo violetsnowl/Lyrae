@@ -8,6 +8,15 @@
 不加粗的条目只在这里和发布页显示。读取逻辑见 src/lib/whatsNew.ts。
 -->
 
+## 0.9.6 — 2026-12-29（预发布）
+
+- **液态玻璃与平台图标焕新**：液态玻璃改用更薄、更收敛的收边羽化，去掉生硬外框；九个音乐平台统一换上克制的单色矢量图标，悬停或选中时才泛出各自淡淡的品牌微色。
+- **歌单内一键定位当前播放，歌手与专辑页补齐右键菜单**：在左栏长歌单里，随时可以点「当前播放」或顶栏准星回到正在播的那一首；在歌手页、专辑页和顶部全网搜索里都能右键「下一首播放」或「立即播放」，点播也不会再自动关掉弹窗。
+- **整合歌单支持自定义封面与创建后修改**：创建整合歌单或之后点「编辑」，都可以随时改名、上传本地图片作为专属封面（自动居中裁方，随时可恢复四宫格拼贴），还能增删来源歌单而不必推倒重来。
+- **逐字歌词、流畅度与安全底座升级**：修补听音空间切歌慢取词或后台补齐逐字时丢失扫字效果、单词独行不扫字的问题；清理长时间运行的内存与缓存占用，账号凭据改由系统钥匙串加密保存，并大幅瘦身安装包。
+- 键盘与小屏细节补齐：顶部搜索补全方向键高亮与快捷展开，音量浮层和弹窗内的右键菜单按 Esc 分层收起不误关主弹窗；在较矮窗口下打开听音空间，封面与歌曲信息不再和底部播放条重叠。
+- 跨平台与开源声明完善：Linux 托盘补齐原生播放控制菜单，自动更新元数据清单接入签名校验，设置 › 通用 › 关于的开源声明补全音频解码组件署名与 GPL-3.0-only 全文。
+
 ## 0.9.5 — 2026-12-27（预发布）
 
 - **主舞台新增「错落」摆法**：设置 › 外观 › 星云 › 封面怎么摆，可以在「均匀」之外切到四档大小错落的画廊摆法，正在播放的封面也会自动放大让位，并可随时「换一批封面大小」重新布展。
@@ -93,6 +102,15 @@
 ## English
 
 Release notes for people who use Lyrae.
+
+### 0.9.6 — 2026-12-29 (pre-release)
+
+- **Refined liquid glass and monochrome platform icons**: liquid glass surfaces now use thinner, cleaner feathered edges without heavy outlines, and all nine music services share a cohesive monochrome vector icon set that tints subtly on hover or selection.
+- **Jump to playing track in playlists & right-click menus everywhere**: jump straight to the currently playing song inside long left-panel playlists with one click; artist pages, album pages, and online search results now share the full context menu (play now, play next, view artist/album with context-aware deduplication, copy link), and clicking a track keeps the modal open.
+- **Editable merged playlists & custom covers**: rename merged playlists, upload your own square-cropped local cover art (or revert to the 2×2 collage anytime), and add or remove source playlists even after creation—metadata-only changes apply instantly without reloading the nebula.
+- **Word-by-word lyrics, performance and security hardening**: fixed missing word-by-word sweeps after slow lyric loads, background upgrades, and single-word lines; plugged long-session memory leaks, moved saved cookies to OS keychain encryption, and trimmed unused runtime bloat from installers.
+- Keyboard and compact-window polish: improved arrow-key navigation in search, layered Esc dismissal for volume popovers and modal context menus, and compact-height Listen Space scaling so metadata no longer collides with the bottom player bar.
+- Cross-platform and licensing cleanup: added a native Linux tray menu, signed update manifest checks, and complete GPL-3.0-only / audio decoder notices in Settings › General › About.
 
 ### 0.9.5 — 2026-12-27 (pre-release)
 

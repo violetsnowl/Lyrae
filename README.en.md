@@ -7,7 +7,7 @@
 <p align="center">A desktop music player that unfolds your cross-platform library into an endless nebula of album covers.</p>
 
 <p align="center">
-  0.9.5 Pre-release · Windows · macOS · Linux (Experimental) · GPL-3.0-only · <a href="README.md">中文</a>
+  0.9.6 Pre-release · Windows · macOS · Linux (Experimental) · GPL-3.0-only · <a href="README.md">中文</a>
 </p>
 
 <p align="center">

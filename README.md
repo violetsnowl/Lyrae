@@ -7,7 +7,7 @@
 <p align="center">把散落在各个平台的歌，铺成一片可以漫游的封面星云。</p>
 
 <p align="center">
-  0.9.5 预发布 · Windows · macOS · Linux（实验性） · GPL-3.0-only · <a href="README.en.md">English</a>
+  0.9.6 预发布 · Windows · macOS · Linux（实验性） · GPL-3.0-only · <a href="README.en.md">English</a>
 </p>
 
 <p align="center">
