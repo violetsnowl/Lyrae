@@ -4,6 +4,7 @@ import { useOverlayScrollbar } from '../lib/overlayScrollbar';
 import { matchSongs, rankNetArtists, shouldPutArtistsFirst, type SearchMatch } from '../lib/search';
 import { placeholderFill } from '../lib/coverPlaceholder';
 import type { Track } from '../lib/catalog';
+import { normalizeExternalTrack } from '../lib/externalTrack';
 import { toFrontendTrack, type DesktopArtistHit } from '../lib/playlist/ipcClient';
 import { IconChevronRight, IconClose, IconPlay } from './icons';
 
@@ -28,6 +29,8 @@ interface SearchBarProps {
   onQueryChange: (matches: SearchMatch[]) => void;
   /** 点击网络歌曲：仅播放该曲，不影响当前队列（播完自动接回歌单）。 */
   onPlayNetworkSong?: (track: Track) => void;
+  /** 右键歌曲行（全网歌曲 / 本地匹配）：打开统一右键菜单。 */
+  onSongContextMenu?: (e: React.MouseEvent, track: Track) => void;
   /** 点击网络歌手卡片：打开与底部条歌手名同款同逻辑的歌手页。 */
   onOpenArtist?: (platform: string, artistId: string, name: string) => void;
 }
@@ -63,6 +66,7 @@ export function SearchBar({
   onSearchAll,
   onQueryChange,
   onPlayNetworkSong,
+  onSongContextMenu,
   onOpenArtist,
 }: SearchBarProps) {
   const [query, setQuery] = useState('');
@@ -102,9 +106,11 @@ export function SearchBar({
     onQueryChange(matches);
   }, [matches, onQueryChange]);
 
-  // 点击组件外部关闭下拉
+  // 点击组件外部关闭下拉（右键菜单浮层操作时不提前收起下拉，方便连续插队多首全网歌曲）
   useEffect(() => {
     const onDocDown = (e: MouseEvent) => {
+      const target = e.target as Element | null;
+      if (target?.closest('.ctx-menu, .ctx-backdrop')) return;
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) setOpen(false);
     };
     document.addEventListener('pointerdown', onDocDown);
@@ -209,10 +215,10 @@ export function SearchBar({
       } else if (entry.kind === 'net-artist') {
         onOpenArtist?.(entry.artist.platform, entry.artist.id, entry.artist.name);
       } else {
-        onPlayNetworkSong?.(entry.group.primary);
+        onPlayNetworkSong?.(normalizeExternalTrack(entry.group.primary, songs));
       }
     },
-    [onPick, onOpenArtist, onPlayNetworkSong],
+    [onPick, onOpenArtist, onPlayNetworkSong, songs],
   );
 
   const submit = useCallback(() => {
@@ -368,8 +374,9 @@ export function SearchBar({
                 }}
                 onClick={() => {
                   setOpen(false);
-                  onPlayNetworkSong?.(g.primary);
+                  onPlayNetworkSong?.(normalizeExternalTrack(g.primary, songs));
                 }}
+                onContextMenu={(e) => onSongContextMenu?.(e, normalizeExternalTrack(g.primary, songs))}
               >
                 <span className="search-thumb" style={{ background: placeholderFill(g.primary.hue1) }}>
                   {g.primary.cover ? <img src={g.primary.cover} alt="" loading="lazy" /> : null}
@@ -409,8 +416,9 @@ export function SearchBar({
                       className="search-src"
                       onClick={() => {
                         setOpen(false);
-                        onPlayNetworkSong?.(s);
+                        onPlayNetworkSong?.(normalizeExternalTrack(s, songs));
                       }}
+                      onContextMenu={(e) => onSongContextMenu?.(e, normalizeExternalTrack(s, songs))}
                     >
                       <span className="search-src-name">{platformLabel(s.source)}</span>
                       {s.source === g.primary.source && <span className="search-src-tag">默认</span>}
@@ -547,6 +555,10 @@ export function SearchBar({
                         setNavigated(true);
                       }}
                       onClick={() => commit(m)}
+                      onContextMenu={(e) => {
+                        const track = songs[m.index];
+                        if (track) onSongContextMenu?.(e, track);
+                      }}
                     >
                       <span className="search-thumb" style={{ background: m.hue1 != null ? placeholderFill(m.hue1) : undefined }}>
                         {m.cover ? <img src={m.cover} alt="" loading="lazy" /> : null}

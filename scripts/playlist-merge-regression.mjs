@@ -577,6 +577,131 @@ try {
     fs.rmSync(shardDir, { recursive: true, force: true });
   }
 
+  // 13. 自定义封面独立落盘、updateMeta 纯本地秒改、IPC nebula:merged:update（0 网络改元信息 + 增删来源保留封面 + 恢复拼贴删文件 + 删除歌单清封面）
+  const editDir = fs.mkdtempSync(path.join(os.tmpdir(), 'nebula-merged-edit-'));
+  try {
+    // 最小合法 1×1 PNG（67 字节）
+    const tinyPng =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const tinyPng2 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    let fetchCount = 0;
+    const editAdapters = {
+      ...mockAdapters,
+      qq: {
+        ...mockAdapters.qq,
+        fetchPlaylist: async (id) => {
+          fetchCount++;
+          return {
+            id,
+            platform: 'qq',
+            name: `QQ ${id}`,
+            cover: 'https://example.com/qq-a.jpg',
+            tracks: [makeTrack({ platform: 'qq', sourceId: `q-${id}`, title: `Song ${id}`, artist: 'Art', duration: 200 })],
+          };
+        },
+      },
+      netease: {
+        ...mockAdapters.netease,
+        fetchPlaylist: async (id) => {
+          fetchCount++;
+          return {
+            id,
+            platform: 'netease',
+            name: `NE ${id}`,
+            cover: 'https://example.com/ne-b.jpg',
+            tracks: [makeTrack({ platform: 'netease', sourceId: `n-${id}`, title: `Track ${id}`, artist: 'Art2', duration: 215 })],
+          };
+        },
+      },
+    };
+    const editHandlers = new Map();
+    const editStore = new api.MergedPlaylistStore(editDir, 'edit-merged.json');
+    api.registerIpcHandlers(
+      { handle: (ch, fn) => editHandlers.set(ch, fn) },
+      {
+        adapters: editAdapters,
+        resolver,
+        lyricService: {},
+        cookies,
+        login: {},
+        loginAdapters: {},
+        audioProxy: { urlFor: (u) => u },
+        mergedStore: editStore,
+      },
+    );
+    const call = (ch, payload) => editHandlers.get(ch)(null, payload);
+
+    const createdWithCover = await call('nebula:merged:create', {
+      name: '带封面整合',
+      customCoverDataUrl: tinyPng,
+      sources: [
+        { platform: 'qq', id: 'p1', name: 'QQ p1' },
+        { platform: 'netease', id: 'p2', name: 'NE p2' },
+      ],
+    });
+    assert.equal(createdWithCover.ok, true);
+    const eid = createdWithCover.data.record.id;
+    assert.equal(createdWithCover.data.record.customCover, tinyPng);
+    assert.equal(createdWithCover.data.playlist.cover, tinyPng);
+    const editIdx = JSON.parse(fs.readFileSync(path.join(editDir, 'edit-merged.json'), 'utf8'));
+    assert.equal('customCover' in editIdx.items[0], false, '轻量索引不得内联 base64 自定义封面');
+    const coverFile = path.join(editDir, 'edit-merged', 'covers', editIdx.items[0].customCoverFile);
+    assert.equal(fs.existsSync(coverFile), true, '自定义封面应写入独立 covers 文件');
+    const shardPath = path.join(editDir, 'edit-merged', `${eid}.json`);
+    const shardMtime = fs.statSync(shardPath).mtimeMs;
+
+    // 仅改名 + 换封面（来源不变）：0 次网络拉取、不重写曲目分片、tracksChanged === false
+    const fetchesBeforeMeta = fetchCount;
+    const metaRes = await call('nebula:merged:update', {
+      id: eid,
+      name: '秒改名',
+      sources: [
+        { platform: 'qq', id: 'p1', name: 'QQ p1' },
+        { platform: 'netease', id: 'p2', name: 'NE p2' },
+      ],
+      customCoverDataUrl: tinyPng2,
+    });
+    assert.equal(metaRes.ok, true);
+    assert.equal(metaRes.data.tracksChanged, false);
+    assert.equal(fetchCount, fetchesBeforeMeta, '仅改名换封面不得发起源歌单网络请求');
+    assert.equal(fs.statSync(shardPath).mtimeMs, shardMtime, '仅改元信息不得重写曲目分片');
+    assert.equal(metaRes.data.record.name, '秒改名');
+    assert.equal(metaRes.data.record.customCover, tinyPng2);
+
+    // 增删来源且不传 customCoverDataUrl：重新拉取并保留已有自定义封面
+    const srcRes = await call('nebula:merged:update', {
+      id: eid,
+      sources: [
+        { platform: 'qq', id: 'p1', name: 'QQ p1' },
+        { platform: 'netease', id: 'p2', name: 'NE p2' },
+        { platform: 'qq', id: 'p3', name: 'QQ p3' },
+      ],
+    });
+    assert.equal(srcRes.ok, true);
+    assert.equal(srcRes.data.tracksChanged, true);
+    assert.equal(srcRes.data.playlist.tracks.length, 3);
+    assert.equal(srcRes.data.record.customCover, tinyPng2, '增删来源后应保留原有自定义封面');
+
+    // 恢复默认四宫格拼贴（customCoverDataUrl: null）应删除封面文件
+    const clearRes = await call('nebula:merged:update', {
+      id: eid,
+      customCoverDataUrl: null,
+    });
+    assert.equal(clearRes.ok, true);
+    assert.equal(clearRes.data.tracksChanged, false);
+    assert.equal(clearRes.data.record.customCover, undefined);
+    assert.equal(fs.existsSync(coverFile), false, '恢复四宫格应删除旧封面文件');
+
+    // 重新设置封面后删除歌单，封面文件应随之清理
+    await call('nebula:merged:update', { id: eid, customCoverDataUrl: tinyPng });
+    assert.equal(fs.existsSync(coverFile), true);
+    await call('nebula:merged:delete', { id: eid });
+    assert.equal(fs.existsSync(coverFile), false, '删除歌单时必须清理自定义封面文件');
+  } finally {
+    fs.rmSync(editDir, { recursive: true, force: true });
+  }
+
   console.log(`✔ playlist-merge-regression passed (2000 tracks merged in ${elapsed}ms)`);
 } finally {
   fs.rmSync(tmpDir, { recursive: true, force: true });

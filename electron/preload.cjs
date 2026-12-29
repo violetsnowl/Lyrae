@@ -80,6 +80,7 @@ contextBridge.exposeInMainWorld('nebulaAPI', {
   mergedGet: (id) => ipcRenderer.invoke('nebula:merged:get', { id }),
   mergedCreate: (payload) => ipcRenderer.invoke('nebula:merged:create', payload),
   mergedRefresh: (id, accounts) => ipcRenderer.invoke('nebula:merged:refresh', { id, accounts }),
+  mergedUpdate: (payload) => ipcRenderer.invoke('nebula:merged:update', payload),
   mergedRename: (id, name) => ipcRenderer.invoke('nebula:merged:rename', { id, name }),
   mergedDelete: (id) => ipcRenderer.invoke('nebula:merged:delete', { id }),
   spotifyLoginStart: () => ipcRenderer.invoke('nebula:login:spotify:start'),

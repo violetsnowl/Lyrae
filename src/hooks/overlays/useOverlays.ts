@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { audioPlayer } from '../../lib/audio/AudioPlayer';
+import { resolveExternalTrack } from '../../lib/externalTrack';
 import { libraryService } from '../../lib/library';
-import { hasDesktopAPI, toBackendTrack, toFrontendTrack, type DesktopTrack } from '../../lib/playlist/ipcClient';
+import { hasDesktopAPI, toBackendTrack, type DesktopTrack } from '../../lib/playlist/ipcClient';
 import type { Track } from '../../lib/catalog';
 import { trackShareLink } from '../../lib/shareLink';
 import { takeUpdateNotice, useUpdateState } from '../../lib/updater';
@@ -19,10 +20,16 @@ export interface InfoModalState {
   albumArtist?: string;
 }
 
+export interface ContextMenuHide {
+  artist?: boolean;
+  album?: boolean;
+}
+
 export interface ContextMenuState {
   x: number;
   y: number;
   track: Track;
+  hide?: ContextMenuHide;
 }
 
 /**
@@ -78,10 +85,14 @@ export function useOverlays() {
   }, [updateState]);
 
   const openContextMenu = useCallback(
-    (e: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }, track: Track) => {
+    (
+      e: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number },
+      track: Track,
+      hide?: ContextMenuHide,
+    ) => {
       e.preventDefault();
       e.stopPropagation();
-      setContextMenu({ x: e.clientX, y: e.clientY, track });
+      setContextMenu({ x: e.clientX, y: e.clientY, track, ...(hide ? { hide } : {}) });
     },
     [],
   );
@@ -259,11 +270,29 @@ export function useOverlays() {
       });
   }, [showInfo]);
 
-  /** 歌手页点播：追加到当前曲库队列播放（不打断歌单本身）。听音空间里点播时听音空间保持打开，只换歌。 */
-  const playArtistTrack = useCallback((t: DesktopTrack) => {
+  const lastArtistPlayRef = useRef<{ key: string; at: number }>({ key: '', at: 0 });
+
+  /**
+   * 歌手页 / 专辑页点播：
+   * - 同一首歌 350ms 内防双击重播（统一单击或双击均可触发，不自动关窗）；
+   * - 若已在当前歌单中则直接播放歌单内对应项；否则走 playTransient 临时插播，不打乱原队列与随机顺序，
+   *   且播完（以及期间右键插队的所有曲目播完）后自动接回原歌单。
+   */
+  const playArtistTrack = useCallback((t: DesktopTrack): boolean => {
+    const key = `${t.platform}:${t.sourceId || t.title}`;
+    const now = Date.now();
+    if (lastArtistPlayRef.current.key === key && now - lastArtistPlayRef.current.at < 350) {
+      return false;
+    }
+    lastArtistPlayRef.current = { key, at: now };
     const songs = libraryService.getState().songs;
-    const front = toFrontendTrack(t, songs.length);
-    audioPlayer.playSong(front, [...songs, front]);
+    const resolved = resolveExternalTrack(t, songs);
+    if (songs.some((s) => s.id === resolved.id)) {
+      audioPlayer.playSong(resolved, songs);
+      return true;
+    }
+    audioPlayer.playTransient(resolved);
+    return false;
   }, []);
 
   return {

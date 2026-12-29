@@ -3,7 +3,7 @@ import type { Track } from '../lib/catalog';
 import type { LyricLineUI } from '../lib/lyrics';
 import type { LyricSourceSummary } from '../lib/lyricVersions';
 import type { DesktopTrack, DesktopWallpaperItem, DesktopWallpaperSetResult } from '../lib/playlist/ipcClient';
-import type { ContextMenuState, InfoModalState } from '../hooks/overlays/useOverlays';
+import type { ContextMenuHide, ContextMenuState, InfoModalState } from '../hooks/overlays/useOverlays';
 import { hasDesktopAPI } from '../lib/playlist/ipcClient';
 import { trackShareLink } from '../lib/shareLink';
 import { ErrorGuard } from './ErrorGuard';
@@ -36,6 +36,7 @@ interface OverlayStackProps {
   onOpenArtist: (platform: string, artistId: string, name: string) => void;
   onOpenAlbum: (platform: string, albumId: string, albumName: string, artistName?: string) => void;
   onPlayArtistTrack: (t: DesktopTrack) => void;
+  onSongContextMenu?: (e: React.MouseEvent, track: Track, hide?: ContextMenuHide) => void;
   onCloseContextMenu: () => void;
   onInsertNext: (track: Track) => void;
   onPlayNow: (track: Track) => void;
@@ -89,9 +90,12 @@ function ContextMenu({
     });
   }, [menu.x, menu.y]);
 
-  const { track } = menu;
+  const { track, hide } = menu;
   // 查看歌手 / 专辑要走桌面端接口（取歌手 id、按专辑名转译）；没有专辑名的歌也没法查
   const desktop = hasDesktopAPI();
+  const showArtist = !hide?.artist;
+  const showAlbum = !hide?.album;
+  const showMetaSection = showArtist || showAlbum;
   const canArtist = desktop && !!track.artist;
   const canAlbum = desktop && !!track.album;
   const canCopy = trackShareLink(track) !== null;
@@ -107,13 +111,21 @@ function ContextMenu({
       <button role="menuitem" onClick={run(onInsertNext)}>
         下一首播放
       </button>
-      <div className="ctx-sep" role="separator" />
-      <button role="menuitem" disabled={!canArtist} onClick={run(onViewArtist)}>
-        查看歌手
-      </button>
-      <button role="menuitem" disabled={!canAlbum} onClick={run(onViewAlbum)}>
-        查看专辑
-      </button>
+      {showMetaSection && (
+        <>
+          <div className="ctx-sep" role="separator" />
+          {showArtist && (
+            <button role="menuitem" disabled={!canArtist} onClick={run(onViewArtist)}>
+              查看歌手
+            </button>
+          )}
+          {showAlbum && (
+            <button role="menuitem" disabled={!canAlbum} onClick={run(onViewAlbum)}>
+              查看专辑
+            </button>
+          )}
+        </>
+      )}
       <div className="ctx-sep" role="separator" />
       <button role="menuitem" disabled={!canCopy} onClick={run(onCopyLink)}>
         复制链接
@@ -148,6 +160,7 @@ export const OverlayStack = memo(function OverlayStack({
   onOpenArtist,
   onOpenAlbum,
   onPlayArtistTrack,
+  onSongContextMenu,
   onCloseContextMenu,
   onInsertNext,
   onPlayNow,
@@ -179,6 +192,7 @@ export const OverlayStack = memo(function OverlayStack({
           onOpenAlbum={onOpenAlbum}
           onOpenComments={onOpenComments}
           onPlayArtistTrack={onPlayArtistTrack}
+          onSongContextMenu={onSongContextMenu}
         />
       </ErrorGuard>
       <ErrorGuard name="壁纸库" resetKey={wallpaperOpen} onError={failed('壁纸库', onCloseWallpaper)}>
@@ -192,6 +206,7 @@ export const OverlayStack = memo(function OverlayStack({
           onOpenArtist={onOpenArtist}
           onOpenAlbum={onOpenAlbum}
           onPlayArtistTrack={onPlayArtistTrack}
+          onSongContextMenu={onSongContextMenu}
         />
       </ErrorGuard>
       {modeToast && <div className="mode-toast">{modeToast}</div>}

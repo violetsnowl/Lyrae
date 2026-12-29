@@ -20,6 +20,8 @@ export interface MergedPlaylistSummary {
   id: string;
   name: string;
   covers: string[];
+  /** 用户自定义的本地封面（压缩后的 Data URL；缺省时回退四宫格拼贴 covers）。 */
+  customCover?: string;
   sources: MergeSourceRef[];
   trackCount: number;
   dedupCount: number;
@@ -33,6 +35,7 @@ export interface PlaylistMeta {
   id: string;
   name: string;
   cover: string;
+  customCover?: string;
   covers?: string[];
   sources?: MergeSourceRef[];
   dedupCount?: number;

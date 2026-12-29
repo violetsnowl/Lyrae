@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import type { ContextMenuHide } from '../../hooks/overlays/useOverlays';
 import { usePlayback } from '../../hooks/playback/PlaybackContext';
 import type { Track } from '../../lib/catalog';
 import type { LyricLineUI } from '../../lib/lyrics';
@@ -229,6 +230,7 @@ interface ListenSpaceProps {
   onOpenAlbum: (platform: string, albumId: string, albumName: string, artistName?: string) => void;
   onOpenComments: (track: Track) => void;
   onPlayArtistTrack: (track: DesktopTrack) => void;
+  onSongContextMenu?: (e: React.MouseEvent, track: Track, hide?: ContextMenuHide) => void;
 }
 
 export const ListenSpace = memo(function ListenSpace({
@@ -246,6 +248,7 @@ export const ListenSpace = memo(function ListenSpace({
   onOpenAlbum,
   onOpenComments,
   onPlayArtistTrack,
+  onSongContextMenu,
 }: ListenSpaceProps) {
   const state = usePlayback();
   const settings = useListenSettings();
@@ -508,6 +511,7 @@ export const ListenSpace = memo(function ListenSpace({
               onOpenLyrics={onOpenLyricVersions}
               lyricInfo={lyricInfo}
               onPlayArtistTrack={onPlayArtistTrack}
+              onSongContextMenu={onSongContextMenu}
             />
           )}
         </div>

@@ -70,6 +70,7 @@ export function useMergedPlaylists() {
       sources: MergeSourceRef[],
       name: string,
       accounts: Record<string, AccountState>,
+      customCoverDataUrl?: string | null,
     ): Promise<MergeActionResult> => {
       if (!hasDesktopAPI() || !window.nebulaAPI?.mergedCreate) {
         return { ok: false, error: '当前环境不支持整合歌单' };
@@ -81,6 +82,7 @@ export function useMergedPlaylists() {
         const res = await window.nebulaAPI.mergedCreate({
           name: name.trim() || undefined,
           sources,
+          ...(customCoverDataUrl !== undefined ? { customCoverDataUrl } : {}),
           accounts: toRightsSnapshot(accounts),
         });
         if (!res.ok) {
@@ -135,6 +137,47 @@ export function useMergedPlaylists() {
     [],
   );
 
+  const updateMerged = useCallback(
+    async (
+      id: string,
+      patch: { name?: string; sources?: MergeSourceRef[]; customCoverDataUrl?: string | null },
+      accounts: Record<string, AccountState>,
+    ): Promise<MergeActionResult> => {
+      if (!hasDesktopAPI() || !window.nebulaAPI?.mergedUpdate) {
+        return { ok: false, error: '当前环境不支持编辑整合歌单' };
+      }
+      setMergeBusy(true);
+      setMergeError('');
+      setMergeNotice('');
+      try {
+        const res = await window.nebulaAPI.mergedUpdate({
+          id,
+          ...(patch.name !== undefined ? { name: patch.name } : {}),
+          ...(patch.sources !== undefined ? { sources: patch.sources } : {}),
+          ...(patch.customCoverDataUrl !== undefined ? { customCoverDataUrl: patch.customCoverDataUrl } : {}),
+          accounts: toRightsSnapshot(accounts),
+        });
+        if (!res.ok) {
+          const msg = res.error || '保存整合歌单失败';
+          setMergeError(msg);
+          return { ok: false, error: msg };
+        }
+        const updated = res.data.record;
+        setMergedPlaylists((prev) => [updated, ...prev.filter((item) => item.id !== updated.id)]);
+        const notice = res.data.tracksChanged ? formatMergeNotice(res.data, '已更新整合歌单') : '已保存更改';
+        setMergeNotice(notice);
+        return { ok: true, response: res.data, notice };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        setMergeError(msg);
+        return { ok: false, error: msg };
+      } finally {
+        setMergeBusy(false);
+      }
+    },
+    [],
+  );
+
   const renameMerged = useCallback(async (id: string, name: string): Promise<boolean> => {
     if (!hasDesktopAPI() || !window.nebulaAPI?.mergedRename) return false;
     setMergeError('');
@@ -170,6 +213,7 @@ export function useMergedPlaylists() {
     clearMergeFeedback,
     createMerged,
     refreshMerged,
+    updateMerged,
     renameMerged,
     deleteMerged,
   };

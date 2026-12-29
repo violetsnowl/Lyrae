@@ -25,6 +25,7 @@ import { resolveTrackForPlay } from ${JSON.stringify(path.join(root, 'src/lib/au
 import { listenLayout } from ${JSON.stringify(path.join(root, 'src/lib/listen/layout.ts'))};
 import { DOCK_PLATFORM_ORDER, platformMeta } from ${JSON.stringify(path.join(root, 'src/components/platforms.ts'))};
 import { PlatformIcon } from ${JSON.stringify(path.join(root, 'src/components/PlatformIcon.tsx'))};
+import { OverlayStack } from ${JSON.stringify(path.join(root, 'src/components/OverlayStack.tsx'))};
 const root = createRoot(document.getElementById('root')!);
 const settings = {fontSize:44,currentScale:1.22,bold:false,lyricColorSource:'cover',customColor:'#ffffff'} as any;
 window.__uiTest = {
@@ -66,6 +67,52 @@ window.__uiTest = {
     const softOk = DOCK_PLATFORM_ORDER.every((id) => /^#[0-9a-f]{6}$/i.test(platformMeta(id).soft));
     return { l540, l900, svgs, imgs, softOk };
   },
+  checkContextMenuDedup() {
+    const noop = () => {};
+    const sampleTrack = { id: 1, source: 'netease', sourceId: '12345', title: '测试歌', artist: '测试歌手', album: '测试专辑', style: '', hue1: 0, hue2: 0 } as any;
+    const renderMenu = (hide?: { artist?: boolean; album?: boolean }) => {
+      flushSync(() => root.render(
+        <OverlayStack
+          nowPlayingOpen={false}
+          lines={[]}
+          listenPane={null}
+          onListenPaneBack={noop}
+          onOpenSongDetail={noop}
+          onOpenLyricVersions={noop}
+          lyricInfo={null}
+          onOpenArtistByName={noop}
+          wallpaperOpen={false}
+          infoModal={null}
+          modeToast=""
+          contextMenu={{ x: 100, y: 100, track: sampleTrack, ...(hide ? { hide } : {}) }}
+          onCloseNowPlaying={noop}
+          onCloseWallpaper={noop}
+          onApplyWallpaper={noop}
+          onCloseInfo={noop}
+          onOpenComments={noop}
+          onOpenArtist={noop}
+          onOpenAlbum={noop}
+          onPlayArtistTrack={noop}
+          onCloseContextMenu={noop}
+          onInsertNext={noop}
+          onPlayNow={noop}
+          onViewArtist={noop}
+          onViewAlbum={noop}
+          onCopyLink={noop}
+          onSectionError={noop}
+        />
+      ));
+      const items = [...document.querySelectorAll('.ctx-menu [role="menuitem"]')].map((el) => el.textContent?.trim());
+      const seps = document.querySelectorAll('.ctx-menu .ctx-sep').length;
+      return { items, seps };
+    };
+    return {
+      full: renderMenu(),
+      artistPage: renderMenu({ artist: true }),
+      albumPage: renderMenu({ album: true }),
+      hideBoth: renderMenu({ artist: true, album: true }),
+    };
+  },
   stop() { flushSync(() => root.unmount()); audioPlayer.stop(); }
 };`;
 // buildSync 不支持 plugin：预先将该模块的相对 import 变成绝对路径，只改测试副本。
@@ -74,7 +121,7 @@ fs.writeFileSync(preview, previewSource.replace(/(from\s*['"])(\.[^'"]+)(['"])/g
   .replace(/(import\s*['"])(\.[^'"]+)(['"])/g, absoluteImport));
 buildSync({ stdin: { contents: entry, loader: 'tsx', resolveDir: work }, bundle: true, platform: 'browser',
   nodePaths: [path.join(root, 'node_modules')], jsx: 'automatic', define: { 'import.meta.env': '{}' },
-  loader: { '.css': 'empty', '.webp': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl' },
+  loader: { '.css': 'empty', '.webp': 'dataurl', '.png': 'dataurl', '.svg': 'dataurl', '.jpg': 'dataurl', '.md': 'text' },
   outfile: path.join(work, 'test.js'), logLevel: 'silent' });
 const wav=Buffer.alloc(44+16000*2*10);wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);
 wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(16000,24);
@@ -142,9 +189,19 @@ const server = http.createServer((req, res) => {
     assert.equal(batch3.svgs, 9, '9 平台均应渲染单色矢量 SVG');
     assert.equal(batch3.imgs, 0, '9 平台图标不得回退商业位图 img');
     assert.equal(batch3.softOk, true, '9 平台均应配置素墨微染品牌微色');
+    // 右键菜单上下文去重（歌手页隐「查看歌手」/ 专辑页隐「查看专辑」/ 全隐时不留多余分隔线）
+    const ctx = await page.evaluate(() => window.__uiTest.checkContextMenuDedup());
+    assert.deepEqual(ctx.full.items, ['立即播放', '下一首播放', '查看歌手', '查看专辑', '复制链接']);
+    assert.equal(ctx.full.seps, 2);
+    assert.deepEqual(ctx.artistPage.items, ['立即播放', '下一首播放', '查看专辑', '复制链接']);
+    assert.equal(ctx.artistPage.seps, 2);
+    assert.deepEqual(ctx.albumPage.items, ['立即播放', '下一首播放', '查看歌手', '复制链接']);
+    assert.equal(ctx.albumPage.seps, 2);
+    assert.deepEqual(ctx.hideBoth.items, ['立即播放', '下一首播放', '复制链接']);
+    assert.equal(ctx.hideBoth.seps, 1);
     assert.deepEqual(errors, [], '按钮真实组件运行不得报错');
     await page.evaluate(() => window.__uiTest.stop());
-    console.log('界面播放回归：歌词换数组2项、按钮3项、过期提示1项、方案A/音量Esc/540p/9平台矢量4项，10/10 通过');
+    console.log('界面播放回归：歌词换数组2项、按钮3项、过期提示1项、方案A/音量Esc/540p/9平台矢量/右键去重5项，11/11 通过');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error.message); process.exitCode = 1; })
   .finally(() => { server.closeAllConnections(); server.close(); });

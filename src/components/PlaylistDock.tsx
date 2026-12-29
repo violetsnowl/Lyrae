@@ -2,6 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProper
 import type { AccountState } from '../lib/accounts';
 import type { Track } from '../lib/catalog';
 import { coverAt } from '../lib/coverSize';
+import { encodeSquareCover } from '../lib/coverUpload';
 import {
   hasDesktopAPI,
   type DesktopTrack,
@@ -12,7 +13,7 @@ import { usePlayback } from '../hooks/playback/PlaybackContext';
 import { DOCK_PLATFORM_ORDER, platformMeta } from './platforms';
 import { PlatformIcon } from './PlatformIcon';
 import { SideDock } from './dock/SideDock';
-import { IconChevronLeft, IconChevronRight, IconFolder } from './icons';
+import { IconChevronLeft, IconChevronRight, IconFolder, IconImage, IconLocate, IconRefresh } from './icons';
 import {
   useRecommendedPlaylists,
   type RecommendedPlaylistEntry,
@@ -57,7 +58,15 @@ interface PlaylistDockProps {
   mergeError?: string;
   mergeNotice?: string;
   onImportMerged?: (id: string) => void;
-  onCreateMerged?: (sources: MergeSourceRef[], name: string) => Promise<MergeCallbackResult>;
+  onCreateMerged?: (
+    sources: MergeSourceRef[],
+    name: string,
+    customCoverDataUrl?: string | null,
+  ) => Promise<MergeCallbackResult>;
+  onUpdateMerged?: (
+    id: string,
+    patch: { name?: string; sources?: MergeSourceRef[]; customCoverDataUrl?: string | null },
+  ) => Promise<MergeCallbackResult>;
   onRefreshMerged?: (id: string) => Promise<MergeCallbackResult>;
   onDeleteMerged?: (id: string) => Promise<boolean>;
   onClearCurrentPlaylist?: () => void;
@@ -77,6 +86,7 @@ interface SelectedPlaylist {
   id: string;
   name: string;
   cover: string;
+  customCover?: string;
   recommendation?: true;
   trackCount: number;
   covers?: string[];
@@ -125,10 +135,21 @@ function Cover({ src, className }: { src?: string; className: string }) {
   );
 }
 
-/** 歌单封面：整合歌单是 2x2 拼贴，其余一张。平台给的常是原图（见过 4000 像素、20MB 的），这里最大只显示 96px，取小一档。 */
-function PlaylistCover({ src, covers, className }: { src?: string; covers?: string[]; className: string }) {
+/** 歌单封面：优先自定义封面；否则整合歌单是 2x2 拼贴，其余一张。平台给的常是原图，这里最大只显示 96px，取小一档。 */
+function PlaylistCover({
+  src,
+  covers,
+  customCover,
+  className,
+}: {
+  src?: string;
+  covers?: string[];
+  customCover?: string;
+  className: string;
+}) {
+  if (customCover) return <Cover src={customCover} className={className} />;
   const four = (covers ?? []).filter(Boolean).slice(0, 4);
-  const pics = (four.length ? four : src ? [src] : []).map((u) => coverAt(u, 'mid'));
+  const pics = (four.length ? four : src ? [src] : []).map((u) => (u.startsWith('data:') ? u : coverAt(u, 'mid')));
   if (pics.length >= 2) {
     return (
       <span className={`${className} cv-collage`} aria-hidden="true">
@@ -147,6 +168,7 @@ const SongRow = memo(function SongRow({
   song,
   index,
   current,
+  flash,
   needsFallback,
   onPlay,
   onContextMenu,
@@ -154,13 +176,14 @@ const SongRow = memo(function SongRow({
   song: Track;
   index: number;
   current: boolean;
+  flash?: boolean;
   needsFallback?: boolean;
   onPlay: (index: number) => void;
   onContextMenu: (e: React.MouseEvent, track: Track) => void;
 }) {
   return (
     <div
-      className={`song${current ? ' is-cur' : ''}`}
+      className={`song${current ? ' is-cur' : ''}${flash ? ' is-flash' : ''}`}
       role="button"
       tabIndex={0}
       onDoubleClick={() => onPlay(index)}
@@ -254,6 +277,7 @@ export const PlaylistDock = memo(function PlaylistDock({
   mergeNotice = '',
   onImportMerged,
   onCreateMerged,
+  onUpdateMerged,
   onRefreshMerged,
   onDeleteMerged,
   onClearCurrentPlaylist,
@@ -299,18 +323,38 @@ export const PlaylistDock = memo(function PlaylistDock({
   const navRef = useRef<HTMLDivElement>(null);
   const timersRef = useRef<number[]>([]);
   const { song: playing } = usePlayback();
-  // 歌单详情：大页头（含「播放全部」）滚出顶部后，顶部浮出一条紧凑栏（返回 · 封面 · 歌单名 · 播放 · 回到顶部）
+  // 歌单详情：大页头（含「播放全部」）滚出顶部后，顶部浮出一条紧凑栏（返回 · 封面 · 歌单名 · 播放 · 定位 · 回到顶部）
   const actionsRef = useRef<HTMLDivElement>(null);
+  const songListRef = useRef<HTMLDivElement>(null);
   const [stuck, setStuck] = useState(false);
+  const [flashIndex, setFlashIndex] = useState<number | null>(null);
   const mergeFooterRef = useRef<HTMLDivElement>(null);
+  const mergeCoverInputRef = useRef<HTMLInputElement>(null);
   const [mergeBarOn, setMergeBarOn] = useState(false);
+  const [mergeEditId, setMergeEditId] = useState<string | null>(null);
+  const [mergeEditInit, setMergeEditInit] = useState<{
+    name: string;
+    sources: MergeSourceRef[];
+    sourcesKey: string;
+    hasCustomCover: boolean;
+    covers: string[];
+  } | null>(null);
   const [mergeDraftName, setMergeDraftName] = useState('');
   const [mergePicked, setMergePicked] = useState<MergeSourceRef[]>([]);
+  const [mergeCoverPreview, setMergeCoverPreview] = useState<string | null>(null);
+  const [mergeCoverState, setMergeCoverState] = useState<'keep' | 'set' | 'clear'>('keep');
+  const [mergeCoverError, setMergeCoverError] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [recRefreshNonce, setRecRefreshNonce] = useState(0);
   const [recDetailError, setRecDetailError] = useState('');
   const recLoadSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (flashIndex === null) return;
+    const t = window.setTimeout(() => setFlashIndex(null), 1150);
+    return () => window.clearTimeout(t);
+  }, [flashIndex]);
 
   useEffect(
     () => () => {
@@ -322,12 +366,14 @@ export const PlaylistDock = memo(function PlaylistDock({
   const scroller = (): HTMLElement | null => navRef.current?.closest<HTMLElement>('.sd-scroll') ?? null;
 
   /** 列表 ↔ 详情 / 整合构建的推入动画（样张 F renderLib 的 React 版）。 */
-  const go = (view: LibView) => {
+  const go = (view: LibView, dirOverride?: 'fwd' | 'back') => {
     if (view === nav.view) return;
     timersRef.current.forEach((t) => window.clearTimeout(t));
     timersRef.current = [];
+    setFlashIndex(null);
     const dir: 'fwd' | 'back' =
-      view === 'list' || (nav.view === 'detail' && view === 'merge') ? 'back' : 'fwd';
+      dirOverride ??
+      (view === 'list' || (nav.view === 'detail' && view === 'merge') ? 'back' : 'fwd');
     setNav({ view, prev: nav.view, dir, entered: false });
     const scrollEl = scroller();
     if (scrollEl) scrollEl.scrollTop = 0;
@@ -429,22 +475,73 @@ export const PlaylistDock = memo(function PlaylistDock({
       platform: 'merged',
       id: m.id,
       name: m.name,
-      cover: m.covers[0] || '',
+      cover: m.customCover || m.covers[0] || '',
+      customCover: m.customCover,
       covers: m.covers,
       sources: m.sources,
       trackCount: m.trackCount,
       dedupCount: m.dedupCount,
     });
-    go('detail');
+    go('detail', 'fwd');
   };
 
   const openMergeBuilder = (initial?: MergeSourceRef[]) => {
     onClearMergeFeedback?.();
     setConfirmDeleteId(null);
     setSourcesOpen(false);
+    setMergeEditId(null);
+    setMergeEditInit(null);
     setMergeDraftName('');
     setMergePicked(initial ?? []);
-    go('merge');
+    setMergeCoverPreview(null);
+    setMergeCoverState('keep');
+    setMergeCoverError('');
+    go('merge', 'fwd');
+  };
+
+  const openMergeEditor = () => {
+    if (!sel || sel.platform !== 'merged') return;
+    const base = mergedPlaylists.find((m) => m.id === sel.id);
+    const name = base?.name ?? sel.name;
+    const sources = base?.sources ?? sel.sources ?? [];
+    const customCover = base?.customCover ?? sel.customCover;
+    const covers = base?.covers ?? sel.covers ?? [];
+    onClearMergeFeedback?.();
+    setConfirmDeleteId(null);
+    setMergeEditId(sel.id);
+    setMergeEditInit({
+      name,
+      sources,
+      sourcesKey: sources.map((s) => `${s.platform}:${s.id}`).join('|'),
+      hasCustomCover: !!customCover,
+      covers,
+    });
+    setMergeDraftName(name);
+    setMergePicked(sources.map((s) => ({ ...s })));
+    setMergeCoverPreview(customCover ?? null);
+    setMergeCoverState('keep');
+    setMergeCoverError('');
+    go('merge', 'fwd');
+  };
+
+  const handlePickMergeCover = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setMergeCoverError('');
+    try {
+      const dataUrl = await encodeSquareCover(file);
+      setMergeCoverPreview(dataUrl);
+      setMergeCoverState('set');
+    } catch (err) {
+      setMergeCoverError(err instanceof Error ? err.message : '封面读取失败');
+    }
+  };
+
+  const handleClearMergeCover = () => {
+    setMergeCoverError('');
+    setMergeCoverPreview(null);
+    setMergeCoverState(mergeEditId && mergeEditInit?.hasCustomCover ? 'clear' : 'keep');
   };
 
   const togglePickSource = (src: MergeSourceRef) => {
@@ -599,7 +696,7 @@ export const PlaylistDock = memo(function PlaylistDock({
                   onClick={open}
                   onKeyDown={(e) => activateOnKey(e, open)}
                 >
-                  <PlaylistCover covers={m.covers} className="cv" />
+                  <PlaylistCover covers={m.covers} customCover={m.customCover} className="cv" />
                   <span className="lbl">
                     <span className="nm">{m.name}</span>
                     <small>
@@ -743,10 +840,31 @@ export const PlaylistDock = memo(function PlaylistDock({
   const selMeta = sel ? platformMeta(sel.platform) : null;
   const isMergedSel = sel?.platform === 'merged';
   const liveMerged = isMergedSel ? mergedPlaylists.find((m) => m.id === sel.id) : undefined;
-  const detailCover = (ready && currentPlaylist?.cover) || liveMerged?.covers[0] || sel?.cover;
+  const detailCustomCover = liveMerged ? liveMerged.customCover : (ready ? currentPlaylist?.customCover : undefined) ?? sel?.customCover;
+  const detailCover = detailCustomCover || (ready && currentPlaylist?.cover) || liveMerged?.covers[0] || sel?.cover;
   const detailCovers = liveMerged?.covers ?? (ready ? currentPlaylist?.covers : undefined) ?? sel?.covers;
   const detailSources = liveMerged?.sources ?? (ready ? currentPlaylist?.sources : undefined) ?? sel?.sources;
   const detailDedup = liveMerged?.dedupCount ?? (ready ? currentPlaylist?.dedupCount : undefined) ?? sel?.dedupCount;
+  const playingIndex = useMemo(
+    () => (ready && playing ? songs.findIndex((s) => isPlayingTrack(s)) : -1),
+    [ready, playing, songs, isPlayingTrack],
+  );
+
+  const locatePlayingSong = () => {
+    if (playingIndex < 0) return;
+    const listEl = songListRef.current;
+    if (!listEl) return;
+    const row = listEl.children[playingIndex] as HTMLElement | undefined;
+    if (!row) return;
+    // 两步精准定位：兼容 content-visibility: auto 1400+ 首长列表
+    row.scrollIntoView({ block: 'center', behavior: 'auto' });
+    requestAnimationFrame(() => {
+      const settled = listEl.children[playingIndex] as HTMLElement | undefined;
+      settled?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    setFlashIndex(null);
+    requestAnimationFrame(() => setFlashIndex(playingIndex));
+  };
 
   const handleRefreshMerged = async () => {
     if (!sel || !isMergedSel || !onRefreshMerged || mergeBusy) return;
@@ -757,7 +875,8 @@ export const PlaylistDock = memo(function PlaylistDock({
         platform: 'merged',
         id: rec.id,
         name: rec.name,
-        cover: rec.covers[0] || '',
+        cover: rec.customCover || rec.covers[0] || '',
+        customCover: rec.customCover,
         covers: rec.covers,
         sources: rec.sources,
         trackCount: rec.trackCount,
@@ -766,18 +885,20 @@ export const PlaylistDock = memo(function PlaylistDock({
     }
   };
 
-  const handleDeleteMerged = async () => {
-    if (!sel || !isMergedSel || !onDeleteMerged) return;
-    if (confirmDeleteId !== sel.id) {
-      setConfirmDeleteId(sel.id);
+  const handleDeleteMerged = async (targetId: string) => {
+    if (!onDeleteMerged) return;
+    if (confirmDeleteId !== targetId) {
+      setConfirmDeleteId(targetId);
       return;
     }
-    const deletingCurrent = isCurrent('merged', sel.id);
-    const removed = await onDeleteMerged(sel.id);
+    const deletingCurrent = isCurrent('merged', targetId);
+    const removed = await onDeleteMerged(targetId);
     if (removed) {
       setConfirmDeleteId(null);
+      setMergeEditId(null);
+      setMergeEditInit(null);
       if (deletingCurrent) onClearCurrentPlaylist?.();
-      go('list');
+      go('list', 'back');
     }
   };
 
@@ -790,9 +911,82 @@ export const PlaylistDock = memo(function PlaylistDock({
     return total;
   }, [mergePicked, accounts]);
 
-  const handleCreateMerged = async () => {
-    if (!onCreateMerged || mergePicked.length < 2 || mergeBusy) return;
-    const res = await onCreateMerged(mergePicked, mergeDraftName);
+  /** 编辑模式下，初始已选但当前未登录或暂不可见的来源（显式保留，防止仅改名/换封面时被误删）。 */
+  const offlineEditSources = useMemo(() => {
+    if (!mergeEditId || !mergeEditInit) return [];
+    const visibleKeys = new Set<string>();
+    for (const p of loggedIn) {
+      for (const pl of accounts[p]?.playlists ?? []) {
+        visibleKeys.add(`${p}:${pl.id}`);
+      }
+    }
+    return mergeEditInit.sources.filter((s) => !visibleKeys.has(`${s.platform}:${s.id}`));
+  }, [mergeEditId, mergeEditInit, loggedIn, accounts]);
+
+  const mergeSourcesKey = useMemo(
+    () => mergePicked.map((s) => `${s.platform}:${s.id}`).join('|'),
+    [mergePicked],
+  );
+  const editSourcesChanged = !!mergeEditId && !!mergeEditInit && mergeSourcesKey !== mergeEditInit.sourcesKey;
+  const editMetaChanged =
+    !!mergeEditId &&
+    !!mergeEditInit &&
+    (mergeDraftName.trim() !== mergeEditInit.name.trim() || mergeCoverState !== 'keep');
+  const mergeCanSubmit = mergeEditId
+    ? mergePicked.length >= 2 && !mergeBusy && (editSourcesChanged || editMetaChanged)
+    : mergePicked.length >= 2 && !mergeBusy;
+
+  const mergePreviewCovers = useMemo(() => {
+    const pickedCovers = mergePicked.map((s) => s.cover).filter((u): u is string => !!u);
+    if (pickedCovers.length) return pickedCovers.slice(0, 4);
+    return mergeEditInit?.covers ?? [];
+  }, [mergePicked, mergeEditInit]);
+
+  const handleSubmitMerged = async () => {
+    if (mergePicked.length < 2 || mergeBusy) return;
+    if (mergeEditId) {
+      if (!onUpdateMerged) return;
+      const patch: {
+        name?: string;
+        sources?: MergeSourceRef[];
+        customCoverDataUrl?: string | null;
+      } = {};
+      if (mergeDraftName.trim() !== (mergeEditInit?.name.trim() ?? '')) {
+        patch.name = mergeDraftName;
+      }
+      if (editSourcesChanged) {
+        patch.sources = mergePicked;
+      }
+      if (mergeCoverState === 'set' && mergeCoverPreview) {
+        patch.customCoverDataUrl = mergeCoverPreview;
+      } else if (mergeCoverState === 'clear') {
+        patch.customCoverDataUrl = null;
+      }
+      const res = await onUpdateMerged(mergeEditId, patch);
+      if (!res.ok || !res.response) return;
+      const rec = res.response.record;
+      setSel({
+        platform: 'merged',
+        id: rec.id,
+        name: rec.name,
+        cover: rec.customCover || rec.covers[0] || '',
+        customCover: rec.customCover,
+        covers: rec.covers,
+        sources: rec.sources,
+        trackCount: rec.trackCount,
+        dedupCount: rec.dedupCount,
+      });
+      setMergeEditId(null);
+      setMergeEditInit(null);
+      go('detail', 'back');
+      return;
+    }
+    if (!onCreateMerged) return;
+    const res = await onCreateMerged(
+      mergePicked,
+      mergeDraftName,
+      mergeCoverState === 'set' ? mergeCoverPreview : undefined,
+    );
     if (!res.ok || !res.response) return;
     const rec = res.response.record;
     setSourcesOpen(false);
@@ -800,13 +994,14 @@ export const PlaylistDock = memo(function PlaylistDock({
       platform: 'merged',
       id: rec.id,
       name: rec.name,
-      cover: rec.covers[0] || '',
+      cover: rec.customCover || rec.covers[0] || '',
+      customCover: rec.customCover,
       covers: rec.covers,
       sources: rec.sources,
       trackCount: rec.trackCount,
       dedupCount: rec.dedupCount,
     });
-    go('detail');
+    go('detail', 'fwd');
   };
 
   const inDetail = shown === 'playlists' && nav.view === 'detail' && !!sel;
@@ -872,11 +1067,11 @@ export const PlaylistDock = memo(function PlaylistDock({
           aria-label="返回歌单"
           data-tip="返回歌单"
           tabIndex={stuck ? 0 : -1}
-          onClick={() => go('list')}
+          onClick={() => go('list', 'back')}
         >
           <IconChevronLeft size={18} />
         </button>
-        <PlaylistCover src={detailCover} covers={detailCovers} className="cv" />
+        <PlaylistCover src={detailCover} covers={detailCovers} customCover={detailCustomCover} className="cv" />
         <span className="pl-bar-name">{liveMerged?.name ?? sel.name}</span>
         <button
           type="button"
@@ -891,6 +1086,18 @@ export const PlaylistDock = memo(function PlaylistDock({
             <path d="M8.5 6.2v11.6c0 .6.66.97 1.17.65l9.1-5.8a.77.77 0 0 0 0-1.3l-9.1-5.8a.77.77 0 0 0-1.17.65Z" fill="currentColor" />
           </svg>
         </button>
+        {playingIndex >= 0 && (
+          <button
+            type="button"
+            className="pl-bar-locate"
+            aria-label="定位到当前播放"
+            data-tip="定位到当前播放"
+            tabIndex={stuck ? 0 : -1}
+            onClick={locatePlayingSong}
+          >
+            <IconLocate size={16} />
+          </button>
+        )}
         <button
           type="button"
           className="pl-bar-top"
@@ -906,30 +1113,60 @@ export const PlaylistDock = memo(function PlaylistDock({
       </div>
     ) : null;
 
+  const mergeSubmitLabel = mergeEditId
+    ? editSourcesChanged
+      ? mergeBusy
+        ? '正在重新整合…'
+        : '保存并重新整合'
+      : mergeBusy
+        ? '保存中…'
+        : '保存更改'
+    : mergeBusy
+      ? '正在拉取并去重…'
+      : '生成整合歌单';
+
+  const mergeBarBtnLabel = mergeEditId
+    ? editSourcesChanged
+      ? mergeBusy
+        ? '整合中…'
+        : '保存并整合'
+      : mergeBusy
+        ? '保存中…'
+        : '保存更改'
+    : mergeBusy
+      ? '整合中…'
+      : '生成整合歌单';
+
   const mergeBar = inMerge ? (
     <div className={`merge-bar${mergeBarOn ? ' is-on' : ''}`} aria-hidden={!mergeBarOn}>
-      {mergeError && <div className="merge-bar-err">{mergeError}</div>}
+      {(mergeError || mergeCoverError) && <div className="merge-bar-err">{mergeError || mergeCoverError}</div>}
       <div className="merge-bar-row">
         <div className="merge-bar-info">
           <span className="merge-bar-cnt">
             {mergePicked.length === 0 ? '至少选 2 个歌单' : `已选 ${mergePicked.length} 个歌单`}
           </span>
           <small>
-            {mergePicked.length === 1
-              ? '再选 1 个即可整合'
-              : estMergeCount > 0
-                ? `原始约 ${estMergeCount.toLocaleString('en-US')} 首`
-                : '按勾选顺序去重'}
+            {mergePicked.length < 2
+              ? '再选 1 个即可保存'
+              : mergeEditId
+                ? editSourcesChanged
+                  ? '来源已变更 · 将重新拉取去重'
+                  : editMetaChanged
+                    ? '仅修改元信息 · 瞬间生效'
+                    : '尚未作出改动'
+                : estMergeCount > 0
+                  ? `原始约 ${estMergeCount.toLocaleString('en-US')} 首`
+                  : '按勾选顺序去重'}
           </small>
         </div>
         <button
           type="button"
           className="btn primary merge-bar-btn"
           tabIndex={mergeBarOn ? 0 : -1}
-          disabled={mergePicked.length < 2 || mergeBusy}
-          onClick={() => void handleCreateMerged()}
+          disabled={!mergeCanSubmit}
+          onClick={() => void handleSubmitMerged()}
         >
-          {mergeBusy ? '整合中…' : '生成整合歌单'}
+          {mergeBarBtnLabel}
         </button>
       </div>
     </div>
@@ -937,14 +1174,14 @@ export const PlaylistDock = memo(function PlaylistDock({
 
   const detailView = (
     <div key="detail" className={`view${viewClass('detail', nav)}`}>
-      <button type="button" className="back" onClick={() => go('list')}>
+      <button type="button" className="back" onClick={() => go('list', 'back')}>
         <IconChevronLeft size={16} />
         歌单
       </button>
       {sel && selMeta && (
         <>
           <div className="pl-head">
-            <PlaylistCover src={detailCover} covers={detailCovers} className="cv" />
+            <PlaylistCover src={detailCover} covers={detailCovers} customCover={detailCustomCover} className="cv" />
             <div className="pl-info">
               <h3 title={liveMerged?.name ?? sel.name}>{liveMerged?.name ?? sel.name}</h3>
               <div className="meta">
@@ -966,24 +1203,48 @@ export const PlaylistDock = memo(function PlaylistDock({
             >
               播放全部
             </button>
-            {isMergedSel && onRefreshMerged && (
+            {!isMergedSel && playingIndex >= 0 && (
+              <button
+                type="button"
+                className="btn sec pl-locate-btn"
+                data-tip="定位到当前播放"
+                onClick={locatePlayingSong}
+              >
+                <IconLocate size={14} />
+                <span>当前播放</span>
+              </button>
+            )}
+            {isMergedSel && playingIndex >= 0 && (
+              <button
+                type="button"
+                className="btn sec pl-ic-btn is-locate"
+                aria-label="定位到当前播放"
+                data-tip="定位到当前播放"
+                onClick={locatePlayingSong}
+              >
+                <IconLocate size={15} />
+              </button>
+            )}
+            {isMergedSel && onUpdateMerged && (
               <button
                 type="button"
                 className="btn sec"
                 disabled={mergeBusy}
-                onClick={() => void handleRefreshMerged()}
+                onClick={openMergeEditor}
               >
-                {mergeBusy ? '刷新中…' : '刷新快照'}
+                编辑
               </button>
             )}
-            {isMergedSel && onDeleteMerged && (
+            {isMergedSel && onRefreshMerged && (
               <button
                 type="button"
-                className="btn danger"
+                className={`btn sec pl-ic-btn${mergeBusy ? ' is-spin' : ''}`}
+                aria-label="刷新快照"
+                data-tip={mergeBusy ? '刷新中…' : '刷新快照'}
                 disabled={mergeBusy}
-                onClick={() => void handleDeleteMerged()}
+                onClick={() => void handleRefreshMerged()}
               >
-                {confirmDeleteId === sel.id ? '确认删除' : '删除'}
+                <IconRefresh size={15} />
               </button>
             )}
           </div>
@@ -1057,13 +1318,14 @@ export const PlaylistDock = memo(function PlaylistDock({
           {ready && songs.length === 0 ? (
             <p className="hint-line">这个歌单是空的</p>
           ) : ready ? (
-            <div className="group">
+            <div className="group" ref={songListRef}>
               {songs.map((song, i) => (
                 <SongRow
                   key={`${song.source}:${song.sourceId ?? song.id}:${i}`}
                   song={song}
                   index={i}
-                  current={isPlayingTrack(song)}
+                  current={i === playingIndex}
+                  flash={i === flashIndex}
                   needsFallback={currentPlaylist?.playbackHints?.[i] === 'needs-fallback'}
                   onPlay={onPlaySongFromList}
                   onContextMenu={onSongContextMenu}
@@ -1086,23 +1348,73 @@ export const PlaylistDock = memo(function PlaylistDock({
 
   const mergeView = (
     <div key="merge" className={`view${viewClass('merge', nav)}`}>
-      <button type="button" className="back" onClick={() => go('list')}>
+      <button
+        type="button"
+        className="back"
+        onClick={() => {
+          setConfirmDeleteId(null);
+          go(mergeEditId ? 'detail' : 'list', 'back');
+        }}
+      >
         <IconChevronLeft size={16} />
-        歌单
+        {mergeEditId ? '返回歌单' : '歌单'}
       </button>
       <div className="win-head">
-        <h2>整合歌单</h2>
-        <span className="sub">勾选下方歌单 · 自动去重</span>
+        <h2>{mergeEditId ? '编辑整合歌单' : '整合歌单'}</h2>
+        <span className="sub">{mergeEditId ? '可改名、换封面或调整来源' : '勾选下方歌单 · 自动去重'}</span>
       </div>
 
-      <div className="g-title">为新整合歌单命名（选填）</div>
+      <div className="g-title">封面与名称</div>
       <div className="group">
-        <div className="merge-name-box">
+        <div className="merge-meta-card">
+          <div className="merge-cover-row">
+            <button
+              type="button"
+              className="merge-cover-pick"
+              aria-label="选择自定义封面"
+              data-tip="点击更换封面"
+              onClick={() => mergeCoverInputRef.current?.click()}
+            >
+              <PlaylistCover
+                covers={mergePreviewCovers}
+                customCover={mergeCoverPreview ?? undefined}
+                className="cv"
+              />
+              <span className="merge-cover-mask" aria-hidden="true">
+                <IconImage size={16} />
+              </span>
+            </button>
+            <input
+              ref={mergeCoverInputRef}
+              type="file"
+              accept="image/*"
+              hidden
+              onChange={(e) => void handlePickMergeCover(e)}
+            />
+            <div className="merge-cover-acts">
+              <div className="merge-cover-btns">
+                <button
+                  type="button"
+                  className="btn sec"
+                  onClick={() => mergeCoverInputRef.current?.click()}
+                >
+                  {mergeCoverPreview ? '更换封面…' : '上传自定义封面…'}
+                </button>
+                {mergeCoverPreview && (
+                  <button type="button" className="btn text" onClick={handleClearMergeCover}>
+                    恢复四宫格
+                  </button>
+                )}
+              </div>
+              <span className="merge-cover-note">自动居中裁切为正方形 · 仅保存在本机</span>
+            </div>
+          </div>
+          {mergeCoverError && <div className="merge-cover-err">{mergeCoverError}</div>}
           <input
             type="text"
             className="merge-name-input"
-            placeholder="输入整合后的新歌单名（留空将自动按来源命名）"
-            aria-label="为新整合歌单命名"
+            placeholder="输入歌单名称（留空将自动按来源命名）"
+            aria-label="整合歌单名称"
             value={mergeDraftName}
             onChange={(e) => setMergeDraftName(e.target.value)}
             maxLength={60}
@@ -1141,6 +1453,41 @@ export const PlaylistDock = memo(function PlaylistDock({
             >
               <i />
             </button>
+          </div>
+        </div>
+      )}
+
+      {offlineEditSources.length > 0 && (
+        <div>
+          <div className="g-title">已选来源（当前未登录或暂不可见）</div>
+          <div className="group">
+            {offlineEditSources.map((src) => {
+              const meta = platformMeta(src.platform);
+              const pickIndex = mergePicked.findIndex((x) => x.platform === src.platform && x.id === src.id);
+              const picked = pickIndex >= 0;
+              const toggle = () => togglePickSource(src);
+              return (
+                <div
+                  key={`offline:${src.platform}:${src.id}`}
+                  className={`pl-row is-offline${picked ? ' is-picked' : ''}`}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={picked}
+                  onClick={toggle}
+                  onKeyDown={(e) => activateOnKey(e, toggle)}
+                >
+                  <PlaylistCover src={src.cover} className="cv" />
+                  <span className="lbl">
+                    <span className="nm">{src.name}</span>
+                    <small>
+                      {meta.hasIcon ? <PlatformIcon id={src.platform} size={13} /> : null}
+                      {meta.name} · 当前未登录，仅修改名称或封面不受影响
+                    </small>
+                  </span>
+                  <span className="merge-check">{picked ? pickIndex + 1 : ''}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
@@ -1189,16 +1536,39 @@ export const PlaylistDock = memo(function PlaylistDock({
         {mergeError && <p className="hint-line is-error">{mergeError}</p>}
         <div className="merge-summary">
           已选 {mergePicked.length} 个歌单
-          {estMergeCount > 0 ? ` · 原始约 ${estMergeCount.toLocaleString('en-US')} 首` : ''}
+          {mergeEditId
+            ? editSourcesChanged
+              ? ' · 来源有变动，保存将重新拉取去重'
+              : editMetaChanged
+                ? ' · 仅修改名称或封面，瞬间生效'
+                : ' · 尚未改动'
+            : estMergeCount > 0
+              ? ` · 原始约 ${estMergeCount.toLocaleString('en-US')} 首`
+              : ''}
         </div>
         <button
           type="button"
           className="btn primary full"
-          disabled={mergePicked.length < 2 || mergeBusy}
-          onClick={() => void handleCreateMerged()}
+          disabled={!mergeCanSubmit}
+          onClick={() => void handleSubmitMerged()}
         >
-          {mergeBusy ? '正在拉取并去重…' : '生成整合歌单'}
+          {mergeSubmitLabel}
         </button>
+        {mergeEditId && onDeleteMerged && (
+          <div className="merge-danger-zone">
+            <button
+              type="button"
+              className="btn danger full"
+              disabled={mergeBusy}
+              onClick={() => void handleDeleteMerged(mergeEditId)}
+            >
+              {confirmDeleteId === mergeEditId ? '再次点击确认删除此整合歌单' : '删除此整合歌单'}
+            </button>
+            {confirmDeleteId === mergeEditId && (
+              <span className="merge-danger-note">仅删除本机整合快照，不会改动原平台歌单</span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

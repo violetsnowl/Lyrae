@@ -339,6 +339,31 @@ test('repeat-one 循环重播进入 loading 并启动 stall 保护',async p=>{
  assert.equal(p.state.loading,true,'单曲循环重播缓冲期间应标记 loading');
  assert.equal(p.stallTimer!==null,true,'单曲循环重播必须启动 stallTimer 防网络挂死');
 });
+test('临时插播期间连续「下一首播放」FIFO 顺播完后接回主队列，且队列快照与移除/点播联动正确',async p=>{
+ const songs=[0,1,2,3].map(i=>({...track(i,`file:///${i}.wav`),source:'local'}));
+ p.playSong(songs[0],songs);
+ const extA={...track(10000001,'file:///a.wav'),source:'local'};
+ const extB={...track(10000002,'file:///b.wav'),source:'local'};
+ const extC={...track(10000003,'file:///c.wav'),source:'local'};
+ p.playTransient(extA);
+ p.insertNext(extB);
+ p.insertNext(extC);
+ assert.equal(p.peekUpcoming().id,10000002,'临时播期间预取应指向插队首曲');
+ const snap=p.getQueueSnapshot();
+ assert.equal(snap.current.id,10000001);
+ assert.deepEqual(snap.upcoming.map(t=>t.id),[10000002,10000003,1,2,3],'快照应拼接临时插队与主歌单待播段');
+ p.removeUpcoming(2);
+ assert.deepEqual(p.getQueueSnapshot().upcoming.map(t=>t.id),[10000002,10000003,1,3],'临时播期间可移除主歌单待播曲');
+ p.next();assert.equal(p.state.song.id,10000002);
+ p.next();assert.equal(p.state.song.id,10000003);
+ assert.equal(p.peekUpcoming().id,1,'临时插队末曲的预取应接回主歌单下一首');
+ p.next();assert.equal(p.state.song.id,1,'播完所有临时插队曲后回到主歌单下一首');
+ p.next();assert.equal(p.state.song.id,3,'主歌单已移除的曲目保持跳过');
+ // 临时播期间从队列弹窗直接点播主队列曲目
+ p.playTransient(extA);
+ p.playQueueItem(3);
+ assert.equal(p.state.song.id,3,'临时播期间点播队列中的主歌单曲目应正确跳转');
+});
 let failed=0;
 for (const c of cases) { const p=make(); try { await c.run(p); console.log(`通过 ${c.name}`); } catch(e) { failed++; console.log(`失败 ${c.name}: ${e.message}`); } finally { p.stop(); } }
 audioPlayer.stop();

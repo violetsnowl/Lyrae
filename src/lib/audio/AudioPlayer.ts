@@ -207,9 +207,16 @@ class AudioPlayer {
   private upcoming(): Track | undefined {
     if (this.mode === 'repeat-one' && !this.transientBackup) return undefined;
     const b = this.transientBackup;
-    const queue=b?.queue ?? this.queue, order=b?.order ?? this.order, pos=b?.pos ?? this.pos;
-    if (!order.length || (this.mode==='random' && pos+1>=order.length)) return undefined;
-    return queue[order[(pos+1)%order.length]!];
+    if (b) {
+      // 临时插播期间若通过「下一首播放」追加了待播曲目，优先预取下一首临时插队曲
+      if (this.pos >= 0 && this.pos + 1 < this.order.length) {
+        return this.queue[this.order[this.pos + 1]!];
+      }
+      if (!b.order.length || (this.mode === 'random' && b.pos + 1 >= b.order.length)) return undefined;
+      return b.queue[b.order[(b.pos + 1) % b.order.length]!];
+    }
+    if (!this.order.length || (this.mode === 'random' && this.pos + 1 >= this.order.length)) return undefined;
+    return this.queue[this.order[(this.pos + 1) % this.order.length]!];
   }
   private discardWarm(): void {
     const warm=this.warm; this.warm=null;
@@ -310,6 +317,7 @@ class AudioPlayer {
     this.failStreak = 0;
     this.consecutiveSkips = 0;
     this.retriedSongId = null;
+    this.orderVersion++;
     this.loadAtOrder(0);
   }
 
@@ -609,40 +617,84 @@ class AudioPlayer {
       return { current: null, upcoming: [] };
     }
     const current = this.queue[this.order[this.pos]!] ?? null;
-    const upcoming = this.order
+    const transientUpcoming = this.order
       .slice(this.pos + 1)
       .map((i) => this.queue[i])
       .filter((t): t is Track => !!t);
-    return { current, upcoming };
+    if (!this.transientBackup) {
+      return { current, upcoming: transientUpcoming };
+    }
+    const b = this.transientBackup;
+    const seen = new Set<number>(transientUpcoming.map((t) => t.id));
+    if (current) seen.add(current.id);
+    const start = b.pos < 0 ? 0 : b.pos + 1;
+    const backupUpcoming = b.order
+      .slice(start)
+      .map((i) => b.queue[i])
+      .filter((t): t is Track => !!t && !seen.has(t.id));
+    return { current, upcoming: [...transientUpcoming, ...backupUpcoming] };
   }
 
   /** 从「即将播放」中移除（当前项不可移除）。 */
   removeUpcoming(trackId: number): void {
     const qIdx = this.queue.findIndex((t) => t.id === trackId);
-    if (qIdx < 0) return;
-    const at = this.order.indexOf(qIdx);
-    if (at <= this.pos) return;
-    this.order.splice(at, 1);
-    this.queue = this.queue.filter((_, i) => i !== qIdx);
-    // 队列删除导致下标前移：统一重映射 order 与 viaNext 段
-    this.order = this.order.map((i) => (i > qIdx ? i - 1 : i));
-    const remapped = new Set<number>();
-    for (const i of this.viaNextIdx) {
-      if (i === qIdx) continue;
-      remapped.add(i > qIdx ? i - 1 : i);
+    if (qIdx >= 0) {
+      const at = this.order.indexOf(qIdx);
+      if (at > this.pos) {
+        this.order.splice(at, 1);
+        this.queue = this.queue.filter((_, i) => i !== qIdx);
+        // 队列删除导致下标前移：统一重映射 order 与 viaNext 段
+        this.order = this.order.map((i) => (i > qIdx ? i - 1 : i));
+        const remapped = new Set<number>();
+        for (const i of this.viaNextIdx) {
+          if (i === qIdx) continue;
+          remapped.add(i > qIdx ? i - 1 : i);
+        }
+        this.viaNextIdx = remapped;
+        this.orderVersion++;
+        this.emit();
+        return;
+      }
     }
-    this.viaNextIdx = remapped;
-    this.orderVersion++;
-    this.emit();
+    if (this.transientBackup) {
+      const b = this.transientBackup;
+      const bIdx = b.queue.findIndex((t) => t.id === trackId);
+      if (bIdx < 0) return;
+      const bAt = b.order.indexOf(bIdx);
+      if (bAt <= b.pos) return;
+      b.order.splice(bAt, 1);
+      b.queue = b.queue.filter((_, i) => i !== bIdx);
+      b.order = b.order.map((i) => (i > bIdx ? i - 1 : i));
+      this.orderVersion++;
+      this.emit();
+    }
   }
 
   /** 跳转到队列中的指定曲目并播放（队列 UI 点击）。 */
   playQueueItem(trackId: number): void {
     const qIdx = this.queue.findIndex((t) => t.id === trackId);
-    if (qIdx < 0) return;
-    const at = this.order.indexOf(qIdx);
-    if (at < 0) return;
-    this.loadAtOrder(at);
+    if (qIdx >= 0) {
+      const at = this.order.indexOf(qIdx);
+      if (at >= 0) {
+        this.viaNextIdx.delete(qIdx);
+        this.loadAtOrder(at);
+        return;
+      }
+    }
+    if (this.transientBackup) {
+      const b = this.transientBackup;
+      const bIdx = b.queue.findIndex((t) => t.id === trackId);
+      if (bIdx < 0) return;
+      const bAt = b.order.indexOf(bIdx);
+      if (bAt < 0) return;
+      this.transientBackup = null;
+      this.viaNextIdx.clear();
+      this.queue = b.queue;
+      this.order = b.order;
+      this.pos = bAt;
+      this.orderVersion++;
+      this.loadAtOrder(bAt);
+    }
   }
 
   toggle(): void {
@@ -686,11 +738,20 @@ class AudioPlayer {
   next(): void {
     if (this.flowNavigation) { this.flowNavigation(1); return; }
     if (this.transientBackup) {
+      // 临时插播队列中还有通过「下一首播放」排队的曲目时，先依次播完再接回原主队列
+      if (this.pos + 1 < this.order.length) {
+        this.pos++;
+        this.viaNextIdx.delete(this.order[this.pos]!);
+        this.loadAtOrder(this.pos);
+        return;
+      }
       const b = this.transientBackup;
       this.transientBackup = null;
+      this.viaNextIdx.clear();
       this.queue = b.queue;
       this.order = b.order;
       this.pos = b.pos;
+      this.orderVersion++;
     }
     if (!this.queue.length) return;
     if (this.queue.length === 1) {

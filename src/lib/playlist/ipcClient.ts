@@ -76,12 +76,15 @@ export interface DesktopMergedPlaylistResponse {
   record: MergedPlaylistSummary;
   playlist: DesktopPlaylistResult & {
     id: string;
+    customCover?: string;
     covers: string[];
     sources: MergeSourceRef[];
     trackCount: number;
     dedupCount: number;
   };
   stats?: MergedPlaylistStats;
+  /** 仅编辑元信息（改名 / 换封面）未改动来源时为 false，前端无需重载星云曲库。 */
+  tracksChanged?: boolean;
 }
 
 export interface DesktopPlaylistSummary {
@@ -436,12 +439,20 @@ export interface DesktopApi {
   mergedCreate?: (payload: {
     name?: string;
     sources: MergeSourceRef[];
+    customCoverDataUrl?: string | null;
     accounts?: Record<string, { loggedIn?: boolean; isVip?: boolean; isSvip?: boolean }>;
   }) => IpcResult<DesktopMergedPlaylistResponse>;
   mergedRefresh?: (
     id: string,
     accounts?: Record<string, { loggedIn?: boolean; isVip?: boolean; isSvip?: boolean }>,
   ) => IpcResult<DesktopMergedPlaylistResponse>;
+  mergedUpdate?: (payload: {
+    id: string;
+    name?: string;
+    sources?: MergeSourceRef[];
+    customCoverDataUrl?: string | null;
+    accounts?: Record<string, { loggedIn?: boolean; isVip?: boolean; isSvip?: boolean }>;
+  }) => IpcResult<DesktopMergedPlaylistResponse>;
   mergedRename?: (id: string, name: string) => IpcResult<MergedPlaylistSummary>;
   mergedDelete?: (id: string) => IpcResult<boolean>;
 }

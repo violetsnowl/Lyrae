@@ -6,6 +6,32 @@
 
 ---
 
+## #493 — 2026-12-29 — 0.9.6 体验升级：左栏一键定位当前播放、歌手/专辑/全网搜索右键菜单与整合歌单创建后编辑
+
+- 目标：在 `0.9.6` 预发布前补齐三项高频操作手感：左栏歌单列表一键滚动定位正在播放曲目、歌手页/专辑页/全网搜索统一右键菜单与不关窗左键点播、以及整合歌单创建及创建后的完整编辑（改名、自定义封面、增删来源与危险区删除）。
+- 改动点：
+  - **左栏歌单「一键定位当前播放」**：
+    - `src/components/PlaylistDock.tsx`、`src/components/dock/left-panel.css`：在当前查看歌单包含正在播放曲目时，普通歌单大页头显示「`⌖ 当前播放`」、整合歌单大页头显示纯准星图标按钮、吸顶紧凑栏 `.pl-bar` 播放与回顶之间显示强调色准星图标按钮；采用两步 `scrollIntoView({ block: 'center' })` 兼容 `content-visibility: auto` 上千首长列表并附 1.05s 柔光轻扫动画（尊重 `prefers-reduced-motion`），不在切歌或打开详情时强制滚屏。
+  - **歌手页 / 专辑页 / 顶部全网搜索右键菜单与队列衔接**：
+    - `src/lib/externalTrack.ts`（新建）：为曲库外曲目按 `platform:sourceId` 分配跨页稳定的唯一 ID（歌单已有则直接复用曲库原曲目），避免连续插队冲突并兼容会话恢复。
+    - `src/lib/audio/AudioPlayer.ts`：修补 `next()`、`upcoming()`、`getQueueSnapshot()`、`removeUpcoming()`、`playQueueItem()`，在 `playTransient` 临时插播期间继续右键「下一首播放」多首曲目时按 FIFO 依次播完再接回主歌单，且队列弹窗可见、可移除、可点播主歌单曲目。
+    - `src/hooks/overlays/useOverlays.ts`、`src/components/OverlayStack.tsx`、`src/components/InfoModals.tsx`、`src/components/listen/ListenSpace.tsx`、`src/components/SearchBar.tsx`、`src/App.tsx`：
+      - 右键菜单支持上下文去重（歌手页隐藏「查看歌手」、专辑页隐藏「查看专辑」，两者皆隐时省去多余分隔线）；
+      - 歌手页（热门/全部歌曲）与专辑页统一左键点播且不自动关闭弹窗（350ms 同曲防双击重播），歌单外曲目改走 `playTransient` 不打乱主队列；专辑曲目补全专辑名/封面/歌手；弹窗与听音空间右栏共用右键能力；`ModalShell` `Esc` 在 `.ctx-menu` 打开时先避让菜单；
+      - 顶部搜索框「全网歌曲」主行、展开多来源子行及本地匹配行挂上统一右键菜单，且操作右键菜单时不提前收起搜索下拉方便连续插队；曲库外右键「立即播放」改走 `playTransient`，「下一首播放」补轻提示。
+  - **整合歌单创建后完整编辑与自定义封面**：
+    - `src/lib/coverUpload.ts`（新建）：前端图片居中裁方缩 `512×512` WebP/JPEG 编码器。
+    - `src/main/types.ts`、`src/lib/playlistTypes.ts`、`src/main/services/mergedPlaylistStore.ts`、`src/main/ipc.ts`、`electron/preload.cjs`、`src/lib/playlist/ipcClient.ts`、`src/hooks/playlistImport/useMergedPlaylists.ts`、`src/hooks/playlistImport/usePlaylistImport.ts`：
+      - 自定义封面独立落盘至 `userData/merged-playlists/covers/<id>.<ext>`（校验格式与 ≤512 KB、单段防穿越，索引只存文件名、不内联 base64），删除歌单或恢复四宫格拼贴时连删封面文件；
+      - 新增 `nebula:merged:update` IPC：仅改名/换封面走 `updateMeta()` 纯本地秒改（0 网络请求、不重写曲目分片、返回 `tracksChanged: false`，主舞台原地同步元信息不中断播放）；增删来源走重拉去重并保留已有自定义封面；
+      - `PlaylistDock.tsx`：详情页精简为 `[播放全部]` + `[定位图标]` + `[编辑]` + `[刷新图标]`，删除（二次确认）收进编辑页底部危险区；`mergeView` 支持新建/编辑双模式，编辑态显式保留已选但当前未登录的来源防误删。
+  - **回归测试补强**：
+    - `scripts/playlist-merge-regression.mjs`（新增第 13 组：封面独立落盘、0 网络秒改、增删来源保封面、恢复拼贴与删歌单清文件）；
+    - `scripts/player-regression.mjs`（新增临时插播期间连续 `insertNext` FIFO + 队列联动测试）；
+    - `scripts/ui-playback-regression.cjs`（新增真实 `OverlayStack` 右键菜单上下文去重与分隔线断言）。
+- 验证：`pnpm build`、`pnpm build:desktop`、`pnpm qa:backend`（全套通过）、`pnpm qa`（含 11/11 界面播放回归、19/19 竞态回归与 `qa.cjs` 0 控制台错误）全绿。
+- 遗留：无，紧接推进 `v0.9.6` 版本升级、本机隔离打包冒烟与打标签发布。
+
 ## #492 — 2026-12-27 — 1.0 收口批次 4：打包瘦身、依赖锁版、合规声明、Worker 加固与规范同步
 
 - 目标：完成 1.0 正式版四批次收口中的第 4 批（收尾批次），实现安装包冗余依赖裁剪瘦身、移除 `motion` 并精确锁死生产依赖版本、停打未使用的 Mac `.zip`、补全第三方合规声明与 GPL-3.0-only 正文展示、加固 Feedback Worker 错误脱敏与每日熔断、堵住测试假绿，并将全轮拍板与 5 处修缺陷字面差异完整同步至冻结规范与门面文档。

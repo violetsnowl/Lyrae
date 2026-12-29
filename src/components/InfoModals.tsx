@@ -1,6 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import type { Track } from '../lib/catalog';
+import { resolveExternalTrack } from '../lib/externalTrack';
+import { libraryService } from '../lib/library';
 import { useOverlayScrollbar } from '../lib/overlayScrollbar';
+import type { ContextMenuHide } from '../hooks/overlays/useOverlays';
 import { hasDesktopAPI, toBackendTrack } from '../lib/playlist/ipcClient';
 import type {
   DesktopAlbumDetail,
@@ -56,7 +59,8 @@ function ModalShell({
     if (mode === 'pane') return;
     const opener = document.activeElement as HTMLElement | null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      // 右键菜单开着时，Esc 先让菜单自己关闭，不连带关掉背后弹窗
+      if (e.key === 'Escape' && !document.querySelector('.ctx-menu')) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -171,13 +175,13 @@ function SongRow({
   track,
   showCover = true,
   onClick,
-  onDoubleClick,
+  onContextMenu,
 }: {
   index?: number;
   track: DesktopTrack;
   showCover?: boolean;
   onClick?: () => void;
-  onDoubleClick?: () => void;
+  onContextMenu?: (e: React.MouseEvent) => void;
 }) {
   const sub = showCover ? track.album : track.artist;
   return (
@@ -185,7 +189,7 @@ function SongRow({
       type="button"
       className={`mdl-song${showCover ? '' : ' no-cover'}`}
       onClick={onClick}
-      onDoubleClick={onDoubleClick}
+      onContextMenu={onContextMenu}
     >
       <span className="mdl-song-n">{index ?? ''}</span>
       {showCover &&
@@ -592,6 +596,7 @@ function ArtistPanel({
   artistId,
   artistName,
   onPlayTrack,
+  onSongContextMenu,
   onOpenAlbum,
   onClose,
 }: {
@@ -599,6 +604,7 @@ function ArtistPanel({
   artistId: string;
   artistName: string;
   onPlayTrack: (track: DesktopTrack) => void;
+  onSongContextMenu?: (e: React.MouseEvent, track: Track, hide?: ContextMenuHide) => void;
   onOpenAlbum: (platform: string, albumId: string, albumName: string, artistName?: string) => void;
   onClose: () => void;
 }) {
@@ -643,6 +649,23 @@ function ArtistPanel({
       .finally(() => setAllLoading(false));
   }, [platform, artistId, allSongs]);
 
+  const enrichArtistTrack = useCallback(
+    (s: DesktopTrack): DesktopTrack => ({
+      ...s,
+      artist: s.artist || info?.name || artistName,
+    }),
+    [info?.name, artistName],
+  );
+
+  const handleSongContext = useCallback(
+    (e: React.MouseEvent, s: DesktopTrack) => {
+      if (!onSongContextMenu) return;
+      const track = resolveExternalTrack(enrichArtistTrack(s), libraryService.getState().songs);
+      onSongContextMenu(e, track, { artist: true });
+    },
+    [onSongContextMenu, enrichArtistTrack],
+  );
+
   if (view === 'all-songs') {
     const nav = (
       <div className="mdl-nav">
@@ -663,7 +686,13 @@ function ArtistPanel({
             </div>
             <div className="mdl-group" style={{ '--sep-l': '86px' } as CSSProperties}>
               {allSongs.map((s, i) => (
-                <SongRow key={s.sourceId + i} index={i + 1} track={s} onDoubleClick={() => onPlayTrack(s)} />
+                <SongRow
+                  key={s.sourceId + i}
+                  index={i + 1}
+                  track={s}
+                  onClick={() => onPlayTrack(enrichArtistTrack(s))}
+                  onContextMenu={(e) => handleSongContext(e, s)}
+                />
               ))}
             </div>
           </>
@@ -707,7 +736,13 @@ function ArtistPanel({
       {!noDesktop && tab === 'songs' && !!songs.length && (
         <div className="mdl-group is-first" style={{ '--sep-l': '86px' } as CSSProperties}>
           {songs.map((s, i) => (
-            <SongRow key={s.sourceId + i} index={i + 1} track={s} onDoubleClick={() => onPlayTrack(s)} />
+            <SongRow
+              key={s.sourceId + i}
+              index={i + 1}
+              track={s}
+              onClick={() => onPlayTrack(enrichArtistTrack(s))}
+              onContextMenu={(e) => handleSongContext(e, s)}
+            />
           ))}
           <button type="button" className="mdl-row is-btn" onClick={openAllSongs}>
             <span className="mdl-v">全部歌曲</span>
@@ -749,6 +784,7 @@ function AlbumPanel({
   albumName,
   artistName,
   onPlayTrack,
+  onSongContextMenu,
   onClose,
 }: {
   platform: string;
@@ -756,6 +792,7 @@ function AlbumPanel({
   albumName: string;
   artistName?: string;
   onPlayTrack: (track: DesktopTrack) => void;
+  onSongContextMenu?: (e: React.MouseEvent, track: Track, hide?: ContextMenuHide) => void;
   onClose: () => void;
 }) {
   const [detail, setDetail] = useState<DesktopAlbumDetail | null>(null);
@@ -780,6 +817,25 @@ function AlbumPanel({
     };
   }, [platform, albumId, albumName, artistName]);
 
+  const enrichAlbumTrack = useCallback(
+    (t: DesktopTrack): DesktopTrack => ({
+      ...t,
+      album: t.album || detail?.name || albumName,
+      cover: t.cover || detail?.cover || '',
+      artist: t.artist || detail?.artist || artistName || '',
+    }),
+    [detail?.name, detail?.cover, detail?.artist, albumName, artistName],
+  );
+
+  const handleSongContext = useCallback(
+    (e: React.MouseEvent, t: DesktopTrack) => {
+      if (!onSongContextMenu) return;
+      const track = resolveExternalTrack(enrichAlbumTrack(t), libraryService.getState().songs);
+      onSongContextMenu(e, track, { album: true });
+    },
+    [onSongContextMenu, enrichAlbumTrack],
+  );
+
   const borrowed = detail?.source?.fallback ? sourceLabel(detail.source.platform) : '';
   const meta = [detail?.artist, detail?.year, detail ? `${detail.tracks.length} 首` : '', borrowed]
     .filter((x) => x !== undefined && x !== null && x !== '')
@@ -802,10 +858,8 @@ function AlbumPanel({
                 index={i + 1}
                 track={t}
                 showCover={false}
-                onClick={() => {
-                  onPlayTrack(t);
-                  onClose();
-                }}
+                onClick={() => onPlayTrack(enrichAlbumTrack(t))}
+                onContextMenu={(e) => handleSongContext(e, t)}
               />
             ))}
           </div>
@@ -840,6 +894,7 @@ export function InfoPane({
   onOpenLyrics,
   lyricInfo,
   onPlayArtistTrack,
+  onSongContextMenu,
 }: {
   pane: InfoPaneState;
   onBack: () => void;
@@ -850,6 +905,7 @@ export function InfoPane({
   onOpenLyrics: () => void;
   lyricInfo: LyricSourceSummary | null;
   onPlayArtistTrack: (track: DesktopTrack) => void;
+  onSongContextMenu?: (e: React.MouseEvent, track: Track, hide?: ContextMenuHide) => void;
 }) {
   const trackIdKey = pane.track ? `${pane.track.source}:${pane.track.sourceId ?? pane.track.id}` : '';
   let body: ReactNode = null;
@@ -877,6 +933,7 @@ export function InfoPane({
         artistName={pane.artistName ?? ''}
         onOpenAlbum={onOpenAlbum}
         onPlayTrack={onPlayArtistTrack}
+        onSongContextMenu={onSongContextMenu}
         onClose={onBack}
       />
     );
@@ -889,6 +946,7 @@ export function InfoPane({
         albumName={pane.albumName ?? ''}
         artistName={pane.albumArtist}
         onPlayTrack={onPlayArtistTrack}
+        onSongContextMenu={onSongContextMenu}
         onClose={onBack}
       />
     );
@@ -902,14 +960,16 @@ export function InfoModals({
   onOpenAlbum,
   onOpenComments,
   onPlayArtistTrack,
+  onSongContextMenu,
 }: {
   modal: InfoPaneState | null;
   onClose: () => void;
   onOpenArtist: (platform: string, artistId: string, name: string) => void;
-  onOpenAlbum: (platform: string, albumId: string, albumName: string) => void;
+  onOpenAlbum: (platform: string, albumId: string, albumName: string, artistName?: string) => void;
   /** 歌曲详情「更多」里的评论入口；不传则不显示这一行。 */
   onOpenComments?: (track: Track) => void;
   onPlayArtistTrack: (track: DesktopTrack) => void;
+  onSongContextMenu?: (e: React.MouseEvent, track: Track, hide?: ContextMenuHide) => void;
 }) {
   if (!modal) return null;
   const trackIdKey = modal.track ? `${modal.track.source}:${modal.track.sourceId ?? modal.track.id}` : '';
@@ -936,10 +996,8 @@ export function InfoModals({
         artistId={modal.artistId}
         artistName={modal.artistName ?? ''}
         onOpenAlbum={onOpenAlbum}
-        onPlayTrack={(t) => {
-          onPlayArtistTrack(t);
-          onClose();
-        }}
+        onPlayTrack={onPlayArtistTrack}
+        onSongContextMenu={onSongContextMenu}
         onClose={onClose}
       />
     );
@@ -952,10 +1010,8 @@ export function InfoModals({
         albumId={modal.albumId}
         albumName={modal.albumName ?? ''}
         artistName={modal.albumArtist}
-        onPlayTrack={(t) => {
-          onPlayArtistTrack(t);
-          onClose();
-        }}
+        onPlayTrack={onPlayArtistTrack}
+        onSongContextMenu={onSongContextMenu}
         onClose={onClose}
       />
     );

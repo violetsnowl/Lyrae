@@ -278,8 +278,64 @@
 
 .sd-panel .pl-actions {
   display: flex;
+  align-items: center;
   gap: 8px;
   margin: 0 4px 12px;
+}
+
+.sd-panel .pl-actions .btn.primary {
+  flex: 1;
+}
+
+.sd-panel .pl-actions .pl-locate-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 12px;
+  color: var(--acc-l);
+  --acc-l: var(--acc);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease,
+    transform 0.16s var(--ease-std),
+    --acc-l 1.4s ease;
+}
+
+.sd-panel .pl-actions .pl-locate-btn:hover {
+  transform: scale(1.02);
+}
+
+.sd-panel .pl-actions .pl-ic-btn {
+  width: 36px;
+  padding: 0;
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+}
+
+.sd-panel .pl-actions .pl-ic-btn.is-locate {
+  color: var(--acc-l);
+  --acc-l: var(--acc);
+  transition:
+    color 0.14s ease,
+    background 0.14s ease,
+    transform 0.16s var(--ease-std),
+    --acc-l 1.4s ease;
+}
+
+.sd-panel .pl-actions .pl-ic-btn.is-locate:hover {
+  transform: scale(1.05);
+}
+
+.sd-panel .pl-actions .pl-ic-btn.is-spin svg {
+  animation: sd-spin 0.9s linear infinite;
+}
+
+@keyframes sd-spin {
+  to {
+    transform: rotate(360deg);
+  }
 }
 
 /* 歌单详情的紧凑栏：大页头（含「播放全部」）滚出顶部后，从面板顶边浮出
@@ -373,9 +429,23 @@
 }
 
 .sd-panel .pl-bar-back,
+.sd-panel .pl-bar-locate,
 .sd-panel .pl-bar-top {
   width: 30px;
   height: 30px;
+}
+
+.sd-panel .pl-bar-locate {
+  color: var(--acc-l) !important;
+  --acc-l: var(--acc);
+  transition:
+    color 0.12s ease,
+    transform 0.18s var(--ease-std),
+    --acc-l 1.4s ease;
+}
+
+.sd-panel .pl-bar-locate:hover {
+  transform: scale(1.1);
 }
 
 .sd-panel .pl-bar-back:hover,
@@ -520,6 +590,29 @@
 .sd-panel .song.is-cur .t b,
 .sd-panel .song.is-cur .idx {
   color: var(--acc-l);
+}
+
+.sd-panel .song.is-flash {
+  animation: sd-song-flash 1.05s var(--ease-std);
+}
+
+@keyframes sd-song-flash {
+  0% {
+    background: color-mix(in srgb, var(--acc) 22%, rgba(255, 255, 255, 0.06));
+  }
+  40% {
+    background: color-mix(in srgb, var(--acc) 16%, rgba(255, 255, 255, 0.04));
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sd-panel .song.is-flash {
+    animation: none;
+    background: color-mix(in srgb, var(--acc) 14%, transparent);
+  }
 }
 
 /* ---------- 导入 ---------- */
@@ -751,8 +844,120 @@
   color: var(--acc-l);
 }
 
-.sd-panel .merge-name-box {
-  padding: 10px 12px;
+.sd-panel .merge-meta-card {
+  padding: 12px;
+  display: grid;
+  gap: 12px;
+}
+
+.sd-panel .merge-cover-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.sd-panel .merge-cover-pick {
+  position: relative;
+  appearance: none;
+  border: 0;
+  padding: 0;
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  overflow: hidden;
+  flex: none;
+  cursor: pointer;
+  background: rgba(255, 255, 255, 0.06);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+}
+
+.sd-panel .merge-cover-pick .cv {
+  width: 64px;
+  height: 64px;
+  border-radius: 10px;
+  display: block;
+  background-size: cover;
+  background-position: center;
+}
+
+.sd-panel .merge-cover-mask {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: #fff;
+  background: rgba(8, 10, 14, 0.45);
+  opacity: 0;
+  transition: opacity 0.16s var(--ease-std);
+}
+
+.sd-panel .merge-cover-pick:hover .merge-cover-mask,
+.sd-panel .merge-cover-pick:focus-visible .merge-cover-mask {
+  opacity: 1;
+}
+
+.sd-panel .merge-cover-acts {
+  min-width: 0;
+  flex: 1;
+  display: grid;
+  gap: 6px;
+}
+
+.sd-panel .merge-cover-btns {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.sd-panel .merge-cover-btns .btn.sec {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.sd-panel .merge-cover-btns .btn.text {
+  height: 26px;
+  padding: 0 6px;
+  font-size: 12px;
+  color: var(--fg-3s);
+}
+
+.sd-panel .merge-cover-btns .btn.text:hover {
+  color: var(--fg);
+}
+
+.sd-panel .merge-cover-note {
+  font-size: 11px;
+  color: var(--fg-3s);
+  line-height: 1.35;
+}
+
+.sd-panel .merge-cover-err {
+  font-size: 12px;
+  color: var(--danger);
+}
+
+.sd-panel .pl-row.is-offline .cv {
+  opacity: 0.72;
+}
+
+.sd-panel .pl-row.is-offline .lbl small {
+  color: rgba(235, 195, 130, 0.82);
+}
+
+.sd-panel .merge-danger-zone {
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--sep);
+  display: grid;
+  gap: 6px;
+}
+
+.sd-panel .merge-danger-note {
+  font-size: 11px;
+  color: var(--fg-3s);
+  text-align: center;
 }
 
 .sd-panel .merge-name-input {

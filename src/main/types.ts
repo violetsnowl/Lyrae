@@ -314,6 +314,10 @@ export interface MergedPlaylistRecord {
   id: string;
   name: string;
   covers: string[];
+  /** 用户上传的自定义封面（返回给渲染层的压缩 Data URL，不写入主索引 JSON）。 */
+  customCover?: string;
+  /** 主进程持久化在 userData/merged-playlists/covers/ 下的相对文件名。 */
+  customCoverFile?: string;
   sources: MergeSourceRef[];
   trackCount: number;
   dedupCount: number;

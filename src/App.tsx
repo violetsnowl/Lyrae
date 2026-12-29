@@ -497,11 +497,28 @@ export default function App() {
     handleReset();
   }, [playlist, handleReset]);
 
-  const insertNextSong = useCallback((track: Track) => playlist.insertNext(track), [playlist]);
+  const insertNextSong = useCallback(
+    (track: Track) => {
+      playlist.insertNext(track);
+      setModeToast('已加入下一首播放');
+    },
+    [playlist, setModeToast],
+  );
 
-  // 右键菜单（审查第 17 条）：立即播放走和点击卡片相同的路径（handleCardPlay）；
+  // 右键菜单（审查第 17 条）：曲库内曲目走卡片同路（handleCardPlay），曲库外曲目（歌手页 / 专辑页 / 全网搜索）走临时插播不打乱主队列；
   // 歌手 / 专辑复用二级页的打开逻辑（多歌手只取第一位，其余歌手可在歌手页 / 详情里进入）
-  const playTrackNow = useCallback((track: Track) => handleCardPlay(track.id), [handleCardPlay]);
+  const playTrackNow = useCallback(
+    (track: Track) => {
+      if (songs.some((s) => s.id === track.id)) {
+        handleCardPlay(track.id);
+        return;
+      }
+      dismissFoyer();
+      flow.leave();
+      audioPlayer.playTransient(track);
+    },
+    [songs, handleCardPlay, dismissFoyer, flow.leave],
+  );
   const viewTrackArtist = useCallback(
     (track: Track) => openArtistByName(track.artist.split(/[\/、&,，]/)[0]!.trim(), track),
     [openArtistByName],
@@ -513,13 +530,15 @@ export default function App() {
     [openAlbum],
   );
 
-  /** 歌手页点播：overlays.playArtistTrack + 回到中心（组合层接线）。 */
+  /** 歌手页 / 专辑页点播：歌单内曲目同步回到卡片中心，歌单外曲目走临时插播（不关窗、不打乱原队列）。 */
   const handlePlayArtistTrack = useCallback(
     (t: DesktopTrack) => {
-      playArtistTrack(t);
-      handleReset();
+      dismissFoyer();
+      flow.leave();
+      const inLibrary = playArtistTrack(t);
+      if (inLibrary) handleReset();
     },
-    [playArtistTrack, handleReset],
+    [dismissFoyer, flow.leave, playArtistTrack, handleReset],
   );
 
   const cycleModeWithToast = useCallback(() => {
@@ -629,13 +648,52 @@ export default function App() {
   }, [accounts, refreshAccount]);
 
   const handleCreateMerged = useCallback(
-    async (sources: MergeSourceRef[], name: string) => {
+    async (sources: MergeSourceRef[], name: string, customCoverDataUrl?: string | null) => {
       const started = importer.sequence();
-      const res = await merged.createMerged(sources, name, accounts);
+      const res = await merged.createMerged(sources, name, accounts, customCoverDataUrl);
       if (res.ok && res.response) importer.commitMergedResult(res.response, res.notice, started);
       return res;
     },
     [merged.createMerged, accounts, importer.sequence, importer.commitMergedResult],
+  );
+
+  const handleUpdateMerged = useCallback(
+    async (
+      id: string,
+      patch: { name?: string; sources?: MergeSourceRef[]; customCoverDataUrl?: string | null },
+    ) => {
+      const started = importer.sequence();
+      const res = await merged.updateMerged(id, patch, accounts);
+      if (res.ok && res.response) {
+        if (res.response.tracksChanged === false) {
+          const rec = res.response.record;
+          const cur = playlist.currentPlaylist;
+          if (cur && cur.platform === 'merged' && cur.id === id) {
+            playlist.setCurrent({
+              ...cur,
+              name: rec.name,
+              cover: rec.customCover || rec.covers[0] || cur.cover,
+              customCover: rec.customCover,
+              covers: rec.covers,
+              sources: rec.sources,
+            });
+          }
+          setModeToast('已保存整合歌单设置');
+        } else {
+          importer.commitMergedResult(res.response, res.notice, started);
+        }
+      }
+      return res;
+    },
+    [
+      merged.updateMerged,
+      accounts,
+      importer.sequence,
+      importer.commitMergedResult,
+      playlist.currentPlaylist,
+      playlist.setCurrent,
+      setModeToast,
+    ],
   );
 
   const handleRefreshMerged = useCallback(
@@ -704,10 +762,11 @@ export default function App() {
         onSearchAll={handleSearchAll}
         onQueryChange={handleSearchQueryChange}
         onPlayNetworkSong={handlePlayNetworkSong}
+        onSongContextMenu={openContextMenu}
         onOpenArtist={openArtistFromChip}
       />
     ),
-    [songs, handleSearchPick, handleSearchAll, handleSearchQueryChange, handlePlayNetworkSong, openArtistFromChip],
+    [songs, handleSearchPick, handleSearchAll, handleSearchQueryChange, handlePlayNetworkSong, openContextMenu, openArtistFromChip],
   );
 
   const songKey = playerState.song ? `${playerState.song.source}:${playerState.song.sourceId ?? playerState.song.id}` : 'none';
@@ -913,6 +972,7 @@ export default function App() {
           mergeNotice={merged.mergeNotice}
           onImportMerged={importer.importMergedPlaylist}
           onCreateMerged={handleCreateMerged}
+          onUpdateMerged={handleUpdateMerged}
           onRefreshMerged={handleRefreshMerged}
           onDeleteMerged={merged.deleteMerged}
           onClearCurrentPlaylist={handleClearCurrentPlaylist}
@@ -986,6 +1046,7 @@ export default function App() {
         onOpenArtist={openArtistFromChip}
         onOpenAlbum={openAlbum}
         onPlayArtistTrack={handlePlayArtistTrack}
+        onSongContextMenu={openContextMenu}
         onCloseContextMenu={closeContextMenu}
         onInsertNext={insertNextSong}
         onPlayNow={playTrackNow}

@@ -436,10 +436,40 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
             .sort((a, b) => b.updatedAt - a.updatedAt)
             .map(({ tracks: _t, ...summary }) => summary),
     get: (id: string) => (deps.mergedStore ? deps.mergedStore.get(id) : mergedItemsMemory.get(id) ?? null),
-    save: (record: MergedPlaylistRecord) => {
-      if (deps.mergedStore) return deps.mergedStore.save(record);
-      mergedItemsMemory.set(record.id, record);
-      const { tracks: _t, ...summary } = record;
+    save: (record: MergedPlaylistRecord, options?: { customCoverDataUrl?: string | null }) => {
+      if (deps.mergedStore) return deps.mergedStore.save(record, options);
+      const prev = mergedItemsMemory.get(record.id);
+      let customCover = prev?.customCover ?? record.customCover;
+      if (options?.customCoverDataUrl === null) customCover = undefined;
+      else if (typeof options?.customCoverDataUrl === 'string' && options.customCoverDataUrl.trim()) {
+        customCover = options.customCoverDataUrl.trim();
+      }
+      const stored: MergedPlaylistRecord = {
+        ...record,
+        ...(customCover ? { customCover } : {}),
+      };
+      if (!customCover) delete stored.customCover;
+      mergedItemsMemory.set(record.id, stored);
+      const { tracks: _t, ...summary } = stored;
+      return summary;
+    },
+    updateMeta: (id: string, patch: { name?: string; customCoverDataUrl?: string | null }) => {
+      if (deps.mergedStore) return deps.mergedStore.updateMeta(id, patch);
+      const existing = mergedItemsMemory.get(id);
+      if (!existing) return null;
+      if (patch.name !== undefined) {
+        const trimmed = String(patch.name || '').trim();
+        if (!trimmed) throw new Error('歌单名称不能为空');
+        existing.name = trimmed;
+      }
+      if (patch.customCoverDataUrl === null) {
+        delete existing.customCover;
+        delete existing.customCoverFile;
+      } else if (typeof patch.customCoverDataUrl === 'string' && patch.customCoverDataUrl.trim()) {
+        existing.customCover = patch.customCoverDataUrl.trim();
+      }
+      existing.updatedAt = Date.now();
+      const { tracks: _t, ...summary } = existing;
       return summary;
     },
     rename: (id: string, name: string) => {
@@ -467,28 +497,7 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     return out;
   };
 
-  const toMergedResult = (record: MergedPlaylistRecord) => {
-    const { tracks, ...summary } = record;
-    return {
-      record: summary,
-      playlist: {
-        platformName: 'merged' as const,
-        id: record.id,
-        name: record.name,
-        cover: record.covers[0] || firstTrackCover(tracks),
-        covers: record.covers,
-        sources: record.sources,
-        trackCount: record.trackCount,
-        dedupCount: record.dedupCount,
-        tracks,
-      },
-    };
-  };
-
-  const buildMergedRecord = async (
-    rawSources: MergeSourceRef[],
-    options: { id?: string; name?: string; createdAt?: number; accounts?: AccountRightsMap },
-  ) => {
+  const sanitizeMergeSources = (rawSources: MergeSourceRef[]): MergeSourceRef[] => {
     const seenSource = new Set<string>();
     const cleanSources: MergeSourceRef[] = [];
     for (const s of rawSources || []) {
@@ -505,6 +514,51 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
       });
     }
     if (cleanSources.length < 2) throw new Error('至少选择 2 个不同的歌单才能整合');
+    return cleanSources;
+  };
+
+  const defaultMergedName = (sources: MergeSourceRef[]): string =>
+    sources.slice(0, 2).map((s) => s.name).join(' + ') +
+    (sources.length > 2 ? ` 等 ${sources.length} 个` : '');
+
+  const sameMergeSources = (a: MergeSourceRef[], b: MergeSourceRef[]): boolean => {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (a[i]!.platform !== b[i]!.platform || a[i]!.id !== b[i]!.id) return false;
+    }
+    return true;
+  };
+
+  const toMergedResult = (record: MergedPlaylistRecord) => {
+    const { tracks, ...summary } = record;
+    return {
+      record: summary,
+      playlist: {
+        platformName: 'merged' as const,
+        id: record.id,
+        name: record.name,
+        cover: record.customCover || record.covers[0] || firstTrackCover(tracks),
+        ...(record.customCover ? { customCover: record.customCover } : {}),
+        covers: record.covers,
+        sources: record.sources,
+        trackCount: record.trackCount,
+        dedupCount: record.dedupCount,
+        tracks,
+      },
+    };
+  };
+
+  const buildMergedRecord = async (
+    rawSources: MergeSourceRef[],
+    options: {
+      id?: string;
+      name?: string;
+      createdAt?: number;
+      accounts?: AccountRightsMap;
+      customCoverDataUrl?: string | null;
+    },
+  ) => {
+    const cleanSources = sanitizeMergeSources(rawSources);
 
     const fetched = await Promise.all(
       cleanSources.map(async (src) => {
@@ -534,9 +588,7 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
     const now = Date.now();
     const resolvedSources = fetched.map((f) => f.source);
     const trimmedName = String(options.name || '').trim();
-    const defaultName =
-      resolvedSources.slice(0, 2).map((s) => s.name).join(' + ') +
-      (resolvedSources.length > 2 ? ` 等 ${resolvedSources.length} 个` : '');
+    const defaultName = defaultMergedName(resolvedSources);
 
     const record: MergedPlaylistRecord = {
       id: options.id || `merged_${randomUUID().slice(0, 8)}`,
@@ -549,8 +601,12 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
       updatedAt: now,
       tracks,
     };
-    const summary = mergedRepo.save(record);
-    return { record: summary, playlist: toMergedResult(record).playlist, stats };
+    const summary = mergedRepo.save(record, { customCoverDataUrl: options.customCoverDataUrl });
+    const finalRecord: MergedPlaylistRecord = {
+      ...record,
+      ...(summary.customCover ? { customCover: summary.customCover } : {}),
+    };
+    return { record: summary, playlist: toMergedResult(finalRecord).playlist, stats };
   };
 
   safe('nebula:merged:list', async () => mergedRepo.list());
@@ -561,8 +617,57 @@ export function registerIpcHandlers(ipcMain: IpcLike, deps: IpcDeps): void {
   });
   safe(
     'nebula:merged:create',
-    async ({ name, sources, accounts }: { name?: string; sources: MergeSourceRef[]; accounts?: AccountRightsMap }) =>
-      buildMergedRecord(sources, { name, accounts }),
+    async ({
+      name,
+      sources,
+      accounts,
+      customCoverDataUrl,
+    }: {
+      name?: string;
+      sources: MergeSourceRef[];
+      accounts?: AccountRightsMap;
+      customCoverDataUrl?: string | null;
+    }) => buildMergedRecord(sources, { name, accounts, customCoverDataUrl }),
+  );
+  safe(
+    'nebula:merged:update',
+    async ({
+      id,
+      name,
+      sources,
+      customCoverDataUrl,
+      accounts,
+    }: {
+      id: string;
+      name?: string;
+      sources?: MergeSourceRef[];
+      customCoverDataUrl?: string | null;
+      accounts?: AccountRightsMap;
+    }) => {
+      const existing = mergedRepo.get(String(id || ''));
+      if (!existing) throw new Error('找不到该整合歌单');
+      const cleanSources = sources !== undefined ? sanitizeMergeSources(sources) : existing.sources;
+      if (sameMergeSources(cleanSources, existing.sources)) {
+        const resolvedName =
+          name !== undefined ? String(name || '').trim() || defaultMergedName(existing.sources) : undefined;
+        const summary = mergedRepo.updateMeta(existing.id, {
+          ...(resolvedName !== undefined ? { name: resolvedName } : {}),
+          ...(customCoverDataUrl !== undefined ? { customCoverDataUrl } : {}),
+        });
+        if (!summary) throw new Error('找不到该整合歌单');
+        const updated = mergedRepo.get(existing.id);
+        if (!updated) throw new Error('找不到该整合歌单');
+        return { ...toMergedResult(updated), tracksChanged: false };
+      }
+      const built = await buildMergedRecord(cleanSources, {
+        id: existing.id,
+        name: name !== undefined ? name : existing.name,
+        createdAt: existing.createdAt,
+        accounts,
+        customCoverDataUrl,
+      });
+      return { ...built, tracksChanged: true };
+    },
   );
   safe(
     'nebula:merged:refresh',
