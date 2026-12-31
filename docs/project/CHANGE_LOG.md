@@ -6,6 +6,14 @@
 
 ---
 
+## #495 — 2026-12-31 — 结项文档沉淀：补录本轮打包、外部曲目 ID 与更新卡踩坑
+
+- 目标：在 `v0.9.6` 发布后做窗口结项收尾，将本轮真实踩过的构建/打包与回归坑点沉淀到 `docs/project/NOTES.md`，并同步本地交接文档。
+- 改动点：
+  - `docs/project/NOTES.md`：顶部「已知坑」新增 3 条（`kuromoji/src/` 不可裁剪及 `build/app-deps` 锁文件同步；外部曲目 ID 避开 `<= -10000` 星流过滤区间、统一走 `src/lib/externalTrack.ts`；`WhatsNew` `blocked` 不得含 `showFoyer` 与 `ui-playback-regression.cjs` 的 `.md` loader）；待办中勾选已于 `#490` 落地的 `safeStorage` Cookie 加密存储。
+- 验证：`pnpm build`、`pnpm qa:backend`、`pnpm qa` 全绿。
+- 遗留：无，等待用户真机验收 `0.9.6` 并决定 `v1.0.0` 封版节奏及是否部署加固后的 `infra/feedback-worker/`。
+
 ## #494 — 2026-12-29 — 发布 0.9.6（版本号、中英文更新说明与隔离试打包验收）
 
 - 目标：升级版本至 `0.9.6`（预发布），同步中英文发布说明与门面文档，完成仓库外隔离打包与实机冒烟验证，并推送附注标签 `v0.9.6` 触发 GitHub Actions 三端打包、Release 与 R2 更新渠道上线。

@@ -2,6 +2,10 @@
 
 ## 已知坑（遇事优先查这里）
 
+- **打包裁剪依赖目录时切勿删掉 `kuromoji/src/`（2026-12-27，#492）**：`kuromoji/package.json` 的 Node 入口是 `"main": "./src/kuromoji.js"`（`build/` 仅是浏览器包），删掉 `src/` 会导致打包后日语罗马音转写报 `Cannot find module`。`scripts/package-app.mjs` 的 `trimBloatInDeps` 只裁 `{test,demo,example}` 并保留 `src/` 与 `dict/`；同时凡修改 `build/app-deps/package.json` 必须同步更新 `build/app-deps/package-lock.json`，否则打包阶段的 `npm ci --omit=dev` 立刻失败。
+- **外部曲目 ID 不可落进 `<= -10000` 区间（2026-12-29，#493）**：`App.tsx` 会话记忆用 `(playerState.song?.id ?? 0) <= -10000` 过滤星流推荐曲不落盘；给歌手页、专辑页和全网搜索曲目分配外部 ID 若取大负数，会导致插播歌重启后无法恢复。统一走 `src/lib/externalTrack.ts`（歌单内已有则复用原下标，否则走 `10_000_000+` 稳定递增映射池）即可同时避开曲库下标、`-1` 与 `<= -10000`。
+- **`WhatsNew` 更新卡的 `blocked` 不得包含 `showFoyer`，且 `ui-playback-regression.cjs` 需配 `.md` loader（2026-12-27～29，#491/#493）**：老用户升级重启时门厅仍在，更新卡必须能在门厅之上弹出（`qa.cjs` 明确断言）；`scripts/ui-playback-regression.cjs` 若直接引入会间接导入 `CHANGELOG.md?raw` 的组件（如 `OverlayStack`），esbuild `loader` 必须带 `'.md': 'text'`。
+
 - **挂载 DOM 引擎的容器 JSX `className` 必须写齐引擎命令式添加的类名（2026-12-27，#487）**：`LyricEngine` 构造时只调一次 `host.classList.add('lc-root', 'lw')`，`LyricColumn.tsx` 此前 JSX 只写了 `lc-root ${className}` 漏了 `lw`。只要切歌冷取词超过 250ms，`ListenSpace` 动态增删 `.is-arrive` 就会触发 React 重写整串 `div.className`，永久冲掉 `lw`，令 `lyric-words.css` 扫光规则全部失配、歌词退化成纯白逐行直到卸载重挂。以后凡是同时由 React 控制动态 `className` 与由纯 DOM 引擎挂类的宿主节点，所有静态基类必须一并写进 JSX。
 
 - **Cloudflare Email Sending（`env.EMAIL.send`）投递踩坑（2026-12-17，#444–#445）**：
@@ -436,7 +440,7 @@
 ## 待办 / 后续方向
 
 - [ ] 网易云 eapi 未来若被风控，接入 weapi 自动降级（weapi 通道已实测可用，代码已内置 `buildWeapiRequest`）。
-- [ ] 登录 Cookie 加密存储（keytar / DPAPI）替代明文 JSON。
+- [x] 登录 Cookie 加密存储（Electron `safeStorage` 替代明文 JSON，已于 #490 落地并保留旧明文原地无缝迁移）。
 - [x] 歌词面板上下分区与高亮联动（NowPlayingPanel 已实现上下分区、当前行双高亮、翻译跟随）。
 - [x] ~~收藏/喜欢状态持久化与“我喜欢”歌单联动~~ → **已废弃**（2026-08-30 用户决定彻底删除收藏功能：不做平台写回，也不做播放器内部收藏；随 Player P2 重写 NowPlayingPanel 时清除 `liked` 接线）。
 - [x] 播放列表队列 UI（UI 分支 Player P1 已完成：常显入口 + 当前项/即将播放、点击跳播、仅即将播放可移除、「下一首播放」FIFO）。
